@@ -278,3 +278,22 @@ MockObject(?mockObj, ?type) :-
   SerializedType(?type),
   ConcreteClassType(?type),
   ?mockObj = MOCK_OBJECT_OF_TYPE(?type).
+
+// Enum-typed properties. To (de)serialize a property of enum type E, the
+// framework builds a converter for E from E's constants: Jackson's EnumResolver
+// and EnumValues (Class.getEnumConstants), Hibernate's EnumType (getEnumConstants
+// for ORDINAL, Enum.valueOf for STRING). Both reach Class.getEnumConstantsShared,
+// which calls E.values() reflectively, and both do it when they build the
+// (de)serializer or the mapping -- for every property, whether or not a value is
+// ever set. The class object comes from the field's declared type, not from
+// application code, so enum-constants.dl never sees it. We call values() for the
+// enum type of every instance field a serialized type declares or inherits.
+mainAnalysis.EntryPointMethod(?values) :-
+  SerializedType(?type),
+  basic.SubtypeOf(?type, ?declaring),
+  Field_DeclaringType(?field, ?declaring),
+  !Field_Modifier("static", ?field),
+  Field_Type(?field, ?enum),
+  DirectSuperclass(?enum, "java.lang.Enum"),
+  ?values = cat("<", cat(?enum, cat(": ", cat(?enum, "[] values()>")))),
+  isMethod(?values).
