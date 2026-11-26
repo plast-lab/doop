@@ -1,0 +1,68 @@
+/**
+ * Spring Data repository fragments (custom repository implementations).
+ * ---------------------------------------------------------------------------
+ *
+ * A Spring Data repository R is an application interface extending
+ * org.springframework.data.repository.Repository. Besides the query methods the
+ * proxy derives, R may extend a "fragment" interface F of its own
+ * (ProductRepositoryCustom) whose methods an application class implements. The
+ * proxy delegates every call of an F method to that implementation's bean:
+ *
+ *     interface ProductRepository extends JpaRepository<..>, ProductRepositoryCustom
+ *     class ProductRepositoryImpl implements ProductRepositoryCustom   // the bean
+ *     productRepository.getById(..)   -->  ProductRepositoryImpl.getById(..)
+ *
+ * Spring Data finds the implementation by name in the repository's packages:
+ * F's simple name + "Impl" (per fragment), or R's simple name + "Impl" (the
+ * repository-specific implementation). The postfix is configurable
+ * (repositoryImplementationPostfix); we assume the default, "Impl".
+ *
+ * The proxy is a runtime class, so no application call site reaches the
+ * implementation and its methods stay unreachable. We add the proxy's call: from
+ * a reached call of an F method on a repository-typed receiver to the
+ * implementation's method, with `this` bound to the implementation's bean (its
+ * existing mock; this file mints none). Arguments and the return value then pass
+ * through the edge as for any call.
+ */
+
+// Repository interfaces: application interfaces extending Repository.
+.decl SpringDataRepository(?repo:Type)
+SpringDataRepository(?repo) :-
+  isInterfaceType(?repo),
+  ApplicationClass(?repo),
+  basic.SubtypeOf(?repo, "org.springframework.data.repository.Repository").
+
+// The implementation of fragment ?frag of repository ?repo.
+.decl SpringDataFragmentImpl(?repo:Type, ?frag:Type, ?impl:Type)
+SpringDataFragmentImpl(?repo, ?frag, ?impl) :-
+  SpringDataRepository(?repo),
+  basic.SubtypeOf(?repo, ?frag),
+  isInterfaceType(?frag),
+  ApplicationClass(?frag),
+  !basic.SubtypeOf(?frag, "org.springframework.data.repository.Repository"),
+  basic.SubtypeOf(?impl, ?frag),
+  ApplicationClass(?impl),
+  isClassType(?impl),
+  !ClassModifier("abstract", ?impl),
+  TypeSimpleName(?impl, ?implName),
+  ( TypeSimpleName(?frag, ?base) ; TypeSimpleName(?repo, ?base) ),
+  ?implName = cat(?base, "Impl").
+
+// The proxy's delegation, at reached calls of fragment methods on repositories.
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?target),
+mainAnalysis.VarPointsTo(?hctx, ?bean, ?calleeCtx, ?this) :-
+  SpringDataFragmentImpl(?repo, ?frag, ?impl),
+  Method_DeclaringType(?sig, ?frag),
+  _VirtualMethodInvocation(?invo, _, ?sig, ?base, ?inMethod),
+  Var_Type(?base, ?baseType),
+  basic.SubtypeOf(?baseType, ?repo),
+  mainAnalysis.ReachableContext(?ctx, ?inMethod),
+  Method_SimpleName(?sig, ?name),
+  Method_Descriptor(?sig, ?desc),
+  basic.MethodLookup(?name, ?desc, ?impl, ?target),
+  ThisVar(?target, ?this),
+  MockObject(?bean, ?impl),
+  mainAnalysis.isImmutableContext(?calleeCtx),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+.output SpringDataFragmentImpl
