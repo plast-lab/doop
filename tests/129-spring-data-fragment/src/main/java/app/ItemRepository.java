@@ -1,7 +1,10 @@
 package app;
+import java.util.List;
 import org.springframework.data.repository.Repository;
-// The repository: Spring Data's proxy implements it and delegates
-// ItemRepositoryCustom's methods to the ItemRepositoryImpl bean.
+// The repository: Spring Data's proxy implements it. Its query methods return
+// Items (the type argument); ItemRepositoryCustom's methods are delegated to the
+// ItemRepositoryImpl bean.
 public interface ItemRepository extends Repository<Item, Long>, ItemRepositoryCustom {
     Item findByName(String name);
+    List<Item> findByKind(String kind);
 }

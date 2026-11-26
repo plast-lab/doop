@@ -8,9 +8,25 @@ public class ItemController {
     @Autowired
     ItemRepository items;
 
+    // A fragment method: runs ItemRepositoryImpl.findSpecial.
     @GetMapping("/item")
     public String item(String key) {
         Item i = items.findSpecial(key);
         return i.name();
     }
+
+    // Query methods: the proxy returns Items.
+    @GetMapping("/label")
+    public String label(String name) {
+        return items.findByName(name).label();
+    }
+
+    // The elements reach a lambda through a stream, with no cast in the
+    // application's code; the lambda captures `this`.
+    @GetMapping("/weight")
+    public int weight(String kind) {
+        return items.findByKind(kind).stream().mapToInt(i -> weigh(i)).sum();
+    }
+
+    private int weigh(Item i) { return i.weight(); }
 }

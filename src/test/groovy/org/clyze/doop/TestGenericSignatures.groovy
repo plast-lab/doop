@@ -5,7 +5,10 @@ import spock.lang.Specification
 
 /**
  * Test 135 (--open-programs jackee): the declared generic types from the class
- * files' Signature attributes.
+ * files' Signature attributes, and a Spring Data repository whose domain type is
+ * passed through an intermediate generic base repository
+ * (ZoneRepository extends BaseRepository<Zone>, BaseRepository<E> extends
+ * CrudRepository<E, Long>): its query method returns Zone entities.
  */
 class TestGenericSignatures extends DoopSpec {
 
@@ -13,7 +16,7 @@ class TestGenericSignatures extends DoopSpec {
         new File("${analysis.database}/${file}").readLines().collect { it.split('\t') as List<String> }
     }
 
-    def "Test 135 (generic signature facts)"() {
+    def "Test 135 (generic signature facts; Spring Data domain type through a generic base repository)"() {
         when:
         String dir = 'tests/135-generic-signatures'
         Analysis analysis = analyzeTest('135-generic-signatures', "${dir}/135-generic-signatures.jar",
@@ -22,6 +25,9 @@ class TestGenericSignatures extends DoopSpec {
         String max = '<app.Shapes: java.lang.Comparable max(java.util.List,java.lang.Comparable)>'
         String u = "U@${max}"
         Map<String, String> fieldType = rows(analysis, 'Field-SignatureType.facts').collectEntries { [(it[0]): it[1]] }
+        Set<String> edges = rows(analysis, 'CallGraphEdge.csv')
+            .findAll { it[1].startsWith('<app.ZoneController: java.lang.String zone(java.lang.String)>') }
+            .collect { it[3] } as Set
 
         then:
         fieldType['<app.Shapes: java.util.Map index>'] == 'java.util.Map<K@app.Shapes,java.util.List<? extends java.lang.Number>>'
@@ -39,5 +45,6 @@ class TestGenericSignatures extends DoopSpec {
         [max, '0', "java.util.List<? super ${u}>".toString()] in rows(analysis, 'Method-SignatureParam.facts')
         [max, '1', u] in rows(analysis, 'Method-SignatureParam.facts')
         ['app.ZoneRepository', 'app.BaseRepository', 'app.BaseRepository<app.Zone>'] in rows(analysis, 'Class-SignatureSupertype.facts')
+        edges.contains('<app.Zone: java.lang.String code()>')
     }
 }

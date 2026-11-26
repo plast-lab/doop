@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuilds 129-spring-data-fragment.jar (application) and
-# 129-spring-data-fragment-lib.jar (Spring stubs: just the types the analysis
+# 129-spring-data-fragment-lib.jar (Spring and JPA stubs: just the types the analysis
 # keys on) from src/ and lib/src/ (needs JDK 17+). The jars are committed: the
 # test analyzes them as is. Entries are sorted and timestamps fixed, so a
 # rebuild gives the same bytes.

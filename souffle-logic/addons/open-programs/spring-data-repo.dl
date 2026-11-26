@@ -1,124 +1,146 @@
 /**
- * Spring Data repository proxy return-value modeling.
+ * Spring Data repository proxy: what query methods return.
  * ---------------------------------------------------------------------------
  *
- * A Spring Data repository is an application *interface* extending
+ * A Spring Data repository is an application interface extending
  * org.springframework.data.repository.Repository (JpaRepository, CrudRepository,
- * custom bases, ...). Spring generates the implementation as a runtime proxy, so
- * a call like `User u = userRepo.findById(id).get(); u.foo()` has no application
- * call site that produces the entity -- `u` points to nothing and everything
- * downstream of a repository result is unreachable.
+ * ...). Spring implements it with a runtime proxy that runs the query and returns
+ * entities of the repository's domain type, so `Zone z = zoneRepository.findOne(..)`
+ * or `for (Zone z : zoneRepository.listByLanguage(..))` has no application code
+ * producing the result: `z` points to nothing and everything downstream of a
+ * repository result is unreachable.
  *
- * We model the proxy contract: at a reached call on a repository-typed receiver,
- * point the return at a mock of the domain entity (reusing the entity's existing
- * @Entity mock -- never minting, so it stays stratified), wrapping it in the
- * declared container (Optional / List / Page) so .get()/iteration/getContent()
- * yield the entity.
+ * The domain type is the repository's type argument: ZoneRepository extends
+ * JpaRepository<Zone, Long>, recorded in the class's Signature attribute and
+ * resolved through intermediate generic base repositories (SupertypeArgument,
+ * generic-supertypes.dl). We model the proxy's contract at reached calls of
+ * the repository's query methods (not of fragment methods, which have an
+ * implementation, spring-data-fragments.dl): the result points to the domain
+ * type's entities (the existing mocks of the domain class and its application
+ * subclasses; this file mints none of those), wrapped in the declared shape:
  *
- * Entity type recovery: generics are erased and GenericType*.facts are empty, so
- * (as with the MyBatis-mapper rule) the entity is recovered from the
- * <Entity>Repository naming convention, validated against @Entity. Direct-entity
- * returns (custom finders `User findByX()`) need no naming -- the return type IS
- * the entity.
+ *   T (or a supertype)                          the entity
+ *   Optional                                    an Optional holding it
+ *   List / Collection / Iterable / Set          an ArrayList holding it
+ *   Page / Slice                                a PageImpl whose content holds it
  *
- * #include after serialization-accessors.dl (uses MockObject of @Entity types,
- * which that file mints, and TypeSimpleName which it loads).
+ * Other results (counts, exists, projections, Stream) are not modelled.
+ *
+ * #include after serialization-accessors.dl, which mints the entities' mocks.
  */
 
-// Spring Data repository interfaces (transitively extend Repository).
+// Repository interfaces: application interfaces extending Repository.
 .decl SpringDataRepoType(?repo:Type)
 SpringDataRepoType(?repo) :-
   isInterfaceType(?repo),
+  ApplicationClass(?repo),
   basic.SubtypeOf(?repo, "org.springframework.data.repository.Repository").
 
-// Domain entity via the <Entity>Repository naming convention, validated @Entity.
+GenericSupertypeQuery(?repo) :- SpringDataRepoType(?repo).
+
+// The domain type: type argument T of Spring Data's Repository<T, ID> as the
+// repository sees it, through CrudRepository<T, ID>, JpaRepository<T, ID> or the
+// application's own generic base repositories (Spring's RepositoryMetadata reads it
+// the same way). A repository that reaches Repository only through a raw type has
+// no domain type here, as in Spring.
 .decl SpringDataRepoEntity(?repo:Type, ?entity:Type)
 SpringDataRepoEntity(?repo, ?entity) :-
   SpringDataRepoType(?repo),
-  ApplicationClass(?repo),
-  TypeSimpleName(?repo, ?rn),
-  strlen(?rn) > 10,
-  substr(?rn, strlen(?rn) - 10, 10) = "Repository",
-  ?en = substr(?rn, 0, strlen(?rn) - 10),
-  TypeSimpleName(?entity, ?en),
-  mainAnalysis.ApplicationConcreteType(?entity),
-  (Type_Annotation(?entity, "javax.persistence.Entity");
-   Type_Annotation(?entity, "jakarta.persistence.Entity")).
+  SupertypeArgument(?repo, "org.springframework.data.repository.Repository", 0, ?entity),
+  isReferenceType(?entity).
 
-// Return variable of a reached call whose receiver is repository-typed.
+// The entities a query of ?repo returns: mocks of the domain class and of its
+// application subclasses.
+.decl SpringDataRepoEntityValue(?repo:Type, ?value:Value)
+SpringDataRepoEntityValue(?repo, ?value) :-
+  SpringDataRepoEntity(?repo, ?entity),
+  basic.SubtypeOf(?class, ?entity),
+  ApplicationClass(?class),
+  MockObject(?value, ?class).
+
+// Reached calls of the proxy's own (query) methods: on a repository-typed
+// receiver, of a method declared in the repository or a Spring Data supertype --
+// not in a fragment, whose implementation runs instead.
 .decl RepoCallReturn(?ctx:mainAnalysis.configuration.Context, ?ret:Var, ?repo:Type, ?retType:Type)
 RepoCallReturn(?ctx, ?ret, ?repo, ?retType) :-
+  SpringDataRepoEntity(?repo, _),
+  Var_Type(?base, ?baseType),
+  basic.SubtypeOf(?baseType, ?repo),
+  _VirtualMethodInvocation(?invo, _, ?sig, ?base, ?inMethod),
+  Method_DeclaringType(?sig, ?declaring),
+  ( SpringDataRepoType(?declaring) ; !ApplicationClass(?declaring) ),
   mainAnalysis.ReachableContext(?ctx, ?inMethod),
-  Instruction_Method(?invo, ?inMethod),
-  VirtualMethodInvocation_Base(?invo, ?base),
-  Var_Type(?base, ?repo),
-  SpringDataRepoType(?repo),
   AssignReturnValue(?invo, ?ret),
-  Var_Type(?ret, ?retType).
+  Method_ReturnType(?sig, ?retType).
 
-// (1) Direct entity return: a custom finder declared to return the entity
-//     (`User findByLogin(...)`). The return type IS the entity, so no naming
-//     needed; gated on @Entity + an existing mock for precision.
-mainAnalysis.VarPointsTo(?h, ?eMock, ?ctx, ?ret) :-
-  RepoCallReturn(?ctx, ?ret, _, ?entity),
-  (Type_Annotation(?entity, "javax.persistence.Entity");
-   Type_Annotation(?entity, "jakarta.persistence.Entity")),
-  MockObject(?eMock, ?entity),
-  mainAnalysis.isImmutableHContext(?h).
+// (1) The entity itself (`Zone findByCode(..)`, or a supertype such as Object
+//     for the erased `T getOne(ID)`).
+mainAnalysis.VarPointsTo(?hctx, ?entity, ?ctx, ?ret) :-
+  RepoCallReturn(?ctx, ?ret, ?repo, ?retType),
+  SpringDataRepoEntity(?repo, ?domain),
+  basic.SubtypeOf(?domain, ?retType),
+  SpringDataRepoEntityValue(?repo, ?entity),
+  mainAnalysis.isImmutableHContext(?hctx).
 
-// (2) Optional<E> (findById etc., erased to Optional): Optional mock whose
-//     `value` holds the entity, so .get()/.orElse(...) return it.
+// (2) Optional<T>: an Optional whose `value` holds the entity.
 mainAnalysis_MockValueConsMacro(?opt, "java.util.Optional"),
-mainAnalysis.VarPointsTo(?h, ?opt, ?ctx, ?ret),
-mainAnalysis.InstanceFieldPointsTo(?h, ?eMock, ?vField, ?h, ?opt) :-
+mainAnalysis.VarPointsTo(?hctx, ?opt, ?ctx, ?ret),
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?entity, ?valueField, ?hctx, ?opt) :-
   RepoCallReturn(?ctx, ?ret, ?repo, "java.util.Optional"),
-  SpringDataRepoEntity(?repo, ?entity),
-  MockObject(?eMock, ?entity),
-  Field_DeclaringType(?vField, "java.util.Optional"),
-  Field_SimpleName(?vField, "value"),
-  ?opt = cat("<repo-Optional ", cat(?entity, ">")),
-  mainAnalysis.isImmutableHContext(?h).
+  SpringDataRepoEntity(?repo, ?domain),
+  SpringDataRepoEntityValue(?repo, ?entity),
+  Field_DeclaringType(?valueField, "java.util.Optional"),
+  Field_SimpleName(?valueField, "value"),
+  ?opt = cat("<repo-Optional ", cat(?domain, ">")),
+  mainAnalysis.isImmutableHContext(?hctx).
 
-// (3) List/Collection/Set/Iterable<E> (findAll, list finders erased): ArrayList
-//     mock whose elementData[] holds the entity, so iteration yields entities.
-.decl ListReturnType(?t:Type)
-ListReturnType("java.util.List").
-ListReturnType("java.util.Collection").
-ListReturnType("java.lang.Iterable").
-ListReturnType("java.util.Set").
+// (3) List / Collection / Iterable / Set<T>: an ArrayList whose elementData
+//     holds the entity.
+.decl RepoListReturnType(?t:Type)
+RepoListReturnType("java.util.List").
+RepoListReturnType("java.util.Collection").
+RepoListReturnType("java.lang.Iterable").
+RepoListReturnType("java.util.Set").
 
 mainAnalysis_MockValueConsMacro(?list, "java.util.ArrayList"),
-mainAnalysis_MockValueConsMacro(?arr, "java.lang.Object[]"),
-mainAnalysis.VarPointsTo(?h, ?list, ?ctx, ?ret),
-mainAnalysis.InstanceFieldPointsTo(?h, ?arr, ?edField, ?h, ?list),
-mainAnalysis.ArrayIndexPointsTo(?h, ?eMock, ?h, ?arr) :-
-  RepoCallReturn(?ctx, ?ret, ?repo, ?rt),
-  ListReturnType(?rt),
-  SpringDataRepoEntity(?repo, ?entity),
-  MockObject(?eMock, ?entity),
-  Field_DeclaringType(?edField, "java.util.ArrayList"),
-  Field_SimpleName(?edField, "elementData"),
-  ?list = cat("<repo-List ", cat(?entity, ">")),
-  ?arr  = cat("<repo-List-arr ", cat(?entity, ">")),
-  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?array, "java.lang.Object[]"),
+mainAnalysis.VarPointsTo(?hctx, ?list, ?ctx, ?ret),
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?array, ?dataField, ?hctx, ?list),
+mainAnalysis.ArrayIndexPointsTo(?hctx, ?entity, ?hctx, ?array) :-
+  RepoCallReturn(?ctx, ?ret, ?repo, ?retType),
+  RepoListReturnType(?retType),
+  SpringDataRepoEntity(?repo, ?domain),
+  SpringDataRepoEntityValue(?repo, ?entity),
+  Field_DeclaringType(?dataField, "java.util.ArrayList"),
+  Field_SimpleName(?dataField, "elementData"),
+  ?list = cat("<repo-List ", cat(?domain, ">")),
+  ?array = cat("<repo-List-array ", cat(?domain, ">")),
+  mainAnalysis.isImmutableHContext(?hctx).
 
-// (4) Page<E> (Spring Data, erased to Page): PageImpl mock whose Chunk.content
-//     holds an ArrayList(entity), so page.getContent()/iteration yield entities.
+// (4) Page / Slice<T>: a PageImpl whose content (Chunk.content) is an ArrayList
+//     holding the entity.
+.decl RepoPageReturnType(?t:Type)
+RepoPageReturnType("org.springframework.data.domain.Page").
+RepoPageReturnType("org.springframework.data.domain.Slice").
+
 mainAnalysis_MockValueConsMacro(?page, "org.springframework.data.domain.PageImpl"),
-mainAnalysis_MockValueConsMacro(?plist, "java.util.ArrayList"),
-mainAnalysis_MockValueConsMacro(?parr, "java.lang.Object[]"),
-mainAnalysis.VarPointsTo(?h, ?page, ?ctx, ?ret),
-mainAnalysis.InstanceFieldPointsTo(?h, ?plist, ?cField, ?h, ?page),
-mainAnalysis.InstanceFieldPointsTo(?h, ?parr, ?edField, ?h, ?plist),
-mainAnalysis.ArrayIndexPointsTo(?h, ?eMock, ?h, ?parr) :-
-  RepoCallReturn(?ctx, ?ret, ?repo, "org.springframework.data.domain.Page"),
-  SpringDataRepoEntity(?repo, ?entity),
-  MockObject(?eMock, ?entity),
-  Field_DeclaringType(?cField, "org.springframework.data.domain.Chunk"),
-  Field_SimpleName(?cField, "content"),
-  Field_DeclaringType(?edField, "java.util.ArrayList"),
-  Field_SimpleName(?edField, "elementData"),
-  ?page  = cat("<repo-Page ", cat(?entity, ">")),
-  ?plist = cat("<repo-Page-list ", cat(?entity, ">")),
-  ?parr  = cat("<repo-Page-arr ", cat(?entity, ">")),
-  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?list, "java.util.ArrayList"),
+mainAnalysis_MockValueConsMacro(?array, "java.lang.Object[]"),
+mainAnalysis.VarPointsTo(?hctx, ?page, ?ctx, ?ret),
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?list, ?contentField, ?hctx, ?page),
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?array, ?dataField, ?hctx, ?list),
+mainAnalysis.ArrayIndexPointsTo(?hctx, ?entity, ?hctx, ?array) :-
+  RepoCallReturn(?ctx, ?ret, ?repo, ?retType),
+  RepoPageReturnType(?retType),
+  SpringDataRepoEntity(?repo, ?domain),
+  SpringDataRepoEntityValue(?repo, ?entity),
+  Field_DeclaringType(?contentField, "org.springframework.data.domain.Chunk"),
+  Field_SimpleName(?contentField, "content"),
+  Field_DeclaringType(?dataField, "java.util.ArrayList"),
+  Field_SimpleName(?dataField, "elementData"),
+  ?page = cat("<repo-Page ", cat(?domain, ">")),
+  ?list = cat("<repo-Page-list ", cat(?domain, ">")),
+  ?array = cat("<repo-Page-array ", cat(?domain, ">")),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+.output SpringDataRepoEntity

@@ -35,6 +35,7 @@
 #include "jackee-components/resource-injection.dl"
 #include "jackee-components/di-methods.dl"
 #include "jackee-components/entry-point-producers.dl"
+#include "spring-data-repo.dl"
 #include "jackee-components/spring-data-fragments.dl"
 
 // ---- non-feature diagnostic outputs ----
