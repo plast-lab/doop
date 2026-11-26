@@ -253,6 +253,24 @@ mainAnalysis.EntryPointMethod(?method) :-
   Method_DeclaringType(?method, ?type),
   PropertyAccessor(?method).
 
+// The (de)serializer uses the properties of the object's class, inherited ones
+// included: ReadableProductList's JSON has the paging properties its base class
+// ReadableList declares. So the accessors a serialized class inherits are
+// exercised too -- the ones its instances dispatch to (MethodLookup), so an
+// accessor the class overrides is not.
+mainAnalysis.EntryPointMethod(?method) :-
+  SerializedType(?type),
+  isClassType(?type),
+  basic.SubtypeOf(?type, ?declaring),
+  ?declaring != ?type,
+  Method_DeclaringType(?inherited, ?declaring),
+  PropertyAccessor(?inherited),
+  !Method_Modifier("static", ?inherited),
+  Method_SimpleName(?inherited, ?name),
+  Method_Descriptor(?inherited, ?descriptor),
+  basic.MethodLookup(?name, ?descriptor, ?type, ?method),
+  ApplicationMethod(?method).
+
 // Give serialized types a receiver mock so accessor bodies (this.field reads
 // for getters, stores for setters) resolve through the injected-field bridge.
 mainAnalysis_MockValueConsMacro(?mockObj, ?type),
