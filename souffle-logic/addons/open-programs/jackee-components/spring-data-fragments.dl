@@ -66,3 +66,23 @@ mainAnalysis.VarPointsTo(?hctx, ?bean, ?calleeCtx, ?this) :-
   mainAnalysis.isImmutableHContext(?hctx).
 
 .output SpringDataFragmentImpl
+
+// Spring Data registers each fragment implementation as a bean and creates it
+// itself (with constructor and field injection), whether or not the class
+// carries a stereotype annotation: it is framework-instantiated, so its
+// constructor is an entry point and its receiver mock is the bean the
+// delegation above binds to `this`.
+FrameworkInstantiatedType(?impl) :-
+  SpringDataFragmentImpl(_, _, ?impl).
+
+// Spring Data finds the repository-specific implementation (<repository>Impl) by
+// name alone (CustomRepositoryImplementationDetector) and registers it as a bean
+// even when the repository extends none of the interfaces it implements, so
+// that no call is ever delegated to it: the bean is still created.
+FrameworkInstantiatedType(?impl) :-
+  SpringDataRepository(?repo),
+  TypeSimpleName(?repo, ?repoName),
+  TypeSimpleName(?impl, cat(?repoName, "Impl")),
+  ApplicationClass(?impl),
+  isClassType(?impl),
+  !ClassModifier("abstract", ?impl).

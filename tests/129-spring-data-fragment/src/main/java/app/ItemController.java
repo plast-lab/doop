@@ -15,6 +15,12 @@ public class ItemController {
         return i.name();
     }
 
+    // A second fragment's method: runs StampFragmentImpl.stamp.
+    @GetMapping("/stamp")
+    public String stamp(String key) {
+        return items.stamp(items.findSpecial(key));
+    }
+
     // Query methods: the proxy returns Items.
     @GetMapping("/label")
     public String label(String name) {
