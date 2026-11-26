@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans:beans xmlns:beans="http://www.springframework.org/schema/beans"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+	<beans:bean id="secretKey" class="java.lang.String">
+		<beans:constructor-arg value="s3cret" />
+	</beans:bean>
+	<beans:bean id="encryption" class="app.Encryption">
+		<beans:property name="secretKey" ref="secretKey" />
+		<beans:property name="algorithm" value="AES" />
+	</beans:bean>
+</beans:beans>

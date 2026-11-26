@@ -21,3 +21,42 @@ mainAnalysis.InstanceFieldPointsTo(?hctx, ?mockObject, ?injectedField, ?basehctx
 // Static site mark for XML-injected fields.
 PreciselyMockedField(?injectedField) :-
   BeanFieldInjection(_, ?injectedField, _).
+
+// The container sets a <property name="p"> through the bean's setter, setP
+// (java.beans: "set" + the capitalized property name), so the setter is called
+// by the container: an entry point, its receiver the bean and its argument the
+// property's value. (The field wiring above models the value's flow for <ref>
+// properties; the setter's body -- validation, derived state, a different field
+// name -- only runs through the setter.)
+.decl CapitalLetter(?first:symbol, ?capital:symbol)
+CapitalLetter("a", "A"). CapitalLetter("b", "B"). CapitalLetter("c", "C"). CapitalLetter("d", "D").
+CapitalLetter("e", "E"). CapitalLetter("f", "F"). CapitalLetter("g", "G"). CapitalLetter("h", "H").
+CapitalLetter("i", "I"). CapitalLetter("j", "J"). CapitalLetter("k", "K"). CapitalLetter("l", "L").
+CapitalLetter("m", "M"). CapitalLetter("n", "N"). CapitalLetter("o", "O"). CapitalLetter("p", "P").
+CapitalLetter("q", "Q"). CapitalLetter("r", "R"). CapitalLetter("s", "S"). CapitalLetter("t", "T").
+CapitalLetter("u", "U"). CapitalLetter("v", "V"). CapitalLetter("w", "W"). CapitalLetter("x", "X").
+CapitalLetter("y", "Y"). CapitalLetter("z", "Z").
+CapitalLetter(?c, ?c) :- CapitalLetter(_, ?c).
+
+.decl XMLPropertySetter(?class:ClassType, ?setter:Method)
+XMLPropertySetter(?class, ?setter) :-
+  XMLNode(?file, ?beanNode, _, _, "bean", _),
+  XMLNodeAttribute(?file, ?beanNode, _, "class", "class", ?class),
+  XMLNode(?file, ?propertyNode, ?beanNode, _, "property", _),
+  XMLNodeAttribute(?file, ?propertyNode, _, "name", "name", ?property),
+  strlen(?property) > 0,
+  ?first = substr(?property, 0, 1),
+  CapitalLetter(?first, ?capital),
+  ?name = cat("set", cat(?capital, substr(?property, 1, strlen(?property) - 1))),
+  mainAnalysis.ApplicationConcreteType(?class),
+  basic.SubtypeOf(?class, ?declaring),
+  Method_DeclaringType(?declared, ?declaring),
+  Method_SimpleName(?declared, ?name),
+  Method_Arity(?declared, 1),
+  !Method_Modifier("static", ?declared),
+  Method_Descriptor(?declared, ?descriptor),
+  basic.MethodLookup(?name, ?descriptor, ?class, ?setter),
+  ApplicationMethod(?setter).
+
+mainAnalysis.EntryPointMethod(?setter) :-
+  XMLPropertySetter(_, ?setter).
