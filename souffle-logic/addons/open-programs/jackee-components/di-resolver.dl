@@ -87,11 +87,26 @@ BeanId(?type, ?id) :- ConcreteBean_Id(?type, ?id).
 BeanId(?type, ?id) :- DefaultBeanId(?type, ?id).
 
 // -------------------------- field injection -------------------------------
-.decl DIField(?field:Field, ?type:Type)
+// An injection point's required type is its declared type as Spring's
+// DependencyDescriptor sees it: the declared generic type when it is
+// parameterized (Mapper<Manufacturer, ReadableManufacturer>), the erased type
+// otherwise (see RequiredErasure and GenericMismatch below).
+.decl DIField(?field:Field, ?required:symbol)
+DIField(?field, ?required) :-
+  InjectionAnnotatedField(?field),
+  !ResourceAnnotatedField(?field),
+  Field_SignatureType(?field, ?required),
+  ParameterizedType(?required, _).
 DIField(?field, ?type) :-
   InjectionAnnotatedField(?field),
   !ResourceAnnotatedField(?field),
-  Field_Type(?field, ?type).
+  Field_Type(?field, ?type),
+  !FieldHasParameterizedType(?field).
+
+.decl FieldHasParameterizedType(?field:Field)
+FieldHasParameterizedType(?field) :-
+  Field_SignatureType(?field, ?generic),
+  ParameterizedType(?generic, _).
 
 // @Qualifier/@Named value on the field, if present.
 .decl DIFieldQualifier(?field:Field, ?q:symbol)
@@ -111,40 +126,97 @@ DIFieldQualifier(?field, ?q) :-
 // ==========================================================================
 
 // Types that appear at some injection point -- bounds the candidate search.
-.decl InjectionType(?type:Type)
+.decl InjectionType(?type:symbol)
 InjectionType(?type) :- DIField(_, ?type).
 InjectionType(?type) :- DIParam(_, ?type).
 
-// Container beans assignable to an injection type (Spring's by-type candidate set).
-.decl TypeCandidate(?type:Type, ?beanType:ReferenceType, ?beanMock:Value)
+// The class a required type's candidates must be subtypes of: the raw type of a
+// parameterized type, the type itself otherwise.
+.decl RequiredErasure(?required:symbol, ?erased:Type)
+RequiredErasure(?required, ?raw) :- InjectionType(?required), ParameterizedType(?required, ?raw).
+RequiredErasure(?required, ?required) :- InjectionType(?required), isReferenceType(?required).
+
+// Container beans assignable to an injection type (Spring's by-type candidate
+// set), with matching type arguments (GenericTypeAwareAutowireCandidateResolver).
+.decl TypeCandidate(?type:symbol, ?beanType:ReferenceType, ?beanMock:Value)
 TypeCandidate(?type, ?beanType, ?beanMock) :-
   InjectionType(?type),
+  RequiredErasure(?type, ?erased),
   ContainerBean(?beanType, ?beanMock),
-  basic.SubtypeOf(?beanType, ?type).
+  basic.SubtypeOf(?beanType, ?erased),
+  !GenericMismatch(?type, ?beanType).
 
-.decl TypeCandidateType(?type:Type, ?beanType:ReferenceType)
+// A bean whose type arguments for the required type's raw type differ from the
+// required ones (Spring's ResolvableType.isAssignableFrom): a concrete argument
+// must be the same class, "? extends B" a subtype of B, "? super B" a supertype of
+// B. An argument that does not resolve on either side (a type variable, a raw
+// supertype) matches, as in Spring's fallback match. Nested arguments are compared
+// by their erasure (Spring compares them in full), so a mismatch only in nested
+// arguments still leaves the bean a candidate.
+.decl GenericMismatch(?required:symbol, ?beanType:ReferenceType)
+GenericMismatch(?required, ?beanType) :-
+  InjectionType(?required),
+  ParameterizedType(?required, ?raw),
+  ParameterizedType_Argument(?required, ?index, ?arg),
+  ContainerBean(?beanType, _),
+  SupertypeArgument(?beanType, ?raw, ?index, ?beanArg),
+  ArgumentClass(?arg, ?argClass),
+  ArgumentClass(?beanArg, ?beanClass),
+  ?argClass != ?beanClass.
+GenericMismatch(?required, ?beanType) :-
+  InjectionType(?required),
+  ParameterizedType(?required, ?raw),
+  ParameterizedType_Argument(?required, ?index, ?arg),
+  WildcardType(?arg, "extends", ?bound),
+  ContainerBean(?beanType, _),
+  SupertypeArgument(?beanType, ?raw, ?index, ?beanArg),
+  ArgumentClass(?bound, ?boundClass),
+  ArgumentClass(?beanArg, ?beanClass),
+  !basic.SubtypeOf(?beanClass, ?boundClass).
+GenericMismatch(?required, ?beanType) :-
+  InjectionType(?required),
+  ParameterizedType(?required, ?raw),
+  ParameterizedType_Argument(?required, ?index, ?arg),
+  WildcardType(?arg, "super", ?bound),
+  ContainerBean(?beanType, _),
+  SupertypeArgument(?beanType, ?raw, ?index, ?beanArg),
+  ArgumentClass(?bound, ?boundClass),
+  ArgumentClass(?beanArg, ?beanClass),
+  !basic.SubtypeOf(?boundClass, ?beanClass).
+
+// The class of a resolved type argument: a class or array type itself, the raw
+// type of a parameterized one. Type variables and wildcards have none.
+.decl ArgumentClass(?argument:symbol, ?class:Type)
+ArgumentClass(?argument, ?argument) :- ParameterizedType_Argument(_, _, ?argument), isReferenceType(?argument).
+ArgumentClass(?argument, ?raw) :- ParameterizedType_Argument(_, _, ?argument), ParameterizedType(?argument, ?raw).
+ArgumentClass(?bound, ?bound) :- WildcardType(_, _, ?bound), isReferenceType(?bound).
+ArgumentClass(?bound, ?raw) :- WildcardType(_, _, ?bound), ParameterizedType(?bound, ?raw).
+
+GenericSupertypeQuery(?beanType) :- ContainerBean(?beanType, _).
+
+.decl TypeCandidateType(?type:symbol, ?beanType:ReferenceType)
 TypeCandidateType(?type, ?beanType) :- TypeCandidate(?type, ?beanType, _).
 
-.decl TypeCandidateCount(?type:Type, ?n:number)
+.decl TypeCandidateCount(?type:symbol, ?n:number)
 TypeCandidateCount(?type, ?n) :-
   InjectionType(?type),
   ?n = count : TypeCandidateType(?type, _).
 
-.decl TypeHasPrimaryCandidate(?type:Type)
+.decl TypeHasPrimaryCandidate(?type:symbol)
 TypeHasPrimaryCandidate(?type) :- TypeCandidate(?type, ?beanType, _), PrimaryBean(?beanType).
 
 // The descriptor Spring resolves: required type, injection-point name, and the
 // @Qualifier/@Named value ("" when absent). Fields and parameters both emit these.
-.decl Descriptor(?type:Type, ?name:symbol, ?qual:symbol)
+.decl Descriptor(?type:symbol, ?name:symbol, ?qual:symbol)
 
 // Resolution, in Spring's order: @Qualifier > single candidate > @Primary > name.
-.decl DescResolvedByQualifier(?type:Type, ?qual:symbol, ?beanMock:Value)
+.decl DescResolvedByQualifier(?type:symbol, ?qual:symbol, ?beanMock:Value)
 DescResolvedByQualifier(?type, ?qual, ?beanMock) :-
   Descriptor(?type, _, ?qual), ?qual != "",
   TypeCandidate(?type, ?beanType, ?beanMock),
   BeanId(?beanType, ?qual).
 
-.decl DescResolved(?type:Type, ?name:symbol, ?qual:symbol, ?beanMock:Value)
+.decl DescResolved(?type:symbol, ?name:symbol, ?qual:symbol, ?beanMock:Value)
 // (a) @Qualifier/@Named names the bean.
 DescResolved(?type, ?name, ?qual, ?beanMock) :-
   Descriptor(?type, ?name, ?qual),
@@ -179,7 +251,8 @@ DescResolved(?type, ?name, ?qual, ?beanMock) :-
   Descriptor(?type, ?name, ?qual),
   !DescResolvedByQualifier(?type, ?qual, _),
   XMLBeanMock(?name, ?beanType, ?beanMock),
-  basic.SubtypeOf(?beanType, ?type).
+  RequiredErasure(?type, ?erased),
+  basic.SubtypeOf(?beanType, ?erased).
 
 // ---- Fields emit a descriptor, then read the resolution back ----
 .decl FieldQual(?field:Field, ?qual:symbol)
@@ -226,12 +299,12 @@ PreciselyMockedField(?field) :- DIFieldResolved(?field, _).
 //     EnvironmentSuppliedField, parameters as the core's mock-site parameters.
 // UnresolvedInjection lists each such point and why, for inspection only.
 
-.decl DescUnresolved(?type:Type, ?name:symbol, ?qual:symbol)
+.decl DescUnresolved(?type:symbol, ?name:symbol, ?qual:symbol)
 DescUnresolved(?type, ?name, ?qual) :-
   Descriptor(?type, ?name, ?qual),
   !DescResolved(?type, ?name, ?qual, _).
 
-.decl DescFallback(?type:Type, ?name:symbol, ?qual:symbol, ?beanMock:Value)
+.decl DescFallback(?type:symbol, ?name:symbol, ?qual:symbol, ?beanMock:Value)
 DescFallback(?type, ?name, ?qual, ?beanMock) :-
   DescUnresolved(?type, ?name, ?qual),
   TypeCandidate(?type, _, ?beanMock).

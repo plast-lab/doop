@@ -87,12 +87,25 @@ DIMethod(?method) :-
 // tree; the by-name tiebreak (bean id == the param's simple name, matched via
 // DefaultBeanId) covers the common convention that a ctor param is named after its
 // bean, and parameter @Qualifier is left as a follow-up.
-.decl DIParam(?param:Var, ?type:Type)
+// Its required type is the declared generic type when it is parameterized (see
+// DIField in di-resolver.dl).
+.decl DIParam(?param:Var, ?required:symbol)
+DIParam(?param, ?required) :-
+  DIMethod(?method),
+  FormalParam(?index, ?method, ?param),
+  Method_SignatureParam(?method, ?index, ?required),
+  ParameterizedType(?required, _).
 DIParam(?param, ?type) :-
   DIMethod(?method),
-  FormalParam(_, ?method, ?param),
+  FormalParam(?index, ?method, ?param),
   Var_Type(?param, ?type),
-  isReferenceType(?type).
+  isReferenceType(?type),
+  !ParamHasParameterizedType(?method, ?index).
+
+.decl ParamHasParameterizedType(?method:Method, ?index:number)
+ParamHasParameterizedType(?method, ?index) :-
+  Method_SignatureParam(?method, ?index, ?generic),
+  ParameterizedType(?generic, _).
 
 Descriptor(?type, ?name, "") :-
   DIParam(?param, ?type),
