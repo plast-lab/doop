@@ -38,6 +38,17 @@ SpringDataRepoType(?repo) :-
 
 GenericSupertypeQuery(?repo) :- SpringDataRepoType(?repo).
 
+// The repository bean. Spring Data registers a bean for each repository
+// interface (named after it: zoneRepository), whose object is a proxy
+// implementing the interface (RepositoryFactorySupport.getRepository). Its query
+// methods are modelled below, fragment methods go to the fragment's
+// implementation (spring-data-fragments.dl) and default methods run on the proxy.
+mainAnalysis_MockValueConsMacro(?proxy, ?repo),
+MockObject(?proxy, ?repo),
+ProxyBean(?repo, ?proxy) :-
+  SpringDataRepoType(?repo),
+  ?proxy = cat("<spring-data-repository ", cat(?repo, ">")).
+
 // The domain type: type argument T of Spring Data's Repository<T, ID> as the
 // repository sees it, through CrudRepository<T, ID>, JpaRepository<T, ID> or the
 // application's own generic base repositories (Spring's RepositoryMetadata reads it

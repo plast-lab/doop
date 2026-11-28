@@ -15,17 +15,25 @@
 // (@Resource stays name-primary in its own rules; XML and collection injection
 // are unchanged.)
 
-// A container-managed bean: a concrete type Spring instantiates, with its mock.
-.decl ContainerBean(?beanType:ClassType, ?beanMock:Value)
+// A container-managed bean: a concrete type Spring instantiates, with its mock, or
+// an interface a framework implements with a proxy (a Spring Data repository,
+// spring-data-repo.dl).
+.decl ContainerBean(?beanType:ReferenceType, ?beanMock:Value)
 ContainerBean(?beanType, ?beanMock) :-
   ConcreteBean_Id(?beanType, _),
   MockObject(?beanMock, ?beanType).
 ContainerBean(?beanType, ?beanMock) :-
   FrameworkInstantiatedType(?beanType),
   MockObject(?beanMock, ?beanType).
+ContainerBean(?beanType, ?beanMock) :- ProxyBean(?beanType, ?beanMock).
+
+// A bean whose object is a proxy implementing ?type: its methods without a body
+// are the framework's (each such model says what they return), its default
+// methods run.
+.decl ProxyBean(?type:ReferenceType, ?proxy:Value)
 
 // @Primary beans: class-level @Primary, or a @Primary @Bean method's bean type.
-.decl PrimaryBean(?beanType:ClassType)
+.decl PrimaryBean(?beanType:ReferenceType)
 PrimaryBean(?beanType) :-
   Type_Annotation(?beanType, "org.springframework.context.annotation.Primary").
 PrimaryBean(?beanType) :-
@@ -49,13 +57,13 @@ LowerFirst("Q","q"). LowerFirst("R","r"). LowerFirst("S","s"). LowerFirst("T","t
 LowerFirst("U","u"). LowerFirst("V","v"). LowerFirst("W","w"). LowerFirst("X","x").
 LowerFirst("Y","y"). LowerFirst("Z","z").
 
-.decl BeanSimpleName(?type:ClassType, ?simple:symbol)
+.decl BeanSimpleName(?type:ReferenceType, ?simple:symbol)
 BeanSimpleName(?type, ?simple) :-
   ContainerBean(?type, _),
   mainAnalysis.LastDot(?type, ?pos),
   ?simple = substr(?type, ?pos + 1, strlen(?type) - ?pos - 1).
 
-.decl DefaultBeanId(?type:ClassType, ?id:symbol)
+.decl DefaultBeanId(?type:ReferenceType, ?id:symbol)
 // first two chars uppercase -> unchanged.
 DefaultBeanId(?type, ?simple) :-
   BeanSimpleName(?type, ?simple),
@@ -74,7 +82,7 @@ DefaultBeanId(?type, ?simple) :-
   !LowerFirst(substr(?simple, 0, 1), _).
 
 // Every way a bean can be referred to by name: explicit id or the default id.
-.decl BeanId(?type:ClassType, ?id:symbol)
+.decl BeanId(?type:ReferenceType, ?id:symbol)
 BeanId(?type, ?id) :- ConcreteBean_Id(?type, ?id).
 BeanId(?type, ?id) :- DefaultBeanId(?type, ?id).
 
@@ -108,13 +116,13 @@ InjectionType(?type) :- DIField(_, ?type).
 InjectionType(?type) :- DIParam(_, ?type).
 
 // Container beans assignable to an injection type (Spring's by-type candidate set).
-.decl TypeCandidate(?type:Type, ?beanType:ClassType, ?beanMock:Value)
+.decl TypeCandidate(?type:Type, ?beanType:ReferenceType, ?beanMock:Value)
 TypeCandidate(?type, ?beanType, ?beanMock) :-
   InjectionType(?type),
   ContainerBean(?beanType, ?beanMock),
   basic.SubtypeOf(?beanType, ?type).
 
-.decl TypeCandidateType(?type:Type, ?beanType:ClassType)
+.decl TypeCandidateType(?type:Type, ?beanType:ReferenceType)
 TypeCandidateType(?type, ?beanType) :- TypeCandidate(?type, ?beanType, _).
 
 .decl TypeCandidateCount(?type:Type, ?n:number)
