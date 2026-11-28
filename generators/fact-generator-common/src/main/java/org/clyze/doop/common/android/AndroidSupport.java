@@ -3,6 +3,7 @@ package org.clyze.doop.common.android;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
 import org.apache.commons.io.FileUtils;
 import org.apache.log4j.Logger;
 import org.clyze.doop.common.*;
@@ -29,6 +30,11 @@ public abstract class AndroidSupport {
 
     private final Logger logger;
 
+    // Released when processInputs() finishes. The Soot front end runs it
+    // concurrently with fact generation, and the APK's decoded XML (its manifest
+    // and resources) is only on disk once it is done.
+    private final CountDownLatch inputsProcessed = new CountDownLatch(1);
+
     protected AndroidSupport(Parameters parameters, BasicJavaSupport java) {
         this.parameters = parameters;
         this.java = java;
@@ -36,6 +42,26 @@ public abstract class AndroidSupport {
     }
 
     public void processInputs(Set<String> tmpDirs) {
+        try {
+            processInputs0(tmpDirs);
+        } finally {
+            inputsProcessed.countDown();
+        }
+    }
+
+    /**
+     * Wait until processInputs() has finished (it may run on another thread).
+     */
+    public void awaitInputsProcessed() {
+        try {
+            inputsProcessed.await();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Interrupted while waiting for Android inputs to be processed", ex);
+        }
+    }
+
+    private void processInputs0(Set<String> tmpDirs) {
         logger.debug("Processing inputs...");
 
         List<String> allInputs = parameters.getAllInputs();
