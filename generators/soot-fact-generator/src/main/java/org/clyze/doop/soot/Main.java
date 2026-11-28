@@ -303,9 +303,13 @@ public class Main {
             // MemberRefResolver), so that parallel body construction only looks
             // members up.
             long membersBefore = MemberRefResolver.memberCount(scene);
+            java.util.Set<Object> openMembers = MemberRefResolver.members(scene);
             int[] refs = MemberRefResolver.resolveAll(scene, classes);
             long membersClosed = MemberRefResolver.memberCount(scene);
             java.util.Set<Object> closedMembers = MemberRefResolver.members(scene);
+            // The members this pass created are placeholders (phantom members and
+            // Soot's unresolved-call stubs) with no body in any class file.
+            writer.setPlaceholderMembers(MemberRefResolver.difference(closedMembers, openMembers));
             System.out.println("Member references resolved before body construction: " + refs[0] +
                                " (" + refs[1] + " unresolvable), members created: " + (membersClosed - membersBefore));
 

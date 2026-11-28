@@ -63,6 +63,15 @@ final class MemberRefResolver {
         return all;
     }
 
+    /** The members of {@code after} not in {@code before}, by identity. */
+    static java.util.Set<Object> difference(java.util.Set<Object> after, java.util.Set<Object> before) {
+        java.util.Set<Object> d = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Object m : after)
+            if (!before.contains(m))
+                d.add(m);
+        return d;
+    }
+
     /** Signatures of the members not in {@code before}, sorted. */
     static List<String> newMembers(Scene scene, java.util.Set<Object> before) {
         List<String> added = new ArrayList<>();
