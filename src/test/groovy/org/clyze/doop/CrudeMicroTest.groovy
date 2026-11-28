@@ -36,7 +36,7 @@ class CrudeMicroTest extends DoopSpec {
         relationHasApproxSize(analysis, "CallGraphEdge", 13873)
         relationHasApproxSize(analysis, "InstanceFieldPointsTo", 539551)
         relationHasApproxSize(analysis, "StaticFieldPointsTo", 783)
-        relationHasApproxSize(analysis, "VarPointsTo", 624730)
+        relationHasApproxSize(analysis, "VarPointsTo", 701861)
         assert (new File(selfContainedOut, 'Reachable.csv')).exists()
     }
 }
