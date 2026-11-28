@@ -140,8 +140,8 @@ mainAnalysis.VarPointsTo(?hctx, ?beanMock, ?ctx, ?param) :-
 
 PreciselyMockedVar(?param) :- DIParamFallback(?param, _).
 
-UnresolvedInjection(?param, "param", "ambiguous") :- DIParamFallback(?param, _).
-UnresolvedInjection(?param, "param", "no-candidate") :-
+InjectionGap(?param, "param", "ambiguous") :- DIParamFallback(?param, _).
+InjectionGap(?param, "param", "no-candidate") :-
   DIParam(?param, ?type),
   Var_SimpleName(?param, ?name),
   DescUnresolved(?type, ?name, ""),

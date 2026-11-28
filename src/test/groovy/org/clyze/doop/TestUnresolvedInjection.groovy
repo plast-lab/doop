@@ -8,7 +8,8 @@ import spock.lang.Specification
  * resolve are still filled, so the calls on them in PayController.pay resolve. PayController.gateway has two candidate beans and a
  * name matching neither, so it gets both; PayController.clock has no candidate
  * bean, so it gets a mock of its declared type. Both fields are also written by
- * the constructor, so neither is an environment-only field.
+ * the constructor, so neither is an environment-only field. ClockSettings is
+ * not a bean, so its @Autowired field is listed only outside the beans.
  */
 class TestUnresolvedInjection extends DoopSpec {
 
@@ -28,6 +29,9 @@ class TestUnresolvedInjection extends DoopSpec {
         targets.contains('<app.SystemClock: long now()>')
         unresolved(analysis).contains('<app.PayController: app.Gateway gateway>\tfield\tambiguous')
         unresolved(analysis).contains('<app.PayController: app.Clock clock>\tfield\tno-candidate')
+        !unresolved(analysis).any { it.startsWith('<app.ClockSettings: ') }
+        new File("${analysis.database}/UnresolvedInjectionOutsideBeans.csv").readLines()
+            .contains('<app.ClockSettings: app.Clock clock>\tfield\tno-candidate')
     }
 
     static List<String> unresolved(Analysis analysis) {

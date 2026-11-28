@@ -297,7 +297,7 @@ PreciselyMockedField(?field) :- DIFieldResolved(?field, _).
 //   - several candidates: all of them, since Spring's choice is one of them;
 //   - none: a mock of the declared type -- fields through the core's
 //     EnvironmentSuppliedField, parameters as the core's mock-site parameters.
-// UnresolvedInjection lists each such point and why, for inspection only.
+// UnresolvedInjection lists each such point and why, for inspection only (below).
 
 .decl DescUnresolved(?type:symbol, ?name:symbol, ?qual:symbol)
 DescUnresolved(?type, ?name, ?qual) :-
@@ -325,16 +325,45 @@ PreciselyMockedField(?field) :- DIFieldFallback(?field, _).
 EnvironmentSuppliedField(?field) :-
   ( InjectionAnnotatedField(?field) ; ResourceAnnotatedField(?field) ).
 
-.decl UnresolvedInjection(?site:symbol, ?kind:symbol, ?reason:symbol)
-.output UnresolvedInjection
-UnresolvedInjection(?field, "field", "ambiguous") :- DIFieldFallback(?field, _).
-UnresolvedInjection(?field, "field", "no-candidate") :-
+// InjectionGap: every unresolved point. UnresolvedInjection reports the ones in
+// classes the container creates (a container bean, a framework-instantiated type
+// or an entry-point class, or a supertype of one, whose fields and methods it
+// inherits); the others, in classes nothing here instantiates (for example a
+// library @Configuration class), are only listed in UnresolvedInjectionOutsideBeans.
+.decl InjectionGap(?site:symbol, ?kind:symbol, ?reason:symbol)
+InjectionGap(?field, "field", "ambiguous") :- DIFieldFallback(?field, _).
+InjectionGap(?field, "field", "no-candidate") :-
   DIField(?field, ?type),
   Field_SimpleName(?field, ?name),
   FieldQual(?field, ?qual),
   DescUnresolved(?type, ?name, ?qual),
   !TypeCandidate(?type, _, _).
 // @Resource resolves by name; only BeanResource-backed fields are modelled.
-UnresolvedInjection(?field, "field", "resource") :-
+InjectionGap(?field, "field", "resource") :-
   ResourceAnnotatedField(?field),
   !PreciselyMockedField(?field).
+
+.decl CreatedByContainer(?type:Type)
+CreatedByContainer(?type) :- ContainerBean(?type, _).
+CreatedByContainer(?type) :- FrameworkInstantiatedType(?type).
+CreatedByContainer(?type) :- EntryPointClass(?type).
+
+.decl InjectionGapInBean(?site:symbol)
+InjectionGapInBean(?field) :-
+  InjectionGap(?field, "field", _),
+  Field_DeclaringType(?field, ?class),
+  CreatedByContainer(?bean),
+  basic.SubtypeOf(?bean, ?class).
+InjectionGapInBean(?param) :-
+  InjectionGap(?param, "param", _),
+  Var_DeclaringMethod(?param, ?method),
+  Method_DeclaringType(?method, ?class),
+  CreatedByContainer(?bean),
+  basic.SubtypeOf(?bean, ?class).
+
+.decl UnresolvedInjection(?site:symbol, ?kind:symbol, ?reason:symbol)
+.output UnresolvedInjection
+UnresolvedInjection(?site, ?kind, ?reason) :- InjectionGap(?site, ?kind, ?reason), InjectionGapInBean(?site).
+.decl UnresolvedInjectionOutsideBeans(?site:symbol, ?kind:symbol, ?reason:symbol)
+.output UnresolvedInjectionOutsideBeans
+UnresolvedInjectionOutsideBeans(?site, ?kind, ?reason) :- InjectionGap(?site, ?kind, ?reason), !InjectionGapInBean(?site).
