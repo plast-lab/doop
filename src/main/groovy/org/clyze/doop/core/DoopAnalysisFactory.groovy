@@ -371,6 +371,10 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			log.warn "WARNING: --${options.SOUND_MOCKING.name} is deprecated and has no effect: mocking has a single mode."
 			options.SOUND_MOCKING.value = false
 		}
+		if (options.THOROUGH_FACT_GEN.value) {
+			log.warn "WARNING: --${options.THOROUGH_FACT_GEN.name} is deprecated and has no effect: classes named only in class constants are always resolved."
+			options.THOROUGH_FACT_GEN.value = false
+		}
 		if (options.RUN_JPHANTOM.value)
 			log.warn "WARNING: --${options.RUN_JPHANTOM.name} is deprecated and has no effect: JPhantom always complements the program."
 

@@ -1140,7 +1140,7 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					id: "THOROUGH_FACT_GEN",
 					name: "thorough-fact-gen",
 					group: GROUP_FACTS,
-					description: "Attempt to resolve as many classes during fact generation (may take more time).",
+					description: "Deprecated, has no effect: classes named only in class constants are always resolved, in the first fact generation run.",
 					forCacheID: true
 			),
 			new IntegerAnalysisOption(

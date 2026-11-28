@@ -19,7 +19,7 @@ class SimpleAnalysisTests extends ServerAnalysisTests {
 										["--coarse-grained-allocation-sites",
 										 "--generate-jimple", "--server-logic",
 										 "--cs-library", "--extra-metrics", "--sarif",
-										 "--thorough-fact-gen", "--cfg",
+										 "--cfg",
 										 "--platform", "java_8"] + sanityOpts + souffleInterpreter)
 
 		then:

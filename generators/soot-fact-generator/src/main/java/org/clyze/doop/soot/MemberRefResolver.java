@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
 import java.util.TreeSet;
@@ -86,6 +88,88 @@ final class MemberRefResolver {
             }
         java.util.Collections.sort(added);
         return added;
+    }
+
+    /**
+     * Brings into the Scene, before facts are generated, the classes that the
+     * given classes name only in class constants ({@code Foo.class}). Soot does
+     * not load a class for a class constant, so such a class (e.g. Android's
+     * android.nfc.tech.IsoDep, named in a table of NFC technologies) had no
+     * facts unless fact generation was run again with the class added
+     * (--thorough-fact-gen). Repeats until the classes loaded name no more such
+     * classes. A named class that is in no archive stays out (it is phantom).
+     *
+     * @return the number of classes loaded
+     */
+    static int resolveClassConstants(Scene scene, Set<SootClass> classes, java.util.function.Predicate<SootClass> isApplication) {
+        int loaded = 0;
+        Set<String> tried = new HashSet<>();
+        while (true) {
+            Set<String> present = new HashSet<>();
+            for (SootClass c : classes)
+                present.add(c.getName());
+            List<SootClass> sorted = new ArrayList<>(classes);
+            sorted.sort(Comparator.comparing(SootClass::getName));
+            TreeSet<String> named = new TreeSet<>();
+            for (SootClass c : sorted) {
+                if (c.isPhantom())
+                    continue;
+                IFoundFile file = SourceLocator.v().lookupInClassPath(c.getName().replace('.', '/') + ".class");
+                if (file == null)
+                    continue;
+                try (InputStream in = file.inputStream()) {
+                    new ClassReader(in).accept(new ClassConstantCollector(named), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                } catch (IOException | RuntimeException ex) {
+                    System.err.println("WARNING: cannot read the class constants of " + c.getName() + ": " + ex);
+                } finally {
+                    file.close();
+                }
+            }
+            boolean added = false;
+            for (String name : named) {
+                if (present.contains(name) || !tried.add(name))
+                    continue;
+                if (SourceLocator.v().lookupInClassPath(name.replace('.', '/') + ".class") == null)
+                    continue;
+                SootClass c = scene.forceResolve(name, SootClass.BODIES);
+                if (isApplication.test(c))
+                    c.setApplicationClass();
+                loaded++;
+                added = true;
+            }
+            if (!added)
+                return loaded;
+            // A resolved class may bring in the classes it references.
+            for (SootClass c : new ArrayList<>(scene.getClasses()))
+                if (classes.add(c) && isApplication.test(c))
+                    c.setApplicationClass();
+        }
+    }
+
+    /** Collects the class (or array element class) names of class constants. */
+    private static final class ClassConstantCollector extends ClassVisitor {
+        private final Set<String> names;
+
+        ClassConstantCollector(Set<String> names) {
+            super(Opcodes.ASM9);
+            this.names = names;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+            return new MethodVisitor(Opcodes.ASM9) {
+                @Override
+                public void visitLdcInsn(Object value) {
+                    if (!(value instanceof org.objectweb.asm.Type))
+                        return;
+                    org.objectweb.asm.Type t = (org.objectweb.asm.Type) value;
+                    if (t.getSort() == org.objectweb.asm.Type.ARRAY)
+                        t = t.getElementType();
+                    if (t.getSort() == org.objectweb.asm.Type.OBJECT)
+                        names.add(t.getClassName());
+                }
+            };
+        }
     }
 
     /**
