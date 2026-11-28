@@ -184,6 +184,9 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             gen0.writeTamiflexFacts(origTamFile)
         }
 
+        if (options.ENTRY_POINTS.value)
+            writeEntryPoints(options.ENTRY_POINTS.value as Collection<String>)
+
         if (options.X_EXTRA_FACTS.value) {
             for (String extraFactsPath : options.X_EXTRA_FACTS.value as Collection<String>) {
                 File extraFacts = new File(extraFactsPath)
@@ -199,6 +202,32 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
                     log.warn "WARNING: Facts file does not exist: ${extraFactsPath}"
             }
 
+        }
+    }
+
+    /**
+     * Adds the methods listed in the --entry-points files to EntryPointMethod.
+     * A missing file or a line that is not a method signature fails the analysis:
+     * a silently dropped entry point would make the results incomplete.
+     */
+    private void writeEntryPoints(Collection<String> paths) {
+        List<String> methods = []
+        for (String path : paths) {
+            File f = new File(path)
+            if (!f.isFile())
+                throw new RuntimeException("ERROR: entry points file does not exist: ${path}")
+            f.eachLine("UTF-8") { String line, int lineNo ->
+                String sig = line.trim()
+                if (sig.isEmpty() || sig.startsWith('#'))
+                    return
+                if (!(sig ==~ /<[^:<>]+: [^ ]+ [^ (]+\(.*\)>/))
+                    throw new RuntimeException("ERROR: ${path}:${lineNo}: not a method signature: ${sig}")
+                methods << sig
+            }
+        }
+        log.info "Entry points: ${methods.size()} method(s) from ${paths.join(', ')}"
+        new File(database, 'EntryPointMethod.facts').withWriterAppend('UTF-8') { w ->
+            methods.each { w.write(it + '\n') }
         }
     }
 

@@ -710,6 +710,17 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					description: "Discover main() methods.",
 					forPreprocessor: true
 			),
+			new AnalysisOption<List<String>>(
+					id: "ENTRY_POINTS",
+					name: "entry-points",
+					group: GROUP_ENTRY_POINTS,
+					argName: "FILE",
+					argInputType: InputType.MISC,
+					description: "Make the methods listed in FILE entry points: reachable, with mock receivers and arguments. One method signature per line (e.g. '<org.example.Foo: void run(java.lang.String)>'); blank lines and lines starting with '#' are ignored.",
+					value: [],
+					multipleValues: true,
+					forCacheID: true
+			),
 			new BooleanAnalysisOption(
 					id: "DATA_FLOW_GOTO_LIB",
 					name: "data-flow-goto-lib",
