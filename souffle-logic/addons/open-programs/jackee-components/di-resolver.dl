@@ -12,8 +12,8 @@
 // inject it (the name is irrelevant). Only when several match do we disambiguate
 // -- @Qualifier/@Named, then @Primary, then by-name (bean id == field/param
 // name). Sites this leaves unresolved get the fallback at the end of this file.
-// (@Resource stays name-primary in its own rules; XML and collection injection
-// are unchanged.)
+// (@Resource resolves by name first; see "@Resource" below. XML and collection
+// injection are unchanged.)
 
 // A container-managed bean: a concrete type Spring instantiates, with its mock, or
 // an interface a framework implements with a proxy (a Spring Data repository,
@@ -64,22 +64,28 @@ BeanSimpleName(?type, ?simple) :-
   ?simple = substr(?type, ?pos + 1, strlen(?type) - ?pos - 1).
 
 .decl DefaultBeanId(?type:ReferenceType, ?id:symbol)
+DefaultBeanId(?type, ?id) :- BeanSimpleName(?type, ?simple), Decapitalize(?simple, ?id).
+
+// Introspector.decapitalize, for the names asked for in DecapitalizeQuery.
+.decl DecapitalizeQuery(?name:symbol)
+DecapitalizeQuery(?simple) :- BeanSimpleName(_, ?simple).
+.decl Decapitalize(?name:symbol, ?decapitalized:symbol)
 // first two chars uppercase -> unchanged.
-DefaultBeanId(?type, ?simple) :-
-  BeanSimpleName(?type, ?simple),
-  strlen(?simple) > 1,
-  LowerFirst(substr(?simple, 0, 1), _),
-  LowerFirst(substr(?simple, 1, 1), _).
+Decapitalize(?name, ?name) :-
+  DecapitalizeQuery(?name),
+  strlen(?name) > 1,
+  LowerFirst(substr(?name, 0, 1), _),
+  LowerFirst(substr(?name, 1, 1), _).
 // first char uppercase, second not (or length 1) -> lowercase the first char.
-DefaultBeanId(?type, ?id) :-
-  BeanSimpleName(?type, ?simple),
-  LowerFirst(substr(?simple, 0, 1), ?lo),
-  ( strlen(?simple) = 1 ; !LowerFirst(substr(?simple, 1, 1), _) ),
-  ?id = cat(?lo, substr(?simple, 1, strlen(?simple) - 1)).
-// first char not uppercase -> unchanged.
-DefaultBeanId(?type, ?simple) :-
-  BeanSimpleName(?type, ?simple),
-  !LowerFirst(substr(?simple, 0, 1), _).
+Decapitalize(?name, ?out) :-
+  DecapitalizeQuery(?name),
+  LowerFirst(substr(?name, 0, 1), ?lo),
+  ( strlen(?name) = 1 ; !LowerFirst(substr(?name, 1, 1), _) ),
+  ?out = cat(?lo, substr(?name, 1, strlen(?name) - 1)).
+// first char not uppercase (or the empty name) -> unchanged.
+Decapitalize(?name, ?name) :-
+  DecapitalizeQuery(?name),
+  !LowerFirst(substr(?name, 0, 1), _).
 
 // Every way a bean can be referred to by name: explicit id or the default id.
 .decl BeanId(?type:ReferenceType, ?id:symbol)
@@ -93,15 +99,23 @@ BeanId(?type, ?id) :- DefaultBeanId(?type, ?id).
 // otherwise (see RequiredErasure and GenericMismatch below).
 .decl DIField(?field:Field, ?required:symbol)
 DIField(?field, ?required) :-
-  InjectionAnnotatedField(?field),
-  !ResourceAnnotatedField(?field),
+  ByTypeField(?field),
   Field_SignatureType(?field, ?required),
   ParameterizedType(?required, _).
 DIField(?field, ?type) :-
-  InjectionAnnotatedField(?field),
-  !ResourceAnnotatedField(?field),
+  ByTypeField(?field),
   Field_Type(?field, ?type),
   !FieldHasParameterizedType(?field).
+
+// The fields Spring resolves by type: @Autowired/@Inject ones, and the @Resource
+// ones that fall back to a type match (see "@Resource" below).
+.decl ByTypeField(?field:Field)
+ByTypeField(?field) :-
+  InjectionAnnotatedField(?field),
+  !ResourceAnnotatedField(?field).
+ByTypeField(?field) :-
+  ResourceAnnotatedField(?field),
+  ResourceByType(?field).
 
 .decl FieldHasParameterizedType(?field:Field)
 FieldHasParameterizedType(?field) :-
@@ -275,7 +289,8 @@ DIFieldResolved(?field, ?beanMock) :-
 // into every instance of the field's declaring type (or a subtype -- inherited
 // @Autowired fields), and mark the field so the central layer yields it.
 mainAnalysis.InstanceFieldPointsTo(?hctx, ?beanMock, ?field, ?basehctx, ?basevalue) :-
-  ( DIFieldResolved(?field, ?beanMock) ; DIFieldFallback(?field, ?beanMock) ),
+  ( DIFieldResolved(?field, ?beanMock) ; DIFieldFallback(?field, ?beanMock) ;
+    ResourceFieldByName(?field, ?beanMock) ),
   Field_DeclaringType(?field, ?declType),
   mainAnalysis.Value_Type(?basevalue, ?baseType),
   basic.SubtypeOf(?baseType, ?declType),
@@ -283,6 +298,100 @@ mainAnalysis.InstanceFieldPointsTo(?hctx, ?beanMock, ?field, ?basehctx, ?baseval
   mainAnalysis.isImmutableHContext(?hctx).
 
 PreciselyMockedField(?field) :- DIFieldResolved(?field, _).
+
+// ==========================================================================
+// @Resource -- CommonAnnotationBeanPostProcessor.autowireResource
+// ==========================================================================
+// @Resource resolves by name: the annotation's name, by default the field's name
+// or a setter's property name (setFoo -> foo). The bean with that name is
+// injected, and it must be assignable to the injection point's type (else
+// BeanNotOfRequiredTypeException). Only a default name that names no bean falls
+// back to resolution by type, exactly as @Autowired (fallbackToDefaultTypeMatch):
+// those fields go through the resolver above as ByTypeField, setters as DIMethod
+// (di-methods.dl). An explicit name that names no bean is an unresolved point.
+// The name is read from the injection point's "name" annotation element; the
+// facts do not say which annotation an element belongs to, so another annotation
+// with a "name" element on the same field or setter would be read as well.
+.decl ResourceSite(?site:symbol)
+ResourceSite(?field) :- ResourceAnnotatedField(?field).
+ResourceSite(?method) :- ResourceSetter(?method, _).
+
+// A @Resource method Spring injects: one parameter.
+.decl ResourceSetter(?method:Method, ?param:Var)
+ResourceSetter(?method, ?param) :-
+  ResourceAnnotatedMethod(?method),
+  FormalParam(0, ?method, ?param),
+  !FormalParam(1, ?method, _).
+
+.decl ResourceExplicitName(?site:symbol, ?name:symbol)
+ResourceExplicitName(?field, ?name) :-
+  ResourceAnnotatedField(?field),
+  AnnotationElement("field", ?field, _, _, "name", ?name, _),
+  ?name != "".
+ResourceExplicitName(?method, ?name) :-
+  ResourceSetter(?method, _),
+  AnnotationElement("method", ?method, _, _, "name", ?name, _),
+  ?name != "".
+
+// The default name: the field's name; for a method, its property name when it is
+// a setter (set + at least one char), its own name otherwise.
+.decl ResourceDefaultName(?site:symbol, ?name:symbol)
+ResourceDefaultName(?field, ?name) :-
+  ResourceAnnotatedField(?field),
+  !ResourceExplicitName(?field, _),
+  Field_SimpleName(?field, ?name).
+ResourceDefaultName(?method, ?property) :-
+  ResourceSetterProperty(?method, ?name),
+  Decapitalize(?name, ?property).
+ResourceDefaultName(?method, ?name) :-
+  ResourceSetter(?method, _),
+  !ResourceExplicitName(?method, _),
+  Method_SimpleName(?method, ?name),
+  !ResourceSetterProperty(?method, _).
+
+.decl ResourceSetterProperty(?method:Method, ?capitalized:symbol)
+ResourceSetterProperty(?method, substr(?name, 3, strlen(?name) - 3)) :-
+  ResourceSetter(?method, _),
+  !ResourceExplicitName(?method, _),
+  Method_SimpleName(?method, ?name),
+  strlen(?name) > 3,
+  substr(?name, 0, 3) = "set".
+DecapitalizeQuery(?name) :- ResourceSetterProperty(_, ?name).
+
+.decl ResourceName(?site:symbol, ?name:symbol)
+ResourceName(?site, ?name) :- ResourceExplicitName(?site, ?name).
+ResourceName(?site, ?name) :- ResourceDefaultName(?site, ?name).
+
+// Beans by name: a container bean under any of its ids, or a refined XML bean.
+.decl NamedBean(?name:symbol, ?beanType:ReferenceType, ?beanMock:Value)
+NamedBean(?name, ?beanType, ?beanMock) :-
+  ResourceName(_, ?name),
+  BeanId(?beanType, ?name),
+  ContainerBean(?beanType, ?beanMock).
+NamedBean(?name, ?beanType, ?beanMock) :-
+  ResourceName(_, ?name),
+  XMLBeanMock(?name, ?beanType, ?beanMock).
+
+.decl NameHasBean(?name:symbol)
+NameHasBean(?name) :- NamedBean(?name, _, _).
+
+// Default name, no bean with it, no XML map entry for it: resolve by type.
+.decl ResourceByType(?site:symbol)
+ResourceByType(?site) :-
+  ResourceDefaultName(?site, ?name),
+  !NameHasBean(?name),
+  !BeanResource(?site, _, _),
+  !BeanResource(?name, _, _).
+
+.decl ResourceFieldByName(?field:Field, ?beanMock:Value)
+ResourceFieldByName(?field, ?beanMock) :-
+  ResourceAnnotatedField(?field),
+  ResourceName(?field, ?name),
+  NamedBean(?name, ?beanType, ?beanMock),
+  Field_Type(?field, ?fieldType),
+  basic.SubtypeOf(?beanType, ?fieldType).
+
+PreciselyMockedField(?field) :- ResourceFieldByName(?field, _).
 
 // ==========================================================================
 // unresolved injection points
@@ -338,9 +447,10 @@ InjectionGap(?field, "field", "no-candidate") :-
   FieldQual(?field, ?qual),
   DescUnresolved(?type, ?name, ?qual),
   !TypeCandidate(?type, _, _).
-// @Resource resolves by name; only BeanResource-backed fields are modelled.
-InjectionGap(?field, "field", "resource") :-
+// A @Resource name with no assignable bean (and no type fallback).
+InjectionGap(?field, "field", "resource-name") :-
   ResourceAnnotatedField(?field),
+  !ResourceByType(?field),
   !PreciselyMockedField(?field).
 
 .decl CreatedByContainer(?type:Type)

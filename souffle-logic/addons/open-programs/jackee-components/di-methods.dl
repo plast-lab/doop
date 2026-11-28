@@ -161,6 +161,31 @@ PreciselyMockedVar(?param) :-
   mainAnalysis.isImmutableHContext(?hctx),
   mainAnalysis.isImmutableContext(?ctx).
 
+// @Resource setters (di-resolver.dl, "@Resource"): the bean named by the
+// annotation or the property; a default name that names no bean falls back to
+// resolution by type, as a DIMethod.
+DIMethod(?method) :- ResourceSetter(?method, _), ResourceByType(?method).
+
+.decl ResourceParamByName(?param:Var, ?beanMock:Value)
+ResourceParamByName(?param, ?beanMock) :-
+  ResourceSetter(?method, ?param),
+  ResourceName(?method, ?name),
+  NamedBean(?name, ?beanType, ?beanMock),
+  Var_Type(?param, ?paramType),
+  basic.SubtypeOf(?beanType, ?paramType).
+
+mainAnalysis.VarPointsTo(?hctx, ?beanMock, ?ctx, ?param) :-
+  ResourceParamByName(?param, ?beanMock),
+  mainAnalysis.isImmutableHContext(?hctx),
+  mainAnalysis.isImmutableContext(?ctx).
+
+PreciselyMockedVar(?param) :- ResourceParamByName(?param, _).
+
+InjectionGap(?param, "param", "resource-name") :-
+  ResourceSetter(?method, ?param),
+  !ResourceByType(?method),
+  !PreciselyMockedVar(?param).
+
 // Flow the bean mock into the @Bean method's return variable. Keyed on
 // BeanMethod_Id so @Bean(name=...) overrides are honoured (the existing
 // DependencyInjectedMethod return-value rule further below would only cover
