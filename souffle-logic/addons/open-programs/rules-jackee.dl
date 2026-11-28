@@ -26,6 +26,7 @@
 #include "jackee-components/xml-beans.dl"
 #include "jackee-components/injection-fields.dl"
 #include "jackee-components/di-resolver.dl"
+#include "jackee-components/application-context.dl"
 #include "jackee-components/dead-store-suppression.dl"
 #include "jackee-components/xml-property-injection.dl"
 #include "jackee-components/component-scan.dl"
