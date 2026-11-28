@@ -307,6 +307,31 @@ FieldWrittenInProgram(?field) :- _StoreStaticField(_, _, _, ?field, _).
 // the fields it cannot resolve.
 .decl EnvironmentSuppliedField(?field:Field)
 
+#ifdef ANDROID
+// An Android component's framework state -- its intent, application, base
+// context, window, ... -- is set by the framework when it creates the component
+// (Activity.attach(), ContextWrapper.attachBaseContext()), code the analysis does
+// not run for the components it mocks. So the fields a component inherits from
+// the framework are environment-supplied, unless the application itself writes
+// them: that some framework code writes them (attach()) does not mean the
+// program does. Android only: elsewhere a framework base class's state comes
+// from entry points the mocks already call (a servlet's init(ServletConfig)).
+.decl FieldWrittenByApplication(?field:Field)
+FieldWrittenByApplication(?field) :-
+  _StoreInstanceField(_, _, _, _, ?field, ?method),
+  ApplicationMethod(?method).
+
+EnvironmentSuppliedField(?field) :-
+  mainAnalysis.AndroidOriginalAppComponent(?component),
+  basic.SubtypeOf(?component, ?declaring),
+  !ApplicationClass(?declaring),
+  Field_DeclaringType(?field, ?declaring),
+  !Field_Modifier("static", ?field),
+  Field_Type(?field, ?fieldType),
+  isReferenceType(?fieldType),
+  !FieldWrittenByApplication(?field).
+#endif // ANDROID
+
 // Classes whose mock objects are initialised by running their constructor (e.g.
 // service providers, see deepspatch/frontend-service-loader.dl): their fields hold what the constructor
 // stores, so they are not filled with field mocks.
