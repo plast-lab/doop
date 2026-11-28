@@ -130,6 +130,10 @@ public class Main {
             // Wait for async tasks to finish for next steps such as
             // IR generation (needs information from previous steps).
             SootDriver.waitForExecutorShutdown(java.getExecutor());
+            // Report a failure to process the Android inputs even if fact
+            // writing (which waits for them) did not run.
+            if (android != null)
+                android.awaitInputsProcessed();
             int numErrors = errors.intValue();
             if (numErrors != 0) {
                 // Errors in single methods are tolerated inside fact generation.
