@@ -7,6 +7,7 @@ import spock.lang.Unroll
 /**
  * Test the legacy LB mode.
  */
+@spock.lang.Requires(value = { System.getenv("LOGICBLOX_HOME") }, reason = "LOGICBLOX_HOME is not set")
 class CrudeLBTest extends Specification {
 
     // @spock.lang.Ignore
