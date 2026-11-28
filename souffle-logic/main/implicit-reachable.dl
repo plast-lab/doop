@@ -48,7 +48,6 @@ EntryPointMethod(?meth) :-
   ForcedReachable(?meth),
   ApplicationMethod(?meth).
 
-.decl ForcedReachableContext(?ctx:configuration.Context, ?meth:Method)
 
 // Forced reachable methods are invoked by unknown callers.
 ForcedReachableContext(?ctx, ?method) :-
@@ -58,54 +57,6 @@ ForcedReachableContext(?ctx, ?method) :-
 // Forced-reachable contexts are reachable contexts.
 ReachableContext(?ctx, ?meth) :-
   ForcedReachableContext(?ctx, ?meth).
-
-.decl ApplicationConcreteType(?type:ClassType)
-
-ApplicationConcreteType(?type) :-
-    ApplicationClass(?type),
-    !isInterfaceType(?type),
-    !ClassModifier("abstract", ?type).
-
-//anantoni: For now we want all concrete types that are going to be used as mock object types to be part of the application
-// Our fallback is the type itself, but that will only work in case it's not abstract
-// We need to monitor the cases where entry points have arguments with no concrete implementations
-
-.decl AllApplicationConcreteImplementations(?class:ClassType, ?type:Type)
-.decl TypeHasApplicationConcreteSubtypes(?type:Type)
-
-TypeHasApplicationConcreteSubtypes(?abstractType),
-AllApplicationConcreteImplementations(?class, ?abstractType) :-
-    ApplicationClass(?class),
-    basic.SubtypeOf(?class, ?abstractType),
-    ?abstractType != "java.lang.Object",
-    !ClassModifier("abstract", ?class).
-
-AllApplicationConcreteImplementations(?class, ?class) :- ConcreteClassType(?class).
-
-.decl ServletParamType(?paramType:ReferenceType)
-ServletParamType(?paramType) :-
-  basic.SubtypeOf(?paramType, "javax.servlet.ServletRequest");
-  basic.SubtypeOf(?paramType, "javax.servlet.ServletResponse");
-  basic.SubtypeOf(?paramType, "org.springframework.http.HttpMethod");
-  basic.SubtypeOf(?paramType, "org.apache.commons.httpclient.HttpMethod");
-  basic.SubtypeOf(?paramType, "org.springframework.extensions.webscripts.WebScriptRequest");
-  basic.SubtypeOf(?paramType, "org.springframework.extensions.webscripts.WebScriptResponse");
-  basic.SubtypeOf(?paramType, "javax.servlet.http.HttpServletRequest");
-  basic.SubtypeOf(?paramType, "javax.servlet.http.HttpServletResponse");
-  basic.SubtypeOf(?paramType, "javax.servlet.http.HttpSessionEvent");
-  basic.SubtypeOf(?paramType, "javax.servlet.ServletContextEvent").
-
-// Special types implemented in the library also participate in mocking.
-.decl SpecialConcreteImplementations(?class:ClassType, ?type:ReferenceType)
-SpecialConcreteImplementations(?class, ?type) :-
-  isClassType(?class),
-  basic.SubtypeOf(?class, ?type),
-  ServletParamType(?type).
-
-.decl TypeToConcreteImplementation(?type:ReferenceType, ?class:ClassType)
-TypeToConcreteImplementation(?type, ?class) :-
-  AllApplicationConcreteImplementations(?class, ?type) ;
-  SpecialConcreteImplementations(?class, ?type).
 
 // Argument and receiver mocking for entry points (EntryPointMethod) and
 // forced-reachable roots was moved to the central mocking layer
