@@ -675,6 +675,11 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					forPreprocessor: true
 			),
 			new BooleanAnalysisOption(
+					id: "SOUND_MOCKING",
+					name: "sound-mocking",
+					description: "Deprecated, has no effect: mocking has a single mode."
+			),
+			new BooleanAnalysisOption(
 					id: "DEEPSPATCH",
 					name: "deepspatch",
 					description: "Deep dispatch through reflectively populated registries: bind ServiceLoader/META-INF/services (+spring.factories) providers from auto-generated ServiceProvider facts, and reflective-factory products from optional ReflectiveFactoryMethod / ReflectiveFactoryRegistry / MemberOfReflectiveFactoryRegistry / FactoryReadsRegistry facts (pass with --Xextra-facts). Off by default.",

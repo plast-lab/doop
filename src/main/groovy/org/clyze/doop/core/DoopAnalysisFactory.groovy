@@ -367,6 +367,10 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		}
 
 		def analysisName = options.ANALYSIS.value
+		if (options.SOUND_MOCKING.value) {
+			log.warn "WARNING: --${options.SOUND_MOCKING.name} is deprecated and has no effect: mocking has a single mode."
+			options.SOUND_MOCKING.value = false
+		}
 		if (options.RUN_JPHANTOM.value)
 			log.warn "WARNING: --${options.RUN_JPHANTOM.name} is deprecated and has no effect: JPhantom always complements the program."
 
