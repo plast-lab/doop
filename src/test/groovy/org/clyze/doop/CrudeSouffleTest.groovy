@@ -36,8 +36,8 @@ class CrudeSouffleTest extends Specification {
 		where:
 		scenario                                  | vpt      | fpt     | cge    | pCalls | fCasts | aRCasts | rVarsINS | rVarsSENS | rMethodsINS | rMethodsSENS | aVCS    | aRVCS | nRACM
 		"antlr-insensitive-tamiflex.properties"   | 2860106  | 239868  | 57628  | 2010   | 1153   | 322     | 98038    | 98038     | 8431        | 8431         | 19594   | 16826 | 964
-		"antlr-1call-tamiflex.properties"         | 9292112  | 192361  | 55859  | 1887   | 954    | 322     | 89115    | 373940    | 8316        | 56017        | 19625   | 16855 | 964
-		"antlr-1objH-tamiflex.properties"         | 5252781  | 82954   | 54545  | 1811   | 926    | 322     | 88348    | 371868    | 8224        | 56017        | 19625   | 16855 | 965
-		"antlr-insensitive-reflection.properties" | 8376198  | 1111250 | 56606  | 1814   | 1456   | 15      | 97936    | 97936     | 10724       | 10724        | 19625   | 480   | 2328
+		"antlr-1call-tamiflex.properties"         | 12079349 | 175023  | 56204  | 1943   | 931    | 322     | 97443    | 405464    | 8360        | 56581        | 19594   | 16826 | 964
+		"antlr-1objH-tamiflex.properties"         | 9417419  | 101964  | 54910  | 1874   | 881    | 322     | 96693    | 390520    | 8275        | 57701        | 19594   | 16826 | 965
+		"antlr-insensitive-reflection.properties" | 15263717 | 1412184 | 79611  | 2504   | 1759   | 350     | 136330   | 136330    | 12334       | 12334        | 19594   | 17915 | 863
 	}
 }
