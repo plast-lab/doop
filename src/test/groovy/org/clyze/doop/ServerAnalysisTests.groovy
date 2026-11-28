@@ -23,6 +23,10 @@ abstract class ServerAnalysisTests extends DoopSpec {
 	}
 
 	Analysis analyzeTest(String test, List<String> extraArgs, String analysisName = "context-insensitive", String id = null) {
-		return super.analyzeTest(test, "${serverAnalysisTestsDir}/${test}/build/libs/${test}.jar", extraArgs, analysisName, id)
+		String jar = "${serverAnalysisTestsDir}/${test}/build/libs/${test}.jar"
+		// Some test programs (doop-bug-report-*, invokedynamic-*) are in no public repository.
+		if (!new File(jar).exists())
+			throw new org.opentest4j.TestAbortedException("test program not available: ${jar}")
+		return super.analyzeTest(test, jar, extraArgs, analysisName, id)
 	}
 }
