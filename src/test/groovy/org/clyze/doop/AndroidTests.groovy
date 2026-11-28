@@ -189,9 +189,10 @@ class AndroidTests extends DoopSpec {
         Analysis analysis = Main.analysis
 
         then:
-        // Every class of the app, as with the Soot front end (the dex front end
-        // used to lose classes to a race between its tasks).
-        new File(analysis.factsDir, "ApplicationClass.facts").readLines().size() == 156
+        // Every class of the APK (no application regex: all 181 are application
+        // classes), in every run (the dex front end used to lose classes to a
+        // race between its tasks).
+        new File(analysis.factsDir, "ApplicationClass.facts").readLines().size() == 181
 
         where:
         mode << [[], ["--Xisolate-fact-generation"]]

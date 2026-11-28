@@ -104,10 +104,9 @@ class TestMiscPrograms extends DoopSpec {
 		Analysis analysis = analyzeTest("142-future-example", jar("142-future-example"), opts, analysisName)
 
 		then:
-		// FutureTask.run()'s 'Callable<V> c = callable;' holds the lambda the
-		// program submitted (the fact generator names that local l1#_261, with
-		// Java 8u121 and 8u514 alike).
-		varPointsToQ(analysis, '<java.util.concurrent.FutureTask: void run()>/l1#_261', '<example_foreach.FutureExample: void useFuture()>/invokedynamic_metafactory::call/0::: java.util.concurrent.Callable::: (Mock)::: reference example_foreach.FutureExample::lambda$useFuture$0 from <example_foreach.FutureExample: java.lang.Integer lambda$useFuture$0()> wrapped as java.util.concurrent.Callable.call')
+		// FutureTask.run()'s 'Callable<V> c = callable;' (line 261 of Java
+		// 8u121's FutureTask) holds the lambda the program submitted.
+		varPointsToQ(analysis, '<java.util.concurrent.FutureTask: void run()>/c#_261', '<example_foreach.FutureExample: void useFuture()>/invokedynamic_metafactory::call/0::: java.util.concurrent.Callable::: (Mock)::: reference example_foreach.FutureExample::lambda$useFuture$0 from <example_foreach.FutureExample: java.lang.Integer lambda$useFuture$0()> wrapped as java.util.concurrent.Callable.call')
 		methodIsReachable(analysis, '<example_foreach.FutureExample: java.lang.Integer doComputation()>')
 
 		where:
