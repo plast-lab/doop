@@ -189,8 +189,9 @@ class AndroidTests extends DoopSpec {
         Analysis analysis = Main.analysis
 
         then:
-        // We only test if the front end does not fail.
-        true == true
+        // Every class of the app, as with the Soot front end (the dex front end
+        // used to lose classes to a race between its tasks).
+        new File(analysis.factsDir, "ApplicationClass.facts").readLines().size() == 156
 
         where:
         mode << [[], ["--Xisolate-fact-generation"]]
