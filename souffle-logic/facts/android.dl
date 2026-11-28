@@ -83,11 +83,5 @@ SensitiveLayoutControl(?id, ?type, ?parent) :-
   QUAL_CONTROL_TYPE(?type, ?qType),
   isType(?qType).
 
-// Native UnixFileSystem objects, different in Android and OpenJDK.
-MockHeapConsMacro(?heap, ?type) :-
-  ?heap = "<java.io.UnixFileSystem: java.lang.String[] list0(java.io.File)>/new java.lang.String[]/0",
-  ?type = "java.lang.String[]".
-
-MockHeapConsMacro(?heap, ?type) :-
-  ?heap = "<java.io.UnixFileSystem: java.lang.String[] list0(java.io.File)>/new java.lang.String/0",
-  ?type = "java.lang.String".
+// The native UnixFileSystem values are in imports.dl (list or list0, whichever
+// the platform declares native).
