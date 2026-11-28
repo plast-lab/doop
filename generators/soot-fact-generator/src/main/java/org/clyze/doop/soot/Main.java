@@ -276,6 +276,11 @@ public class Main {
 
         if (writeFacts) {
 
+            // The Android inputs are processed on another thread, and the XML
+            // facts (the decoded APK's manifest and resources) and the legacy
+            // components below are read from their output: wait for them.
+            if (android != null)
+                android.awaitInputsProcessed();
             writer.writePreliminaryFacts(classes, java, sootParameters._debug);
             db.flush();
 
