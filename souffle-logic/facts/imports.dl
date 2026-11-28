@@ -1106,6 +1106,7 @@ isAnnotation(?annotation) :- isReferenceType(?annotation), Param_Annotation(_, _
 
 // Annotation elements
 .input AnnotationElement(filename="AnnotationElement.facts")
+.input AnnotationValue(filename="AnnotationValue.facts")
 
 // Phantom types/methods and phantom-based methods.
 .decl PhantomType(?t:ReferenceType)
