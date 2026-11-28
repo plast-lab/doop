@@ -98,18 +98,18 @@ TaintSinkSite(?ctx, ?invocation, ?method) :-
   MethodInvocationInContextInApplication(?ctx, ?invocation, ?method).
 TaintSourceBodyContext(?ctx, ?method) :-
   !TaintSourceAppOnly(?method),
-  mainAnalysis.ReachableContext(?ctx, ?method).
+  ReachableInContextMacro(?ctx, ?method).
 TaintSourceBodyContext(?ctx, ?method) :-
   TaintSourceAppOnly(?method),
   ApplicationMethod(?method),
-  mainAnalysis.ReachableContext(?ctx, ?method).
+  ReachableInContextMacro(?ctx, ?method).
 TaintSinkBodyContext(?ctx, ?method) :-
   !TaintSinkAppOnly(?method),
-  mainAnalysis.ReachableContext(?ctx, ?method).
+  ReachableInContextMacro(?ctx, ?method).
 TaintSinkBodyContext(?ctx, ?method) :-
   TaintSinkAppOnly(?method),
   ApplicationMethod(?method),
-  mainAnalysis.ReachableContext(?ctx, ?method).
+  ReachableInContextMacro(?ctx, ?method).
 
 ParamTaintTransferredToRet(?type, ?ret, ?ctx, ?param) :-
   TaintTransferActualParamToReturn(?taintTransferMethod),
