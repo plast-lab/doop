@@ -1,0 +1,28 @@
+package app;
+import app.dao.GoodsMapper;
+import app.dao.sub.CategoryMapper;
+import app.extra.TaggedMapper;
+import app.extra.UntaggedMapper;
+import app.other.Helper;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+@RestController
+public class Shop {
+    @Autowired GoodsMapper goods;
+    @Autowired CategoryMapper categories;
+    @Autowired TaggedMapper tagged;
+    @Autowired UntaggedMapper untagged;
+    @Autowired Helper helper;
+    Goods one;
+    List<Goods> all;
+    List<Category> children;
+    @GetMapping
+    public Object show() {
+        one = goods.findOne(1);
+        all = goods.findAll();
+        children = categories.byParent(new Category());
+        return one.getName() + all.size() + goods.count() + children + tagged.any() + helper.help();
+    }
+}

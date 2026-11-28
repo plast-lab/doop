@@ -1,0 +1,41 @@
+package org.clyze.doop
+
+import org.clyze.analysis.Analysis
+import spock.lang.Specification
+
+/**
+ * Test 140 (--open-programs jackee): MyBatis mapper interfaces found by @MapperScan
+ * are beans whose object is a proxy implementing them, and their statements return
+ * result objects of the declared type (in an ArrayList for a List). @MapperScan("app.dao")
+ * scans app.dao and app.dao.sub; @MapperScans({@MapperScan(basePackageClasses = Marker.class,
+ * annotationClass = Mapper.class)}) scans app.extra for @Mapper interfaces only, so
+ * UntaggedMapper is not a mapper. Helper, outside every scanned package, keeps its
+ * ordinary bean.
+ */
+class TestMyBatisMapper extends DoopSpec {
+
+    def "Test 140 (MyBatis mapper beans and statement results)"() {
+        when:
+        String dir = 'tests/140-mybatis-mapper'
+        Analysis analysis = analyzeTest('140-mybatis-mapper', "${dir}/140-mybatis-mapper.jar",
+                                        ['-l', "${dir}/140-mybatis-mapper-lib.jar", '--open-programs', 'jackee',
+                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-140-mybatis-mapper')
+        Map<String, Set<String>> field = [:].withDefault { [] as Set }
+        new File("${analysis.database}/InstanceFieldPointsTo.csv").eachLine {
+            String[] t = it.split('\t')
+            if (t[2].startsWith('<app.Shop: ')) field[t[2]] << t[1]
+        }
+        List<String> unresolved = new File("${analysis.database}/UnresolvedInjection.csv").readLines()
+
+        then:
+        field['<app.Shop: app.dao.GoodsMapper goods>'] == ['<mybatis-mapper app.dao.GoodsMapper>'] as Set
+        field['<app.Shop: app.dao.sub.CategoryMapper categories>'] == ['<mybatis-mapper app.dao.sub.CategoryMapper>'] as Set
+        field['<app.Shop: app.extra.TaggedMapper tagged>'] == ['<mybatis-mapper app.extra.TaggedMapper>'] as Set
+        !field['<app.Shop: app.extra.UntaggedMapper untagged>'].any { it.startsWith('<mybatis-mapper') }
+        field['<app.Shop: app.other.Helper helper>'] == ['app.other.HelperImpl::MockObject'] as Set
+        field['<app.Shop: app.Goods one>'] == ['app.Goods::MockObject'] as Set
+        field['<app.Shop: java.util.List all>'] == ['<mybatis-List app.Goods>'] as Set
+        field['<app.Shop: java.util.List children>'] == ['<mybatis-List app.Category>'] as Set
+        unresolved.findAll { it.startsWith('<app.Shop: ') } == ['<app.Shop: app.extra.UntaggedMapper untagged>\tfield\tno-candidate']
+    }
+}

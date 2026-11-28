@@ -36,6 +36,7 @@
 #include "jackee-components/di-methods.dl"
 #include "jackee-components/entry-point-producers.dl"
 #include "spring-data-repo.dl"
+#include "mybatis-mapper.dl"
 #include "jackee-components/spring-data-fragments.dl"
 
 // ---- non-feature diagnostic outputs ----

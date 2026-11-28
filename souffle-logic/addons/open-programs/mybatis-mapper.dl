@@ -1,0 +1,216 @@
+/**
+ * MyBatis mapper beans (mybatis-spring) and what their methods return.
+ * ---------------------------------------------------------------------------
+ *
+ * A MyBatis mapper is an interface whose methods run SQL statements (mapped in
+ * XML or annotations). mybatis-spring registers a bean for each mapper interface
+ * it scans (ClassPathMapperScanner), a MapperFactoryBean whose object is a JDK
+ * proxy implementing the interface (MapperProxy): a method without a body runs
+ * its statement, a default method runs on the proxy. Nothing in the analysed code
+ * implements the interface, so without this model a mapper-typed injection point
+ * has no candidate and a mapper call returns nothing.
+ *
+ * Which interfaces are mappers:
+ *   - @MapperScan (or each @MapperScan in @MapperScans) on a class: the interfaces
+ *     under its basePackages/value packages and the packages of its
+ *     basePackageClasses, by default the annotated class's package
+ *     (MapperScannerRegistrar). With annotationClass set, only interfaces carrying
+ *     that annotation; with markerInterface set, only its subtypes; with both,
+ *     either (two include filters).
+ *   - Without any @MapperScan, mybatis-spring-boot's auto-configuration
+ *     (MybatisAutoConfiguration.AutoConfiguredMapperScannerRegistrar, active only
+ *     when no MapperFactoryBean or MapperScannerConfigurer is defined) scans the
+ *     auto-configuration packages -- the @SpringBootApplication class's package --
+ *     for interfaces annotated @Mapper.
+ * Not modelled: package strings holding several packages or ${...} placeholders,
+ * MapperScannerConfigurer beans defined in XML or @Bean methods.
+ *
+ * What a mapper method returns (DefaultResultSetHandler): result objects of its
+ * result type, built by the ObjectFactory and filled through their setters, so
+ *   E (an application class)                  E's mock (and its subclasses')
+ *   List / Collection / Iterable / Set<E>     an ArrayList holding them
+ * The result types and the application classes passed as statement parameters
+ * (read through their getters) are SerializedType, so their accessors run and
+ * they have mocks. Other results (counts, maps, scalars, cursors) are not
+ * modelled.
+ *
+ * #include after serialization-accessors.dl and di-resolver.dl.
+ */
+
+#define MAPPER_SCAN "org.mybatis.spring.annotation.MapperScan"
+
+// A @MapperScan: on a class, or nested in a @MapperScans on a class (its id).
+.decl MapperScanSite(?kind:symbol, ?id:symbol, ?class:Type)
+MapperScanSite("type", ?class, ?class) :-
+  Type_Annotation(?class, MAPPER_SCAN).
+MapperScanSite("annotation", ?id, ?class) :-
+  AnnotationValue("type", ?class, "org.mybatis.spring.annotation.MapperScans", "value", _, ?id, MAPPER_SCAN).
+
+// The packages given: value/basePackages, and the packages of basePackageClasses.
+.decl MapperScanGivenPackage(?kind:symbol, ?id:symbol, ?pkg:symbol)
+MapperScanGivenPackage(?kind, ?id, ?pkg) :-
+  MapperScanSite(?kind, ?id, _),
+  ( AnnotationValue(?kind, ?id, MAPPER_SCAN, "value", _, ?pkg, "java.lang.String")
+  ; AnnotationValue(?kind, ?id, MAPPER_SCAN, "basePackages", _, ?pkg, "java.lang.String") ),
+  ?pkg != "".
+MapperScanGivenPackage(?kind, ?id, ?pkg) :-
+  MapperScanSite(?kind, ?id, _),
+  AnnotationValue(?kind, ?id, MAPPER_SCAN, "basePackageClasses", _, ?marker, "java.lang.Class"),
+  mainAnalysis.LastDot(?marker, ?pos),
+  ?pkg = substr(?marker, 0, ?pos).
+
+.decl MapperScanHasPackage(?kind:symbol, ?id:symbol)
+MapperScanHasPackage(?kind, ?id) :- MapperScanGivenPackage(?kind, ?id, _).
+
+// The packages scanned: the given ones; with none given, the annotated class's package.
+.decl MapperScanPackage(?kind:symbol, ?id:symbol, ?pkg:symbol)
+MapperScanPackage(?kind, ?id, ?pkg) :- MapperScanGivenPackage(?kind, ?id, ?pkg).
+MapperScanPackage(?kind, ?id, ?pkg) :-
+  MapperScanSite(?kind, ?id, ?class),
+  !MapperScanHasPackage(?kind, ?id),
+  mainAnalysis.LastDot(?class, ?pos),
+  ?pkg = substr(?class, 0, ?pos).
+
+// The include filters (their defaults, Annotation.class and Class.class, mean none).
+.decl MapperScanAnnotationFilter(?kind:symbol, ?id:symbol, ?annotation:symbol)
+MapperScanAnnotationFilter(?kind, ?id, ?annotation) :-
+  MapperScanSite(?kind, ?id, _),
+  AnnotationValue(?kind, ?id, MAPPER_SCAN, "annotationClass", _, ?annotation, "java.lang.Class"),
+  ?annotation != "java.lang.annotation.Annotation".
+.decl MapperScanMarkerFilter(?kind:symbol, ?id:symbol, ?marker:symbol)
+MapperScanMarkerFilter(?kind, ?id, ?marker) :-
+  MapperScanSite(?kind, ?id, _),
+  AnnotationValue(?kind, ?id, MAPPER_SCAN, "markerInterface", _, ?marker, "java.lang.Class"),
+  ?marker != "java.lang.Class".
+.decl MapperScanFiltered(?kind:symbol, ?id:symbol)
+MapperScanFiltered(?kind, ?id) :- MapperScanAnnotationFilter(?kind, ?id, _).
+MapperScanFiltered(?kind, ?id) :- MapperScanMarkerFilter(?kind, ?id, _).
+
+// The interfaces a scan finds under a package (or its subpackages).
+.decl MapperScanCandidate(?kind:symbol, ?id:symbol, ?iface:Type)
+MapperScanCandidate(?kind, ?id, ?iface) :-
+  MapperScanPackage(?kind, ?id, ?pkg),
+  isInterfaceType(?iface),
+  ?plen = strlen(?pkg),
+  strlen(?iface) > ?plen + 1,
+  substr(?iface, 0, ?plen) = ?pkg,
+  substr(?iface, ?plen, 1) = ".".
+
+.decl MyBatisMapper(?iface:Type)
+MyBatisMapper(?iface) :-
+  MapperScanCandidate(?kind, ?id, ?iface),
+  !MapperScanFiltered(?kind, ?id).
+MyBatisMapper(?iface) :-
+  MapperScanCandidate(?kind, ?id, ?iface),
+  MapperScanAnnotationFilter(?kind, ?id, ?annotation),
+  Type_Annotation(?iface, ?annotation).
+MyBatisMapper(?iface) :-
+  MapperScanCandidate(?kind, ?id, ?iface),
+  MapperScanMarkerFilter(?kind, ?id, ?marker),
+  basic.SubtypeOf(?iface, ?marker).
+
+// Spring Boot auto-configuration, when no @MapperScan is present.
+.decl AnyMapperScan()
+AnyMapperScan() :- MapperScanSite(_, _, _).
+
+MyBatisMapper(?iface) :-
+  !AnyMapperScan(),
+  isClassType("org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration"),
+  Type_Annotation(?app, "org.springframework.boot.autoconfigure.SpringBootApplication"),
+  mainAnalysis.LastDot(?app, ?pos),
+  Type_Annotation(?iface, "org.apache.ibatis.annotations.Mapper"),
+  isInterfaceType(?iface),
+  substr(?iface, 0, ?pos) = substr(?app, 0, ?pos),
+  substr(?iface, ?pos, 1) = ".".
+
+// The mapper bean: a proxy implementing the interface, named after it.
+mainAnalysis_MockValueConsMacro(?proxy, ?iface),
+MockObject(?proxy, ?iface),
+ProxyBean(?iface, ?proxy) :-
+  MyBatisMapper(?iface),
+  ?proxy = cat("<mybatis-mapper ", cat(?iface, ">")).
+
+// The statements: the mapper's methods without a body (its own or inherited
+// from a mapper supertype such as a generic base mapper).
+.decl MapperStatement(?mapper:Type, ?method:Method)
+MapperStatement(?mapper, ?method) :-
+  MyBatisMapper(?mapper),
+  basic.SubtypeOf(?mapper, ?declaring),
+  isInterfaceType(?declaring),
+  Method_DeclaringType(?method, ?declaring),
+  Method_Modifier("abstract", ?method).
+
+// A statement's result type: the declared return type, or the element type of a
+// declared List / Collection / Iterable / Set.
+.decl MapperListType(?t:Type)
+MapperListType("java.util.List").
+MapperListType("java.util.Collection").
+MapperListType("java.lang.Iterable").
+MapperListType("java.util.Set").
+
+.decl MapperResult(?method:Method, ?shape:symbol, ?result:Type)
+MapperResult(?method, "single", ?type) :-
+  MapperStatement(_, ?method),
+  Method_ReturnType(?method, ?type),
+  ApplicationClass(?type),
+  isClassType(?type).
+MapperResult(?method, "list", ?element) :-
+  MapperStatement(_, ?method),
+  Method_ReturnType(?method, ?raw),
+  MapperListType(?raw),
+  Method_SignatureReturn(?method, ?generic),
+  ParameterizedType(?generic, ?raw),
+  ParameterizedType_Argument(?generic, 0, ?element),
+  ApplicationClass(?element),
+  isClassType(?element).
+
+SerializedType(?type) :-
+  MapperResult(_, _, ?type),
+  mainAnalysis.ApplicationConcreteType(?type).
+SerializedType(?type) :-
+  MapperStatement(_, ?method),
+  FormalParam(_, ?method, ?param),
+  Var_Type(?param, ?type),
+  ApplicationClass(?type),
+  mainAnalysis.ApplicationConcreteType(?type).
+
+// The result objects: the mocks of the result class and of its application subclasses.
+.decl MapperResultValue(?type:Type, ?value:Value)
+MapperResultValue(?type, ?value) :-
+  MapperResult(_, _, ?type),
+  basic.SubtypeOf(?class, ?type),
+  ApplicationClass(?class),
+  MockObject(?value, ?class).
+
+// Reached calls of a statement on a mapper-typed receiver.
+.decl MapperCallReturn(?ctx:mainAnalysis.configuration.Context, ?ret:Var, ?method:Method)
+MapperCallReturn(?ctx, ?ret, ?sig) :-
+  MapperStatement(?mapper, ?sig),
+  MapperResult(?sig, _, _),
+  _VirtualMethodInvocation(?invo, _, ?sig, ?base, ?inMethod),
+  Var_Type(?base, ?baseType),
+  basic.SubtypeOf(?baseType, ?mapper),
+  mainAnalysis.ReachableContext(?ctx, ?inMethod),
+  AssignReturnValue(?invo, ?ret).
+
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
+  MapperCallReturn(?ctx, ?ret, ?method),
+  MapperResult(?method, "single", ?type),
+  MapperResultValue(?type, ?value),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+mainAnalysis_MockValueConsMacro(?list, "java.util.ArrayList"),
+mainAnalysis_MockValueConsMacro(?array, "java.lang.Object[]"),
+mainAnalysis.VarPointsTo(?hctx, ?list, ?ctx, ?ret),
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?array, ?dataField, ?hctx, ?list),
+mainAnalysis.ArrayIndexPointsTo(?hctx, ?value, ?hctx, ?array) :-
+  MapperCallReturn(?ctx, ?ret, ?method),
+  MapperResult(?method, "list", ?type),
+  MapperResultValue(?type, ?value),
+  Field_DeclaringType(?dataField, "java.util.ArrayList"),
+  Field_SimpleName(?dataField, "elementData"),
+  ?list = cat("<mybatis-List ", cat(?type, ">")),
+  ?array = cat("<mybatis-List-array ", cat(?type, ">")),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+#undef MAPPER_SCAN
