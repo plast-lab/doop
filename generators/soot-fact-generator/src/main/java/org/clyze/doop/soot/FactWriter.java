@@ -193,6 +193,14 @@ class FactWriter extends JavaFactWriter {
         super(db, params);
         this._rep = rep;
         this.phantoms = phantoms;
+        this.generics = new GenericSignatureFacts(db, rep);
+    }
+
+    private final GenericSignatureFacts generics;
+
+    /** The declared generic types of a class and its members (Signature attributes). */
+    void writeGenericSignatures(SootClass c) {
+        generics.writeClass(c);
     }
 
     public String methodSig(SootMethod m, String methodRaw) {

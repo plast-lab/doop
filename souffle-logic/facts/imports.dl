@@ -286,6 +286,38 @@ AssignReturnValue(?invocation, ?to) :-
 // MainClass
 .input MainClass
 
+// Declared generic types, from the class files' Signature attributes (JVMS 4.7.9.1).
+// A type id is the type's source-like text: a plain type is its Doop type name;
+// "java.util.List<E@java.util.List>" is a ParameterizedType; "E@java.util.List" is a
+// TypeParameter, qualified by the class or method declaring it ("E@?" when no
+// enclosing declaration declares it); "?", "? extends B", "? super B" are WildcardTypes;
+// "C[]" of a generic C is a GenericArrayType.
+.decl ParameterizedType(?type:symbol, ?raw:ReferenceType)
+.input ParameterizedType(filename="ParameterizedType.facts")
+.decl ParameterizedType_Argument(?type:symbol, ?index:number, ?argument:symbol)
+.input ParameterizedType_Argument(filename="ParameterizedType-Argument.facts")
+// ?kind is "extends" or "super"; "?" is "extends java.lang.Object".
+.decl WildcardType(?type:symbol, ?kind:symbol, ?bound:symbol)
+.input WildcardType(filename="WildcardType.facts")
+.decl GenericArrayType(?type:symbol, ?component:symbol)
+.input GenericArrayType(filename="GenericArrayType.facts")
+// ?declarer is a class name or a method signature; ?index is the parameter's position.
+.decl TypeParameter(?typeVar:symbol, ?declarer:symbol, ?index:number, ?name:symbol)
+.input TypeParameter(filename="TypeParameter.facts")
+// Bounds in declaration order: the first is the erasure (JLS 4.6).
+.decl TypeParameter_Bound(?typeVar:symbol, ?index:number, ?bound:symbol)
+.input TypeParameter_Bound(filename="TypeParameter-Bound.facts")
+// A direct supertype as the class declares it: ?super is its class, ?type its id.
+.decl Class_SignatureSupertype(?class:ReferenceType, ?super:ReferenceType, ?type:symbol)
+.input Class_SignatureSupertype(filename="Class-SignatureSupertype.facts")
+.decl Field_SignatureType(?field:Field, ?type:symbol)
+.input Field_SignatureType(filename="Field-SignatureType.facts")
+.decl Method_SignatureReturn(?method:Method, ?type:symbol)
+.input Method_SignatureReturn(filename="Method-SignatureReturn.facts")
+// Only when the signature lists every parameter of the descriptor.
+.decl Method_SignatureParam(?method:Method, ?index:number, ?type:symbol)
+.input Method_SignatureParam(filename="Method-SignatureParam.facts")
+
 // ClassArtifact
 .decl _ClassArtifact(?artifact:symbol, ?className:ReferenceType, ?subArtifact:symbol, ?size:number)
 .input _ClassArtifact(filename="Class-Artifact.facts")

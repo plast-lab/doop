@@ -1,0 +1,46 @@
+/**
+ * Type arguments of a class's supertypes, as the class sees them.
+ * ---------------------------------------------------------------------------
+ *
+ * Spring resolves a bean's generic supertypes through its whole hierarchy
+ * (ResolvableType): for
+ *
+ *   interface BaseRepository<T> extends JpaRepository<T, Long> { }
+ *   interface ZoneRepository extends BaseRepository<Zone> { }
+ *
+ * ZoneRepository is a JpaRepository<Zone, Long> and a CrudRepository<Zone, Long>,
+ * although neither is written in ZoneRepository's own Signature attribute. A
+ * supertype's argument that is a type variable of an intermediate class is replaced
+ * by what the class passes for it; a raw supertype passes nothing (its supertypes'
+ * arguments stay unknown, as in Java). Variables nested inside an argument
+ * (List<T>) are not replaced.
+ *
+ * Computed on demand, for the classes in GenericSupertypeQuery.
+ */
+
+.decl GenericSupertypeQuery(?class:ReferenceType)
+
+// The class and its supertypes, for a queried class.
+.decl GenericAncestor(?class:ReferenceType, ?ancestor:ReferenceType)
+GenericAncestor(?class, ?class) :- GenericSupertypeQuery(?class).
+GenericAncestor(?class, ?super) :-
+  GenericAncestor(?class, ?mid),
+  ( DirectSuperclass(?mid, ?super) ; DirectSuperinterface(?mid, ?super) ).
+
+// The ?index-th type argument ?mid passes to its direct supertype ?super.
+.decl DirectSupertypeArgument(?mid:ReferenceType, ?super:ReferenceType, ?index:number, ?argument:symbol)
+DirectSupertypeArgument(?mid, ?super, ?index, ?argument) :-
+  Class_SignatureSupertype(?mid, ?super, ?type),
+  ParameterizedType_Argument(?type, ?index, ?argument).
+
+// The ?index-th type argument of supertype ?super, as ?class sees it.
+.decl SupertypeArgument(?class:ReferenceType, ?super:ReferenceType, ?index:number, ?argument:symbol)
+SupertypeArgument(?class, ?super, ?index, ?argument) :-
+  GenericAncestor(?class, ?mid),
+  DirectSupertypeArgument(?mid, ?super, ?index, ?argument),
+  !TypeParameter(?argument, ?mid, _, _).
+SupertypeArgument(?class, ?super, ?index, ?argument) :-
+  GenericAncestor(?class, ?mid),
+  DirectSupertypeArgument(?mid, ?super, ?index, ?var),
+  TypeParameter(?var, ?mid, ?position, _),
+  SupertypeArgument(?class, ?mid, ?position, ?argument).

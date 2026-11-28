@@ -156,6 +156,8 @@ class FactGenerator implements Runnable {
                 _writer.writeDirectSuperinterface(_sootClass, i);
             }
 
+            _writer.writeGenericSignatures(_sootClass);
+
             _sootClass.getFields().forEach(this::generate);
 
             for (SootMethod m : new ArrayList<>(_sootClass.getMethods())) {

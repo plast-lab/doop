@@ -11,6 +11,7 @@
 #define OPEN_PROGRAM_MOCK_OBJS
 
 // ---- feature components ----
+#include "jackee-components/generic-supertypes.dl"
 #include "jackee-components/serialization-accessors.dl"
 #include "jackee-components/container-lookup.dl"
 #include "jackee-components/spi-callbacks.dl"
