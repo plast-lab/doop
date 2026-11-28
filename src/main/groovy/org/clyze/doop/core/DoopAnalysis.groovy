@@ -169,16 +169,6 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
         if (options.INFORMATION_FLOW_EXTRA_CONTROLS.value)
             gen0.writeExtraSensitiveControls(options.INFORMATION_FLOW_EXTRA_CONTROLS.value.toString())
 
-        if (options.DACAPO.value) {
-            def benchmark = FilenameUtils.getBaseName(inputFiles[0].toString())
-            def benchmarkCap = (benchmark as String).toLowerCase().capitalize()
-            gen0.writeDacapoFacts(benchmark, benchmarkCap)
-        } else if (options.DACAPO_BACH.value) {
-            def benchmark = FilenameUtils.getBaseName(inputFiles[0].toString())
-            def benchmarkCap = (benchmark as String).toLowerCase().capitalize()
-            gen0.writeDacapoBachFacts(benchmarkCap)
-        }
-
         if (options.TAMIFLEX.value) {
             File origTamFile = new File(options.TAMIFLEX.value.toString())
             gen0.writeTamiflexFacts(origTamFile)

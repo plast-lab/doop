@@ -371,6 +371,12 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			log.warn "WARNING: --${options.SOUND_MOCKING.name} is deprecated and has no effect: mocking has a single mode."
 			options.SOUND_MOCKING.value = false
 		}
+		[options.DACAPO, options.DACAPO_BACH].each { opt ->
+			if (opt.value) {
+				log.warn "WARNING: --${opt.name} is deprecated and has no effect: give the benchmark's inputs, libraries and TamiFlex log (see doop-benchmarks)."
+				opt.value = false
+			}
+		}
 		if (options.THOROUGH_FACT_GEN.value) {
 			log.warn "WARNING: --${options.THOROUGH_FACT_GEN.name} is deprecated and has no effect: classes named only in class constants are always resolved."
 			options.THOROUGH_FACT_GEN.value = false
@@ -412,29 +418,6 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			throw DoopErrorCodeException.error29("Could not process platform ${platformName}, valid platforms are: ${availablePlatforms}")
 		}
 		
-		if (options.DACAPO.value || options.DACAPO_BACH.value) {
-			log.info "${options.DACAPO.value ? "dacapo" : "dacapo-bach"} option enabled, setting up the analysis for running a dacapo benchmark."
-			if (!options.INPUT_ID.value) {
-				def libraryPaths = context.libraries()
-				def inputJarName = context.inputs().first()
-				def deps = inputJarName.replace(".jar", "-deps.jar")
-				if (!(deps in libraryPaths)) {
-					libraryPaths << deps
-					context.resolve()
-					options.LIBRARIES.value = context.allLibraries
-				}
-
-				if (!options.TAMIFLEX.value)
-					options.TAMIFLEX.value = resolveAsInput(inputJarName.replace(".jar", "-tamiflex.log"))
-
-				def benchmark = FilenameUtils.getBaseName(inputJarName)
-				log.info "Running ${options.DACAPO.value ? "dacapo" : "dacapo-bach"} benchmark: $benchmark"
-			} else {
-				if (!options.TAMIFLEX.value)
-					options.TAMIFLEX.value = "dummy"
-			}
-		}
-
 		throwIfBothSet(options.INPUT_ID, options.FACTS_ONLY)
 		throwIfBothSet(options.INPUT_ID, options.CACHE)
 		throwIfBothSet(options.KEEP_SPEC, options.X_SYMLINK_INPUT_FACTS)
@@ -628,7 +611,6 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 
 			if (!options.MAIN_CLASS.value && !options.TAMIFLEX.value &&
 				!options.HEAPDLS.value && !options.ANDROID.value &&
-				!options.DACAPO.value && !options.DACAPO_BACH.value &&
 				analysisName != "data-flow") {
 				if (options.DISCOVER_MAIN_METHODS.value)
 					log.warn "WARNING: No main class was found. Using option --${options.DISCOVER_MAIN_METHODS.name} to discover main methods."

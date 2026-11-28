@@ -13,7 +13,7 @@ class CrudeWalaTest extends DoopSpec {
 	@Unroll
 	def "Crude testing WALA fact generation and analysis"(def mode) {
 		when:
-		Main.main2((String[])(["-i", Artifacts.ANTLR_JAR, "-a", "context-insensitive", "--id", "antlr-wala", "--dacapo", "--wala-fact-gen", "--platform", "java_8", "-Ldebug"] + testExports + mode))
+		Main.main2((String[])(["-i", Artifacts.ANTLR_JAR, "-l", Artifacts.ANTLR_DEPS_JAR, "--tamiflex", Artifacts.ANTLR_TAMIFLEX, "-a", "context-insensitive", "--id", "antlr-wala", "--wala-fact-gen", "--platform", "java_8", "-Ldebug"] + testExports + mode))
 		Analysis analysis = Main.analysis
 
 		then:

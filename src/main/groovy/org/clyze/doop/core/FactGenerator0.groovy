@@ -23,7 +23,6 @@ class FactGenerator0 {
     private File factsDir
 
     private enum PredicateFile0 {
-        DACAPO("Dacapo"),
         KEEP_CLASS("KeepClass"),
         KEEP_METHOD("KeepMethod"),
         KEEP_CLASS_MEMBERS("KeepClassMembers"),
@@ -54,18 +53,6 @@ class FactGenerator0 {
             factsFile(MAIN_CLASS.name).withWriterAppend { w ->
                 mainClass.each { w.writeLine(it as String) }
             }
-        }
-    }
-
-    void writeDacapoFacts(String benchmark, String benchmarkCap) {
-        factsFile(DACAPO.name).withWriter { w ->
-            w << "dacapo.${benchmark}.${benchmarkCap}Harness" + "\t" + "<dacapo.parser.Config: void setClass(java.lang.String)>"
-        }
-    }
-
-    void writeDacapoBachFacts(String benchmarkCap) {
-        factsFile(DACAPO.name).withWriter { w ->
-            w << "org.dacapo.harness.${benchmarkCap}" + "\t" + "<org.dacapo.parser.Config: void setClass(java.lang.String)>"
         }
     }
 

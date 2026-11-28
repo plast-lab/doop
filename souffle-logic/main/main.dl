@@ -90,9 +90,6 @@
 #include "../addons/tamiflex/declarations.dl"
 #include "../addons/tamiflex/rules.dl"
 #endif // TAMIFLEX
-#if defined(DACAPO) || defined(DACAPO_BACH)
-#include "../addons/dacapo/rules.dl"
-#endif // DACAPO, DACAPO_BACH
 
 #include "app-only.dl"
 
