@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="app.dao.GoodsMapper">
+  <sql id="Example_Where_Clause">
+    <where>
+      <foreach collection="example.oredCriteria" item="criteria" separator="or">
+        <if test="criteria.valid">
+          <trim prefix="(" prefixOverrides="and" suffix=")">
+            <foreach collection="criteria.criteria" item="criterion">
+              <choose>
+                <when test="criterion.noValue">and ${criterion.condition}</when>
+                <when test="criterion.singleValue">and ${criterion.condition} #{criterion.value}</when>
+              </choose>
+            </foreach>
+          </trim>
+        </if>
+      </foreach>
+    </where>
+  </sql>
+  <select id="selectByExampleSelective" resultType="app.Goods">
+    select
+    <foreach collection="selective" item="column" separator=",">${column.escapedColumnName}</foreach>
+    from goods
+    <if test="example != null">
+      <include refid="Example_Where_Clause" />
+    </if>
+  </select>
+  <insert id="insertSelective" parameterType="app.Goods">
+    <selectKey keyProperty="id" order="AFTER" resultType="java.lang.Long">SELECT LAST_INSERT_ID()</selectKey>
+    insert into goods
+    <trim prefix="(" suffix=")" suffixOverrides=","><if test="name != null">name,</if></trim>
+    values
+    <trim prefix="(" suffix=")" suffixOverrides=","><if test="name != null">#{name,jdbcType=VARCHAR},</if></trim>
+  </insert>
+</mapper>

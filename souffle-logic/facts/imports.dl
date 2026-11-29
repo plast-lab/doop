@@ -1252,3 +1252,10 @@ MockHeapConsMacro(?heap, ?type) :-
 .input XMLNodeAttribute(filename="XMLNodeAttribute.facts")
 .decl XMLNodeData(?file:symbol, ?nodeId:symbol, ?data:symbol)
 .input XMLNodeData(filename="XMLNodeData.facts")
+// The property paths a MyBatis mapper XML element reads (in #{...}/${...} text or
+// an OGNL attribute: test, collection, bind value), and each path's segments: the
+// property or method name, its getter suffix, whether it is a call, whether last.
+.decl MyBatisPath(?file:symbol, ?nodeId:symbol, ?path:symbol, ?source:symbol)
+.input MyBatisPath(filename="MyBatisPath.facts")
+.decl MyBatisPathSegment(?path:symbol, ?index:number, ?name:symbol, ?capitalized:symbol, ?call:number, ?last:number)
+.input MyBatisPathSegment(filename="MyBatisPathSegment.facts")

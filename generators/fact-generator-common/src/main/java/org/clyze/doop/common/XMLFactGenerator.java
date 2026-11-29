@@ -17,6 +17,8 @@ import org.xml.sax.XMLReader;
 import static org.clyze.doop.common.JavaFactWriter.str;
 import static org.clyze.doop.common.PredicateFile.ANDROID_ID;
 import static org.clyze.doop.common.PredicateFile.ANDROID_INCLUDE_XML;
+import static org.clyze.doop.common.PredicateFile.MYBATIS_PATH;
+import static org.clyze.doop.common.PredicateFile.MYBATIS_PATH_SEGMENT;
 import static org.clyze.doop.common.PredicateFile.XMLNode;
 import static org.clyze.doop.common.PredicateFile.XMLNodeAttribute;
 import static org.clyze.doop.common.PredicateFile.XMLNodeData;
@@ -51,6 +53,12 @@ public class XMLFactGenerator extends DefaultHandler {
     // XMLNodeData, as the text of <string> is (Android resources).
     private final Stack<StringBuilder> texts = new Stack<>();
     private final Stack<String> openIds = new Stack<>();
+    // A MyBatis mapper file (root element <mapper>): its elements' text, mixed
+    // content included (select ... <include/> ... where id = #{id}), and the
+    // expression attributes are scanned for the property paths they read.
+    private boolean myBatisMapper = false;
+    private final Stack<StringBuilder> mapperTexts = new Stack<>();
+    private final java.util.Set<String> mapperPathsWritten = new java.util.HashSet<>();
 
     private XMLFactGenerator(Database db, File xmlFile, String topDir, boolean debug) {
         this.db = db;
@@ -157,6 +165,8 @@ public class XMLFactGenerator extends DefaultHandler {
                              String qName, Attributes attrs) throws SAXException {
         nodeId++;
         int parentNodeId = parents.peek();
+        if (parentNodeId == ROOT_NODE)
+            myBatisMapper = qName.equals("mapper");
         String sNodeId = str(nodeId);
         writeXMLNode(relativePath, sNodeId, parentNodeId, namespaceURI, localName, qName);
         for (int idx = 0; idx < attrs.getLength(); idx++)
@@ -166,6 +176,17 @@ public class XMLFactGenerator extends DefaultHandler {
             texts.set(texts.size() - 1, null);
         texts.push(new StringBuilder());
         openIds.push(sNodeId);
+        if (myBatisMapper) {
+            mapperTexts.push(new StringBuilder());
+            for (int idx = 0; idx < attrs.getLength(); idx++) {
+                String attr = attrs.getQName(idx);
+                // <if test>, <when test>, <bind value>, <foreach collection>: OGNL;
+                // keyProperty (of a statement or <selectKey>): the generated key's properties.
+                if (attr.equals("test") || attr.equals("collection") || attr.equals("keyProperty")
+                    || (attr.equals("value") && qName.equals("bind")))
+                    writeMyBatisPaths(sNodeId, attr, MyBatisExpressions.ofOgnl(attrs.getValue(idx)));
+            }
+        }
         if (qName.equals("string"))
             lastStringNode = new Node(relativePath, sNodeId);
     }
@@ -175,6 +196,8 @@ public class XMLFactGenerator extends DefaultHandler {
         parents.pop();
         StringBuilder text = texts.pop();
         String id = openIds.pop();
+        if (myBatisMapper)
+            writeMyBatisPaths(id, "text", MyBatisExpressions.ofText(mapperTexts.pop().toString()));
 
         if (lastStringNode != null) {
             if (xmlData != null)
@@ -199,6 +222,8 @@ public class XMLFactGenerator extends DefaultHandler {
             xmlData = new String(ch, start, length);
         if (!texts.isEmpty() && texts.peek() != null)
             texts.peek().append(ch, start, length);
+        if (myBatisMapper && !mapperTexts.isEmpty())
+            mapperTexts.peek().append(ch, start, length);
     }
 
     @Override
@@ -270,6 +295,27 @@ public class XMLFactGenerator extends DefaultHandler {
                 db.add(ANDROID_INCLUDE_XML, file, nodeId, value.substring(LAYOUT_PREFIX.length()));
             } else if (debug)
                 System.err.println("WARNING: ignoring layout=" + value);
+        }
+    }
+
+    /**
+     * Write the property paths an element of a MyBatis mapper reads.
+     *
+     * @param nodeId  the element
+     * @param source  where they occur: "text" (#{...}, ${...}) or the attribute
+     * @param paths   the paths
+     */
+    private void writeMyBatisPaths(String nodeId, String source, Iterable<MyBatisExpressions.Path> paths) {
+        for (MyBatisExpressions.Path path : paths) {
+            db.add(MYBATIS_PATH, relativePath, nodeId, path.text, source);
+            if (!mapperPathsWritten.add(path.text))
+                continue;
+            int last = path.names.size() - 1;
+            for (int i = 0; i <= last; i++) {
+                String name = path.names.get(i);
+                db.add(MYBATIS_PATH_SEGMENT, path.text, str(i), name, MyBatisExpressions.capitalized(name),
+                       path.calls.get(i) ? "1" : "0", i == last ? "1" : "0");
+            }
         }
     }
 

@@ -29,11 +29,9 @@
  * result type, built by the ObjectFactory and filled through their setters, so
  *   E (an application class)                  E's mock (and its subclasses')
  *   List / Collection / Iterable / Set<E>     an ArrayList holding them
- * The result types and the application classes passed as statement parameters,
- * or as the elements of an array parameter (read through their getters), are
- * SerializedType, so their accessors run and
- * they have mocks. Other results (counts, maps, scalars, cursors) are not
- * modelled.
+ * The result types are SerializedType, so their accessors run and they have
+ * mocks. Other results (counts, maps, scalars, cursors) are not modelled. What a
+ * statement reads from its parameters is modelled from the mapper XML (below).
  *
  * #include after serialization-accessors.dl and di-resolver.dl.
  */
@@ -168,22 +166,336 @@ MapperResult(?method, "list", ?element) :-
 SerializedType(?type) :-
   MapperResult(_, _, ?type),
   mainAnalysis.ApplicationConcreteType(?type).
-SerializedType(?type) :-
+// ---------------------------------------------------------------------------
+// What a statement reads from its parameters: the mapper XML.
+//
+// A mapper XML (root <mapper namespace="the interface">) maps each statement
+// (<select|insert|update|delete id="method">) to the method of that name. MyBatis
+// builds the statement's SQL from its elements, <include refid> splicing in <sql>
+// fragments (of this namespace, or "namespace.id" of another), and reads the
+// parameter object (DynamicContext, MetaObject, OGNL) along the property paths in
+//   #{path,...} / ${expr}         text
+//   <if|when test>, <bind value>  OGNL
+//   <foreach collection item>     OGNL; the elements of the collection or array
+//                                  are bound to item in the foreach's body
+//   keyProperty                    the generated key: its last property is set
+// A path's first segment names
+//   a foreach item (or index, or a <bind> name) in scope, else
+//   a parameter of the method (ParamNameResolver): its @Param name, "param<i+1>",
+//   "arg<i>"; a single parameter without @Param is the root object itself, its
+//   properties the first segment, or, if a Collection / array, "collection" /
+//   "list" / "array".
+// Each further segment reads a property of the previous value (Reflector,
+// OgnlRuntime): its getter get<P>/is<P>, else its field; of a Map, get(); a
+// segment written as a call (size()) calls that no-argument method. The paths
+// are evaluated on the objects that reach the statement's calls, and each getter
+// or method runs on them.
+// Not modelled: statements in annotations (@Select ...) or built by a library at
+// runtime (MyBatis-Plus BaseMapper), <foreach> over a Map, index arguments
+// (a[0]), parameter names from -parameters, nested result maps' select= calls.
+// ---------------------------------------------------------------------------
+
+.decl MapperXml(?file:symbol, ?mapper:Type)
+MapperXml(?file, ?mapper) :-
+  XMLNode(?file, ?root, "-1", _, _, "mapper"),
+  XMLNodeAttribute(?file, ?root, _, "namespace", _, ?mapper),
+  MyBatisMapper(?mapper).
+
+.decl MapperXmlStatement(?file:symbol, ?node:symbol, ?method:Method)
+MapperXmlStatement(?file, ?node, ?method) :-
+  MapperXml(?file, ?mapper),
+  XMLNode(?file, ?node, _, _, _, ?tag),
+  ( ?tag = "select" ; ?tag = "insert" ; ?tag = "update" ; ?tag = "delete" ),
+  XMLNodeAttribute(?file, ?node, _, "id", _, ?id),
+  MapperStatement(?mapper, ?method),
+  Method_SimpleName(?method, ?id).
+
+// <sql id> fragments, by local and by qualified id.
+.decl MapperXmlFragment(?ref:symbol, ?file:symbol, ?node:symbol)
+MapperXmlFragment(cat(?file, cat("#", ?id)), ?file, ?node),
+MapperXmlFragment(cat(?ns, cat(".", ?id)), ?file, ?node) :-
+  MapperXml(?file, ?ns),
+  XMLNode(?file, ?node, _, _, _, "sql"),
+  XMLNodeAttribute(?file, ?node, _, "id", _, ?id).
+
+// An element's children: its XML children, and the fragment an <include> splices in.
+.decl MapperXmlChild(?file:symbol, ?node:symbol, ?childFile:symbol, ?child:symbol)
+MapperXmlChild(?file, ?node, ?file, ?child) :-
+  MapperXml(?file, _),
+  XMLNode(?file, ?child, ?node, _, _, _).
+MapperXmlChild(?file, ?include, ?fragFile, ?frag) :-
+  MapperXml(?file, _),
+  XMLNode(?file, ?include, _, _, _, "include"),
+  XMLNodeAttribute(?file, ?include, _, "refid", _, ?ref),
+  ( MapperXmlFragment(cat(?file, cat("#", ?ref)), ?fragFile, ?frag)
+  ; MapperXmlFragment(?ref, ?fragFile, ?frag) ).
+
+// The elements of a statement (?sf, ?sn), each with itself and its enclosing elements.
+.decl MapperStmtEnclosing(?sf:symbol, ?sn:symbol, ?file:symbol, ?node:symbol, ?outerFile:symbol, ?outer:symbol)
+MapperStmtEnclosing(?sf, ?sn, ?sf, ?sn, ?sf, ?sn) :-
+  MapperXmlStatement(?sf, ?sn, _).
+MapperStmtEnclosing(?sf, ?sn, ?cf, ?cn, ?cf, ?cn) :-
+  MapperStmtEnclosing(?sf, ?sn, ?f, ?n, ?f, ?n),
+  MapperXmlChild(?f, ?n, ?cf, ?cn).
+MapperStmtEnclosing(?sf, ?sn, ?cf, ?cn, ?of, ?on) :-
+  MapperStmtEnclosing(?sf, ?sn, ?f, ?n, ?of, ?on),
+  MapperXmlChild(?f, ?n, ?cf, ?cn).
+
+// The paths read in a statement.
+.decl MapperStmtPath(?sf:symbol, ?sn:symbol, ?file:symbol, ?node:symbol, ?path:symbol, ?source:symbol)
+MapperStmtPath(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  MapperStmtEnclosing(?sf, ?sn, ?f, ?n, ?f, ?n),
+  MyBatisPath(?f, ?n, ?path, ?source).
+
+// Names bound in scope at a path: enclosing foreach items and indexes (a foreach's
+// own collection is evaluated outside it), and the statement's <bind> names.
+.decl MapperForeachScope(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol, ?ff:symbol, ?fn:symbol)
+MapperForeachScope(?sf, ?sn, ?f, ?n, ?path, ?source, ?ff, ?fn) :-
+  MapperStmtPath(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  MapperStmtEnclosing(?sf, ?sn, ?f, ?n, ?ff, ?fn),
+  XMLNode(?ff, ?fn, _, _, _, "foreach"),
+  XMLNodeAttribute(?ff, ?fn, _, "item", _, ?name),
+  ( ?ff != ?f ; ?fn != ?n ; ?source != "collection" ).
+
+.decl MapperLocalName(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol)
+MapperLocalName(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  MapperForeachScope(?sf, ?sn, ?f, ?n, ?path, ?source, _, _).
+MapperLocalName(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  MapperStmtPath(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  MapperStmtEnclosing(?sf, ?sn, ?f, ?n, ?ff, ?fn),
+  XMLNode(?ff, ?fn, _, _, _, "foreach"),
+  XMLNodeAttribute(?ff, ?fn, _, "index", _, ?name),
+  ( ?ff != ?f ; ?fn != ?n ; ?source != "collection" ).
+MapperLocalName(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  MapperStmtPath(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  MapperStmtEnclosing(?sf, ?sn, ?bf, ?bn, ?bf, ?bn),
+  XMLNode(?bf, ?bn, _, _, _, "bind"),
+  XMLNodeAttribute(?bf, ?bn, _, "name", _, ?name).
+
+// Parameter names (ParamNameResolver).
+.decl MapperAnnotatedParam(?method:Method, ?name:symbol, ?index:number)
+MapperAnnotatedParam(?method, ?name, ?i) :-
   MapperStatement(_, ?method),
-  FormalParam(_, ?method, ?param),
+  FormalParam(?i, ?method, _),
+  ?target = cat(?method, cat("::parameter#", to_string(?i))),
+  AnnotationValue("param", ?target, "org.apache.ibatis.annotations.Param", "value", 0, ?name, _).
+.decl MapperParamMap(?method:Method)
+MapperParamMap(?method) :- MapperAnnotatedParam(?method, _, _).
+MapperParamMap(?method) :- MapperStatement(_, ?method), Method_Arity(?method, ?n), ?n > 1.
+
+.decl MapperParamName(?method:Method, ?name:symbol, ?index:number)
+MapperParamName(?method, ?name, ?i) :- MapperAnnotatedParam(?method, ?name, ?i).
+MapperParamName(?method, cat("arg", to_string(?i)), ?i) :-
+  MapperParamMap(?method),
+  FormalParam(?i, ?method, _),
+  !MapperAnnotatedParam(?method, _, ?i).
+MapperParamName(?method, cat("param", to_string(?i + 1)), ?i) :-
+  MapperParamMap(?method),
+  FormalParam(?i, ?method, _).
+// A single parameter without @Param: a Collection or array is wrapped, anything
+// else is the root object.
+MapperParamName(?method, "collection", 0),
+MapperParamName(?method, "list", 0) :-
+  MapperStatement(_, ?method),
+  !MapperParamMap(?method),
+  FormalParam(0, ?method, ?param),
   Var_Type(?param, ?type),
-  ApplicationClass(?type),
-  mainAnalysis.ApplicationConcreteType(?type).
-// An array parameter's elements too: MyBatis Generator's selective statements take
-// Column... selective, and the mapper XML reads each element's
-// escapedColumnName / aliasedEscapedColumnName.
-SerializedType(?type) :-
+  basic.SubtypeOf(?type, "java.util.Collection").
+MapperParamName(?method, "array", 0) :-
   MapperStatement(_, ?method),
-  FormalParam(_, ?method, ?param),
-  Var_Type(?param, ?array),
-  ComponentType(?array, ?type),
-  ApplicationClass(?type),
-  mainAnalysis.ApplicationConcreteType(?type).
+  !MapperParamMap(?method),
+  FormalParam(0, ?method, ?param),
+  Var_Type(?param, ?type),
+  isArrayType(?type).
+.decl MapperRootParam(?method:Method)
+MapperRootParam(?method) :-
+  MapperStatement(_, ?method),
+  !MapperParamMap(?method),
+  FormalParam(0, ?method, ?param),
+  Var_Type(?param, ?type),
+  !basic.SubtypeOf(?type, "java.util.Collection"),
+  !isArrayType(?type).
+
+// The objects passed to a statement at its reached calls.
+.decl MapperStatementArg(?method:Method, ?index:number, ?value:Value)
+MapperStatementArg(?sig, ?i, ?value) :-
+  MapperStatement(?mapper, ?sig),
+  _VirtualMethodInvocation(?invo, _, ?sig, ?base, ?inMethod),
+  Var_Type(?base, ?baseType),
+  basic.SubtypeOf(?baseType, ?mapper),
+  mainAnalysis.ReachableContext(?ctx, ?inMethod),
+  ActualParam(?i, ?invo, ?arg),
+  mainAnalysis.VarPointsTo(_, ?value, ?ctx, ?arg).
+
+// The value of a path's segments 0..?i in a statement.
+.decl MapperPathValue(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol, ?i:number, ?value:Value)
+// The object segment 0 is a property of (a root parameter).
+.decl MapperPathRoot(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol, ?value:Value)
+
+MapperPathValue(?sf, ?sn, ?f, ?n, ?path, ?source, 0, ?value) :-
+  MapperForeachScope(?sf, ?sn, ?f, ?n, ?path, ?source, ?ff, ?fn),
+  MapperForeachItem(?sf, ?sn, ?ff, ?fn, ?value).
+MapperPathValue(?sf, ?sn, ?f, ?n, ?path, ?source, 0, ?value) :-
+  MapperStmtPath(?sf, ?sn, ?f, ?n, ?path, ?source),
+  !MapperLocalName(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  MapperXmlStatement(?sf, ?sn, ?method),
+  MapperParamName(?method, ?name, ?i),
+  MapperStatementArg(?method, ?i, ?value).
+MapperPathRoot(?sf, ?sn, ?f, ?n, ?path, ?source, ?value) :-
+  MapperStmtPath(?sf, ?sn, ?f, ?n, ?path, ?source),
+  !MapperLocalName(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MapperXmlStatement(?sf, ?sn, ?method),
+  MapperRootParam(?method),
+  MapperStatementArg(?method, 0, ?value).
+
+// A property read (or call) of an object along a path; keyProperty's last
+// segment is set instead.
+.decl MapperPropertyRead(?value:Value, ?name:symbol, ?capitalized:symbol, ?call:number)
+.decl MapperPropertySet(?value:Value, ?capitalized:symbol)
+MapperPropertyRead(?value, ?name, ?cap, ?call) :-
+  MapperPathRoot(_, _, _, _, ?path, ?source, ?value),
+  MyBatisPathSegment(?path, 0, ?name, ?cap, ?call, ?last),
+  ( ?source != "keyProperty" ; ?last = 0 ).
+MapperPropertySet(?value, ?cap) :-
+  MapperPathRoot(_, _, _, _, ?path, "keyProperty", ?value),
+  MyBatisPathSegment(?path, 0, _, ?cap, 0, 1).
+MapperPropertyRead(?value, ?name, ?cap, ?call) :-
+  MapperPathValue(_, _, _, _, ?path, ?source, ?i, ?value),
+  MyBatisPathSegment(?path, ?i + 1, ?name, ?cap, ?call, ?last),
+  ( ?source != "keyProperty" ; ?last = 0 ).
+MapperPropertySet(?value, ?cap) :-
+  MapperPathValue(_, _, _, _, ?path, "keyProperty", ?i, ?value),
+  MyBatisPathSegment(?path, ?i + 1, _, ?cap, 0, 1).
+
+MapperPathValue(?sf, ?sn, ?f, ?n, ?path, ?source, 0, ?result) :-
+  MapperPathRoot(?sf, ?sn, ?f, ?n, ?path, ?source, ?value),
+  MyBatisPathSegment(?path, 0, ?name, _, ?call, _),
+  MapperPropertyValue(?value, ?name, ?call, ?result).
+MapperPathValue(?sf, ?sn, ?f, ?n, ?path, ?source, ?i + 1, ?result) :-
+  MapperPathValue(?sf, ?sn, ?f, ?n, ?path, ?source, ?i, ?value),
+  MyBatisPathSegment(?path, ?i + 1, ?name, _, ?call, _),
+  MapperPropertyValue(?value, ?name, ?call, ?result).
+
+// A <foreach>'s items: the elements of its collection's values (an array's
+// elements; an Iterable's, through iterator() and next()).
+.decl MapperForeachItem(?sf:symbol, ?sn:symbol, ?ff:symbol, ?fn:symbol, ?value:Value)
+.decl MapperIterated(?value:Value)
+MapperIterated(?coll) :-
+  MapperPathValue(_, _, ?ff, ?fn, ?path, "collection", ?i, ?coll),
+  MyBatisPathSegment(?path, ?i, _, _, _, 1),
+  XMLNode(?ff, ?fn, _, _, _, "foreach").
+MapperForeachItem(?sf, ?sn, ?ff, ?fn, ?elem) :-
+  MapperPathValue(?sf, ?sn, ?ff, ?fn, ?path, "collection", ?i, ?coll),
+  MyBatisPathSegment(?path, ?i, _, _, _, 1),
+  XMLNode(?ff, ?fn, _, _, _, "foreach"),
+  MapperElement(?coll, ?elem).
+
+.decl MapperElement(?coll:Value, ?elem:Value)
+MapperElement(?array, ?elem) :-
+  MapperIterated(?array),
+  mainAnalysis.Value_Type(?array, ?type),
+  isArrayType(?type),
+  mainAnalysis.ArrayIndexPointsTo(_, ?elem, _, ?array).
+MapperElement(?coll, ?elem) :-
+  MapperIterated(?coll),
+  mainAnalysis.Value_Type(?coll, ?type),
+  basic.SubtypeOf(?type, "java.lang.Iterable"),
+  MapperCall(?coll, "iterator", ?iterator),
+  MapperCall(?iterator, "next", ?elem).
+
+// Calls MyBatis and OGNL make on the objects: the no-argument method of a name
+// the object's class resolves to, run with the object as its receiver.
+.decl MapperCallDemand(?value:Value, ?name:symbol)
+MapperCallDemand(?coll, "iterator") :- MapperIterated(?coll).
+MapperCallDemand(?iterator, "next") :-
+  MapperIterated(?coll),
+  MapperCall(?coll, "iterator", ?iterator).
+MapperCallDemand(?value, ?name) :- MapperPropertyRead(?value, ?name, _, 1).
+MapperCallDemand(?value, cat("get", ?cap)), MapperCallDemand(?value, cat("is", ?cap)) :-
+  MapperPropertyRead(?value, _, ?cap, 0).
+
+.decl MapperInvoked(?value:Value, ?method:Method)
+MapperInvoked(?value, ?target) :-
+  MapperCallDemand(?value, ?name),
+  mainAnalysis.Value_Type(?value, ?type),
+  basic.SubtypeOf(?type, ?declaring),
+  Method_DeclaringType(?declared, ?declaring),
+  Method_SimpleName(?declared, ?name),
+  Method_Arity(?declared, 0),
+  Method_Descriptor(?declared, ?desc),
+  basic.MethodLookup(?name, ?desc, ?type, ?target).
+// A Map's entry: get(key).
+MapperInvoked(?value, ?target) :-
+  MapperPropertyRead(?value, _, _, 0),
+  mainAnalysis.Value_Type(?value, ?type),
+  basic.SubtypeOf(?type, "java.util.Map"),
+  Method_DeclaringType(?declared, "java.util.Map"),
+  Method_SimpleName(?declared, "get"),
+  Method_Descriptor(?declared, ?desc),
+  basic.MethodLookup("get", ?desc, ?type, ?target).
+// A generated key's setter: set<P>(value).
+MapperInvoked(?value, ?target) :-
+  MapperPropertySet(?value, ?cap),
+  mainAnalysis.Value_Type(?value, ?type),
+  basic.SubtypeOf(?type, ?declaring),
+  Method_DeclaringType(?declared, ?declaring),
+  ?name = cat("set", ?cap),
+  Method_SimpleName(?declared, ?name),
+  Method_Arity(?declared, 1),
+  Method_Descriptor(?declared, ?desc),
+  basic.MethodLookup(?name, ?desc, ?type, ?target).
+
+mainAnalysis.ReachableContext(?ctx, ?target),
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?this) :-
+  MapperInvoked(?value, ?target),
+  ThisVar(?target, ?this),
+  mainAnalysis.isImmutableContext(?ctx),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+.decl MapperCall(?value:Value, ?name:symbol, ?result:Value)
+MapperCall(?value, ?name, ?result) :-
+  MapperInvoked(?value, ?target),
+  Method_SimpleName(?target, ?name),
+  ReturnVar(?ret, ?target),
+  mainAnalysis.VarPointsTo(_, ?result, _, ?ret).
+
+// A property's value: its getter's result, a Map entry, or, for a class with no
+// getter of that name, the field's value.
+.decl MapperHasGetter(?type:Type, ?capitalized:symbol)
+MapperHasGetter(?type, ?cap) :-
+  MyBatisPathSegment(_, _, _, ?cap, 0, _),
+  ( ?name = cat("get", ?cap) ; ?name = cat("is", ?cap) ),
+  Method_SimpleName(?declared, ?name),
+  Method_Arity(?declared, 0),
+  Method_DeclaringType(?declared, ?declaring),
+  basic.SubtypeOf(?type, ?declaring).
+
+.decl MapperPropertyValue(?value:Value, ?name:symbol, ?call:number, ?result:Value)
+MapperPropertyValue(?value, ?name, 1, ?result) :-
+  MapperPropertyRead(?value, ?name, _, 1),
+  MapperCall(?value, ?name, ?result).
+MapperPropertyValue(?value, ?name, 0, ?result) :-
+  MapperPropertyRead(?value, ?name, ?cap, 0),
+  ( MapperCall(?value, cat("get", ?cap), ?result)
+  ; MapperCall(?value, cat("is", ?cap), ?result) ).
+MapperPropertyValue(?value, ?name, 0, ?result) :-
+  MapperPropertyRead(?value, ?name, _, 0),
+  mainAnalysis.Value_Type(?value, ?type),
+  basic.SubtypeOf(?type, "java.util.Map"),
+  MapperCall(?value, "get", ?result).
+MapperPropertyValue(?value, ?name, 0, ?result) :-
+  MapperPropertyRead(?value, ?name, ?cap, 0),
+  mainAnalysis.Value_Type(?value, ?type),
+  !MapperHasGetter(?type, ?cap),
+  !basic.SubtypeOf(?type, "java.util.Map"),
+  basic.SubtypeOf(?type, ?declaring),
+  Field_DeclaringType(?field, ?declaring),
+  Field_SimpleName(?field, ?name),
+  mainAnalysis.InstanceFieldPointsTo(_, ?result, ?field, _, ?value).
 
 // The result objects: the mocks of the result class and of its application subclasses.
 .decl MapperResultValue(?type:Type, ?value:Value)

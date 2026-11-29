@@ -11,6 +11,7 @@ rm -rf tmp && mkdir tmp
 jarof() { ( cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort > ../files.txt && jar --create --date=1980-02-01T00:00:02Z --file "$OLDPWD/$2" ${3:+--manifest "$OLDPWD/$3"} @../files.txt ) && rm -f "$1/../files.txt"; }
 javac -g --release 8 -d tmp/lib $(find lib/src -name '*.java' | LC_ALL=C sort)
 javac -g --release 8 -cp tmp/lib -d tmp/classes $(find src/main/java -name '*.java' | LC_ALL=C sort)
+cp -R src/main/resources/. tmp/classes/
 jarof tmp/lib 140-mybatis-mapper-lib.jar
 jarof tmp/classes 140-mybatis-mapper.jar
 rm -rf tmp

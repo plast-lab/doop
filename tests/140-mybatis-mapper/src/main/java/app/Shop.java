@@ -23,8 +23,11 @@ public class Shop {
         one = goods.findOne(1);
         all = goods.findAll();
         GoodsExample example = new GoodsExample();
-        example.or();
+        example.or().andNameEqualTo("x");
         goods.selectByExampleSelective(example, Goods.Column.name);
+        Goods record = new Goods();
+        record.setName("y");
+        goods.insertSelective(record);
         children = categories.byParent(new Category());
         return one.getName() + all.size() + goods.count() + children + tagged.any() + helper.help();
     }

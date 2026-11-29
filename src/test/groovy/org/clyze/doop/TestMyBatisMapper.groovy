@@ -37,10 +37,22 @@ class TestMyBatisMapper extends DoopSpec {
         field['<app.Shop: app.Goods one>'] == ['app.Goods::MockObject'] as Set
         field['<app.Shop: java.util.List all>'] == ['<mybatis-List app.Goods>'] as Set
         field['<app.Shop: java.util.List children>'] == ['<mybatis-List app.Category>'] as Set
-        // The mapper XML reads a parameter's List<Criteria> elements and each element of
-        // a Column... parameter.
-        reachable.containsAll(['<app.GoodsExample$Criteria: boolean isValid()>',
-                               '<app.Goods$Column: java.lang.String getEscapedColumnName()>'])
+        // GoodsMapper.xml reads the @Param("example") criteria (foreach over its
+        // List, then each Criteria's List of Criterion), each element of the
+        // @Param("selective") Column... array, and the record's name; selectKey sets
+        // the record's id. The getters it doesn't read stay unreached.
+        reachable.containsAll(['<app.GoodsExample: java.util.List getOredCriteria()>',
+                               '<app.GoodsExample$Criteria: boolean isValid()>',
+                               '<app.GoodsExample$Criteria: java.util.List getCriteria()>',
+                               '<app.GoodsExample$Criterion: boolean isNoValue()>',
+                               '<app.GoodsExample$Criterion: boolean isSingleValue()>',
+                               '<app.GoodsExample$Criterion: java.lang.String getCondition()>',
+                               '<app.GoodsExample$Criterion: java.lang.Object getValue()>',
+                               '<app.Goods$Column: java.lang.String getEscapedColumnName()>',
+                               '<app.Goods: void setId(long)>'])
+        !reachable.contains('<app.GoodsExample$Criteria: java.lang.String getUnused()>')
+        !reachable.contains('<app.GoodsExample$Criterion: java.lang.String getTypeHandler()>')
+        !reachable.contains('<app.Goods$Column: java.lang.String getJavaProperty()>')
         unresolved.findAll { it.startsWith('<app.Shop: ') } == ['<app.Shop: app.extra.UntaggedMapper untagged>\tfield\tno-candidate']
     }
 }

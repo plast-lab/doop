@@ -7,6 +7,22 @@ public class GoodsExample {
     public List<Criteria> getOredCriteria() { return oredCriteria; }
     public Criteria or() { Criteria c = new Criteria(); oredCriteria.add(c); return c; }
     public static class Criteria {
-        public boolean isValid() { return true; }
+        private final List<Criterion> criteria = new ArrayList<>();
+        public boolean isValid() { return criteria.size() > 0; }
+        public List<Criterion> getCriteria() { return criteria; }
+        public Criteria andNameEqualTo(String value) { criteria.add(new Criterion("name =", value)); return this; }
+        // Not read by the XML.
+        public String getUnused() { return "unused"; }
+    }
+    public static class Criterion {
+        private final String condition;
+        private final Object value;
+        Criterion(String condition, Object value) { this.condition = condition; this.value = value; }
+        public String getCondition() { return condition; }
+        public Object getValue() { return value; }
+        public boolean isNoValue() { return value == null; }
+        public boolean isSingleValue() { return value != null; }
+        // Not read by the XML.
+        public String getTypeHandler() { return null; }
     }
 }

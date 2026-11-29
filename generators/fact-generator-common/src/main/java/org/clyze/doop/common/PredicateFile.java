@@ -151,7 +151,9 @@ public enum PredicateFile
     VIRTUAL_METHOD_INV("VirtualMethodInvocation"),
     XMLNode("XMLNode"),
     XMLNodeAttribute("XMLNodeAttribute"),
-    XMLNodeData("XMLNodeData");
+    XMLNodeData("XMLNodeData"),
+    MYBATIS_PATH("MyBatisPath"),
+    MYBATIS_PATH_SEGMENT("MyBatisPathSegment");
 
 
     private final String name;
