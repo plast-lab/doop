@@ -28,6 +28,30 @@ class TestDeterministicFacts extends DoopSpec {
         irFiles(db1).findAll { !Arrays.equals(new File(db1, it).bytes, new File(db2, it).bytes) } == []
     }
 
+    /**
+     * The dex front end (`--Xdex`) gives identical facts in two runs: its tasks
+     * used to process whatever class group the driver was filling when they ran,
+     * so classes were processed twice or not at all, depending on timing.
+     */
+    @spock.lang.Unroll
+    def "Two dex front end runs give identical facts (#mode)"(List<String> mode) {
+        when:
+        List<String> args = ['--platform', 'android_25_fulljars', '--facts-only', '--Xdex'] + mode
+        String tag = mode ? 'isolated' : 'inline'
+        File db1 = analyzeTest('dex-deterministic-facts', Artifacts.ANDROIDTERM_APK, args, 'context-insensitive', "test-dex-deterministic-facts-${tag}-1").database
+        File db2 = analyzeTest('dex-deterministic-facts', Artifacts.ANDROIDTERM_APK, args, 'context-insensitive', "test-dex-deterministic-facts-${tag}-2").database
+        List<String> facts = db1.list().findAll { it.endsWith('.facts') }.sort()
+
+        then:
+        facts.size() > 50
+        new File(db1, 'ApplicationClass.facts').readLines().size() == 181
+        db2.list().findAll { it.endsWith('.facts') }.sort() == facts
+        facts.findAll { lines(new File(db1, it)) != lines(new File(db2, it)) } == []
+
+        where:
+        mode << [[], ['--Xisolate-fact-generation']]
+    }
+
     /** Paths of the IR files, relative to the database directory. */
     static List<String> irFiles(File db) {
         File ir = new File(db, 'jimple')
