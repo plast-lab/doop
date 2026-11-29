@@ -369,7 +369,7 @@ class DoopAnalysisFamily implements AnalysisFamily {
 			new BooleanAnalysisOption(
 					id: "DACAPO",
 					name: "dacapo",
-					description: "Deprecated, has no effect: give the benchmark's inputs, libraries and TamiFlex log (doop-benchmarks has a script for each DaCapo suite)."
+					description: "Removed: fails with instructions. Analyze DaCapo with the arguments printed by doop-benchmarks' dacapo-*/doop-args.sh."
 			),
 			new BooleanAnalysisOption(
 					id: "CHOICE_BOUND",
@@ -386,7 +386,7 @@ class DoopAnalysisFamily implements AnalysisFamily {
 			new BooleanAnalysisOption(
 					id: "DACAPO_BACH",
 					name: "dacapo-bach",
-					description: "Deprecated, has no effect: give the benchmark's inputs, libraries and TamiFlex log (doop-benchmarks has a script for each DaCapo suite)."
+					description: "Removed: fails with instructions. Analyze DaCapo with the arguments printed by doop-benchmarks' dacapo-*/doop-args.sh."
 			),
 			new BooleanAnalysisOption(
 					id: "WALA_FACT_GEN",

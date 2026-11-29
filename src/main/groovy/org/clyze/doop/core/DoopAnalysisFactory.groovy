@@ -372,10 +372,8 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			options.SOUND_MOCKING.value = false
 		}
 		[options.DACAPO, options.DACAPO_BACH].each { opt ->
-			if (opt.value) {
-				log.warn "WARNING: --${opt.name} is deprecated and has no effect: give the benchmark's inputs, libraries and TamiFlex log (see doop-benchmarks)."
-				opt.value = false
-			}
+			if (opt.value)
+				throw DoopErrorCodeException.error28(dacapoOptionRemoved(opt.name as String))
 		}
 		if (options.THOROUGH_FACT_GEN.value) {
 			log.warn "WARNING: --${options.THOROUGH_FACT_GEN.name} is deprecated and has no effect: classes named only in class constants are always resolved."
@@ -832,4 +830,24 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 	}
 
 	static final Set<String> getAvailablePlatforms() { PlatformManager.ARTIFACTS_FOR_PLATFORM.keySet() }
+
+	/**
+	 * The error for the removed --dacapo/--dacapo-bach options: how to analyze a
+	 * DaCapo benchmark instead. The options used to model the harness; running them
+	 * silently as no-ops would analyze the benchmark without its harness, TamiFlex log
+	 * or application regex and give results nobody expects.
+	 */
+	static String dacapoOptionRemoved(String name) {
+		return """Option --${name} has been removed. Analyze a DaCapo benchmark with the arguments
+its suite's script in doop-benchmarks prints (the harness as the entry point, every
+main() of the program, the driver's entry points, the TamiFlex log, the application
+regex and the Java platform):
+
+    ./doop -a context-insensitive \$(\$DOOP_PLATFORMS_LIB/dacapo-2006/doop-args.sh antlr)
+    ./doop -a context-insensitive \$(\$DOOP_PLATFORMS_LIB/dacapo-bach/doop-args.sh avrora)
+    ./doop -a context-insensitive \$(\$DOOP_PLATFORMS_LIB/dacapo-chopin/doop-args.sh lusearch)
+
+Add --no-tamiflex after the benchmark to leave the TamiFlex log out.
+See the "DaCapo" section of doop-benchmarks/README.md."""
+	}
 }

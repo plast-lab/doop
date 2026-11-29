@@ -161,7 +161,8 @@ benchmark's TamiFlex log, its application regex and its Java platform. For examp
 
 `doop-args.sh BENCHMARK --no-tamiflex` leaves the TamiFlex log out (fewer reflective
 calls resolved; the harness's driver is still an entry point). The former
-`--dacapo` and `--dacapo-bach` options are no longer needed and have no effect.
+`--dacapo` and `--dacapo-bach` options have been removed: Doop stops with an error
+that shows these commands.
 
 
 ## Design and Implementation {#design}
