@@ -19,6 +19,9 @@ class TestNativeCode extends ServerAnalysisTests {
 		then:
 		methodIsReachable(analysis, '<HelloJNI: int helloMethod(java.lang.Object,java.lang.Object)>')
 		varPointsToQ(analysis, '<HelloJNI: void main(java.lang.String[])>/obj#_52', '<native java.lang.Object value allocated in <HelloJNI: java.lang.Object newJNIObj()>>')
-		varPointsToQ(analysis, '<HelloJNI: void main(java.lang.String[])>/list#_61', '<java.io.UnixFileSystem: java.lang.String[] list(java.io.File)>/new java.lang.String[]/0')
+		// The default platform is Java 25, where UnixFileSystem.list() calls the
+		// native list0() (in Java 8, list() itself was native and modelled with an
+		// allocation in its body).
+		varPointsToQ(analysis, '<HelloJNI: void main(java.lang.String[])>/list#_61', '<native java.lang.String[] value allocated in <java.io.UnixFileSystem: java.lang.String[] list0(java.io.File)>>')
 	}
 }

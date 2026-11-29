@@ -20,6 +20,17 @@
 #define CONTEXT mainAnalysis.configuration.Context
 #endif // DISABLE_POINTS_TO
 
+// Reachable methods, with and without their context. Without points-to reasoning
+// (the data-flow analysis) there is no call graph: every method takes part, under
+// a single context.
+#ifdef DISABLE_POINTS_TO
+#define ReachableInContextMacro(ctx, method) isMethod(method), ctx = "<<no-context>>"
+#define ReachableMethodMacro(method) isMethod(method)
+#else
+#define ReachableInContextMacro(ctx, method) mainAnalysis.ReachableContext(ctx, method)
+#define ReachableMethodMacro(method) mainAnalysis.ReachableContext(_, method)
+#endif // DISABLE_POINTS_TO
+
 // Taint sources. Named by the POSITION of the tainted data, after Doop's own fact
 // names (AssignReturnValue, FormalParam): what a call site sees vs. what a method
 // sees from the inside. Every method-keyed source is expanded to all overriding

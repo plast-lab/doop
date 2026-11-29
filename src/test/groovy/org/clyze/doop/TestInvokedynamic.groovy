@@ -22,7 +22,7 @@ class TestInvokedynamic extends DoopSpec {
                         "--generate-jimple",
                         // "--server-logic",
                         "--extra-logic", "${Doop.souffleLogicPath}/addons/testing/TestInvokedynamic.dl",
-                        "--thorough-fact-gen", "--sanity", "--no-standard-exports",
+                        "--sanity", "--no-standard-exports",
                         "--reflection-method-handles"] + reflectionOpts + souffleInterpreter
         String analysisId = "test-115-invokedynamic" + (fullReflection ? "" : "-light-refl")
         Analysis analysis = analyzeBuiltinTest("115-invokedynamic",

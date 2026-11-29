@@ -1095,6 +1095,17 @@ class FactWriter extends JavaFactWriter {
     // FactGenerator.generate(), so no _Method fact is emitted for its signature
     // and the logic cannot derive the invocation's simple name/descriptor for
     // dispatch. Emit the fact here when needed.
+    // The members the MemberRefResolver pass created before bodies were built
+    // (phantom members and Soot's unresolved-call stubs): placeholders without
+    // a body in any class file. Known by identity, independently of the timing
+    // of parallel body construction (an unresolved-call stub's body may already
+    // have been released by another thread, see isUnresolvedCallStub).
+    private volatile java.util.Set<Object> placeholderMembers = java.util.Collections.emptySet();
+
+    void setPlaceholderMembers(java.util.Set<Object> members) {
+        placeholderMembers = members;
+    }
+
     private void ensureMethodFact(InvokeExpr expr) {
         if (expr instanceof DynamicInvokeExpr)
             return;
@@ -1114,7 +1125,8 @@ class FactWriter extends JavaFactWriter {
         // NoSuchMethodError) and attached to its declaring class during body
         // conversion. (Methods Soot attaches during body conversion are
         // declared by the declarations pass, which runs after all bodies.)
-        if (m.isPhantom() || dc.isPhantom() || !dc.declaresMethod(m.getSubSignature()) || isUnresolvedCallStub(m)) {
+        if (m.isPhantom() || dc.isPhantom() || !dc.declaresMethod(m.getSubSignature())
+            || placeholderMembers.contains(m) || isUnresolvedCallStub(m)) {
             // No body will ever be generated for such a placeholder: mark it
             // abstract so the logic cannot select it as a dispatch target
             // (MethodImplemented excludes abstract).

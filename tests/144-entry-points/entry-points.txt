@@ -1,0 +1,2 @@
+# Entry points for 144-entry-points (one method signature per line).
+<Worker: void run(java.lang.String)>

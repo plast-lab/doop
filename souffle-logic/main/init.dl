@@ -1,5 +1,6 @@
 #include "class-initialization.dl"
 #include "finalization.dl"
+#include "concrete-implementations.dl"
 #include "implicit-reachable.dl"
 #include "native.dl"
 #include "reference.dl"

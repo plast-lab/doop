@@ -89,6 +89,29 @@ HeapAllocation_Type(?alloc, ?type) :-
   GetSystemServiceMethod(?method),
   ?alloc = cat("<system service of type ", cat(?type, ">")).
 
+// Shared preferences come from the framework: Context.getSharedPreferences()
+// is answered by the base context that Activity.attach() gives every
+// component (a ContextImpl), which the analysis never creates, so these calls
+// return nothing. Mock their return values with a SharedPreferencesImpl, the
+// class ContextImpl returns, whose methods (edit(), getString(), ...) are then
+// analysed as usual. The calls are matched by their declared target, which is
+// often the application component the call is made on (Term.getSharedPreferences).
+.decl SharedPreferencesMethod(?method:Method)
+SharedPreferencesMethod("<android.preference.PreferenceManager: android.content.SharedPreferences getDefaultSharedPreferences(android.content.Context)>").
+SharedPreferencesMethod(?method) :-
+  ( Method_SimpleName(?method, "getSharedPreferences")
+  ; Method_SimpleName(?method, "getPreferences") ),
+  Method_ReturnType(?method, "android.content.SharedPreferences"),
+  Method_DeclaringType(?method, ?type),
+  basic.SubtypeOf(?type, "android.content.Context").
+
+MockedMethodReturns(?method, ?alloc, ?type),
+HeapAllocation_Type(?alloc, ?type) :-
+  SharedPreferencesMethod(?method),
+  ?type = "android.app.SharedPreferencesImpl",
+  isClassType(?type),
+  ?alloc = cat("<shared preferences of type ", cat(?type, ">")).
+
 // Mock return values of TelephonyManager getters.
 isStringConstant(?alloc),
 HeapAllocation_Type(?alloc, "java.lang.String"),

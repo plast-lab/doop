@@ -156,23 +156,25 @@ TaintFieldAccessed(?f) :-
   TaintDeclaredField(_, ?f),
   FieldInstruction_Signature(?insn, ?f),
   Instruction_Method(?insn, ?inMethod),
-  mainAnalysis.ReachableContext(_, ?inMethod).
+  ReachableMethodMacro(?inMethod).
 TaintSpecInert(?kind, ?f) :-
   TaintDeclaredField(?kind, ?f),
   isField(?f),
   !TaintFieldAccessed(?f).
 
 .decl TaintTypeInUse(?type:Type)
+#ifndef DISABLE_POINTS_TO
 TaintTypeInUse(?t) :-
   TaintDeclaredType(_, ?t),
   basic.SubtypeOf(?valueType, ?t),
   mainAnalysis.Value_Type(_, ?valueType).
+#endif // DISABLE_POINTS_TO
 TaintTypeInUse(?t) :-
   TaintDeclaredType(_, ?t),
   basic.SubtypeOf(?formalType, ?t),
   Var_Type(?formal, ?formalType),
   FormalParam(_, ?method, ?formal),
-  mainAnalysis.ReachableContext(_, ?method).
+  ReachableMethodMacro(?method).
 TaintSpecInert(?kind, ?t) :-
   TaintDeclaredType(?kind, ?t),
   isType(?t),

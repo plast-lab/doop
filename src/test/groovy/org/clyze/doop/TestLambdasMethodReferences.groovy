@@ -19,7 +19,6 @@ class TestLambdasMethodReferences extends DoopSpec {
 		String id = "test-107-lambdas" + (wala ? "-wala" : "")
 		List<String> walaOpts = wala ? ["--wala-fact-gen"] : []
 		List<String> opts = ["--platform", "java_8", "--server-logic",
-							 "--thorough-fact-gen",
 							 "--generate-jimple"] +
 							 sanityOpts + walaOpts + souffleInterpreter
 		Analysis analysis = analyzeBuiltinTest("107-lambdas", opts, analysisName, id)
@@ -56,7 +55,7 @@ class TestLambdasMethodReferences extends DoopSpec {
 		Analysis analysis =
 			analyzeBuiltinTest("104-method-references",
 							   ["--platform", "java_8",
-								"--thorough-fact-gen", "--no-standard-exports",
+								"--no-standard-exports",
 								"--generate-jimple"] + sanityOpts + souffleInterpreter,
 							   analysisName)
 

@@ -14,7 +14,7 @@ class TestClassicReflection extends DoopSpec {
 		List options = ["--reflection-classic", "--reflection-dynamic-proxies",
 						"--gen-opt-directives", "--server-logic", "--generate-jimple",
 						"--extra-logic", "${Doop.souffleLogicPath}/addons/testing/TestReflection.dl",
-						"--thorough-fact-gen", "--no-standard-exports",
+						"--no-standard-exports",
 						"--platform", "java_8"] + sanityOpts
 		Analysis analysis = analyzeBuiltinTest("016-reflection", options)
 

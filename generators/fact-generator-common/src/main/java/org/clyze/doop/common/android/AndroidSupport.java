@@ -34,6 +34,8 @@ public abstract class AndroidSupport {
     // concurrently with fact generation, and the APK's decoded XML (its manifest
     // and resources) is only on disk once it is done.
     private final CountDownLatch inputsProcessed = new CountDownLatch(1);
+    // Why processInputs() failed (it runs on another thread), or null.
+    private volatile Throwable inputsFailure = null;
 
     protected AndroidSupport(Parameters parameters, BasicJavaSupport java) {
         this.parameters = parameters;
@@ -44,6 +46,8 @@ public abstract class AndroidSupport {
     public void processInputs(Set<String> tmpDirs) {
         try {
             processInputs0(tmpDirs);
+        } catch (Throwable t) {
+            inputsFailure = t;
         } finally {
             inputsProcessed.countDown();
         }
@@ -59,6 +63,10 @@ public abstract class AndroidSupport {
             Thread.currentThread().interrupt();
             throw new RuntimeException("Interrupted while waiting for Android inputs to be processed", ex);
         }
+        // Without the decoded manifest and resources the facts have no
+        // components or layout controls: fail instead of going on without them.
+        if (inputsFailure != null)
+            throw new RuntimeException("Android input processing failed: " + inputsFailure.getMessage(), inputsFailure);
     }
 
     private void processInputs0(Set<String> tmpDirs) {
@@ -220,16 +228,16 @@ public abstract class AndroidSupport {
             logger.debug("Created " + decodeDir);
 
         String apkPath;
+        String outDir;
         String[] cmdArgs;
         try {
             apkPath = apk.getCanonicalPath();
-            String outDir = decodeDir + File.separator + apkBaseName(apk.getName()) + "-sources";
+            outDir = decodeDir + File.separator + apkBaseName(apk.getName()) + "-sources";
             // Don't use "-f" option of apktool, delete manually.
             FileUtils.deleteDirectory(new File(outDir));
             cmdArgs = new String[] { "d", apkPath, "-o", outDir };
         } catch (IOException ex) {
-            logger.error("Error: could not initialize inputs for apktool: " + ex.getMessage());
-            return;
+            throw new RuntimeException("Could not initialize inputs for apktool: " + ex.getMessage(), ex);
         }
 
         logger.debug("Decoding " + apkPath + " using apktool...");
@@ -250,9 +258,12 @@ public abstract class AndroidSupport {
                 Resource.invokeResourceJar(AndroidSupport.class, logger, "APKTOOL", null, APKTOOL_JAR, cmdArgs);
             }
         } catch (IOException ex) {
-            logger.error("Error: could not run apktool.");
-            ex.printStackTrace();
+            throw new RuntimeException("Could not run apktool on " + apkPath + ": " + ex.getMessage(), ex);
         }
+        // apktool may fail without an exception here (an external apktool's exit
+        // status is not checked): the decoded manifest is what the facts need.
+        if (!new File(outDir, "AndroidManifest.xml").isFile())
+            throw new RuntimeException("apktool did not decode " + apkPath + ": no AndroidManifest.xml in " + outDir);
     }
 
     private static String apkBaseName(String apkName) {

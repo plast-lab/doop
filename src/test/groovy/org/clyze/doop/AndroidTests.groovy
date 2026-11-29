@@ -14,8 +14,7 @@ class AndroidTests extends DoopSpec {
 	static List defaultArgs = [
 		"--timeout", "30",
 		"--server-logic", "--gen-opt-directives", "--sarif",
-		"--generate-jimple",
-		"--thorough-fact-gen"
+		"--generate-jimple"
 	]
 
 	// @spock.lang.Ignore
@@ -164,7 +163,7 @@ class AndroidTests extends DoopSpec {
 					 "--featherweight-analysis",
 					 "--heapdl-file", Artifacts.ANDROIDTERM_HPROF,
 					 "--id", "test-android-androidterm-fw-heapdl",
-					 "--thorough-fact-gen", "-Ldebug"] + defaultArgs
+					 "-Ldebug"] + defaultArgs
 		Main.main2((String[])args)
 		Analysis analysis = Main.analysis
 
@@ -190,8 +189,10 @@ class AndroidTests extends DoopSpec {
         Analysis analysis = Main.analysis
 
         then:
-        // We only test if the front end does not fail.
-        true == true
+        // Every class of the APK (no application regex: all 181 are application
+        // classes), in every run (the dex front end used to lose classes to a
+        // race between its tasks).
+        new File(analysis.factsDir, "ApplicationClass.facts").readLines().size() == 181
 
         where:
         mode << [[], ["--Xisolate-fact-generation"]]

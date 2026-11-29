@@ -169,20 +169,13 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
         if (options.INFORMATION_FLOW_EXTRA_CONTROLS.value)
             gen0.writeExtraSensitiveControls(options.INFORMATION_FLOW_EXTRA_CONTROLS.value.toString())
 
-        if (options.DACAPO.value) {
-            def benchmark = FilenameUtils.getBaseName(inputFiles[0].toString())
-            def benchmarkCap = (benchmark as String).toLowerCase().capitalize()
-            gen0.writeDacapoFacts(benchmark, benchmarkCap)
-        } else if (options.DACAPO_BACH.value) {
-            def benchmark = FilenameUtils.getBaseName(inputFiles[0].toString())
-            def benchmarkCap = (benchmark as String).toLowerCase().capitalize()
-            gen0.writeDacapoBachFacts(benchmarkCap)
-        }
-
         if (options.TAMIFLEX.value) {
             File origTamFile = new File(options.TAMIFLEX.value.toString())
             gen0.writeTamiflexFacts(origTamFile)
         }
+
+        if (options.ENTRY_POINTS.value)
+            writeEntryPoints(options.ENTRY_POINTS.value as Collection<String>)
 
         if (options.X_EXTRA_FACTS.value) {
             for (String extraFactsPath : options.X_EXTRA_FACTS.value as Collection<String>) {
@@ -200,6 +193,38 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             }
 
         }
+    }
+
+    /**
+     * Adds the methods listed in the --entry-points files to EntryPointMethod.
+     * A missing file or a line that is not a method signature fails the analysis:
+     * a silently dropped entry point would make the results incomplete.
+     */
+    private void writeEntryPoints(Collection<String> paths) {
+        List<String> methods = entryPointMethods(paths)
+        log.info "Entry points: ${methods.size()} method(s) from ${paths.join(', ')}"
+        new File(database, 'EntryPointMethod.facts').withWriterAppend('UTF-8') { w ->
+            methods.each { w.write(it + '\n') }
+        }
+    }
+
+    /** The method signatures of --entry-points files, checked. */
+    static List<String> entryPointMethods(Collection<String> paths) {
+        List<String> methods = []
+        for (String path : paths) {
+            File f = new File(path)
+            if (!f.isFile())
+                throw new RuntimeException("ERROR: entry points file does not exist: ${path}")
+            f.eachLine("UTF-8") { String line, int lineNo ->
+                String sig = line.trim()
+                if (sig.isEmpty() || sig.startsWith('#'))
+                    return
+                if (!(sig ==~ /<[^:<>]+: [^ ]+ [^ (]+\(.*\)>/))
+                    throw new RuntimeException("ERROR: ${path}:${lineNo}: not a method signature: ${sig}")
+                methods << sig
+            }
+        }
+        return methods
     }
 
     /**
@@ -558,17 +583,12 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             alsoResolve(params, logged)
         }
 
-        File missingClasses = null
-        if (options.THOROUGH_FACT_GEN.value) {
-            missingClasses = File.createTempFile("fact-gen-missing-classes", ".tmp")
-            missingClasses.deleteOnExit()
-            params += ["--failOnMissingClasses", missingClasses.absolutePath ]
-            // Restarting on fact generation error can only happen reliably in isolated mode.
-            if (!options.X_ISOLATE_FACTGEN.value) {
-                log.warn "WARNING: Option --${options.THOROUGH_FACT_GEN.name} turns on --${options.X_ISOLATE_FACTGEN.name}"
-                options.X_ISOLATE_FACTGEN.value = true
-            }
-        }
+        // So are classes named as entry points (--main, --entry-points) that are in a
+        // library: Soot loads a library class only when the application refers to it.
+        Collection<String> entryClasses = new LinkedHashSet<>(options.MAIN_CLASS.value as Collection<String> ?: [])
+        if (options.ENTRY_POINTS.value)
+            entryPointMethods(options.ENTRY_POINTS.value as Collection<String>).each { entryClasses << it.substring(1, it.indexOf(':')) }
+        alsoResolve(params, entryClasses)
 
         if (options.X_LOW_MEM.value) {
             params += ["--lowMem"]
@@ -577,89 +597,59 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
         log.debug "Params of soot: ${params.join(' ')}"
 
         factGenTime = Helper.timing {
-            final int MAX_FACTGEN_RUNS = 3
-            int factGenRun = 1
-            boolean redo = true
-            while (redo) {
-                ClassLoader loader = null
-                try {
-                    redo = false
-                    String SOOT_MAIN = "org.clyze.doop.soot.Main"
-                    if (!JHelper.java9Plus() && options.X_LEGACY_SOOT_INVOCATION.value) {
-                        // We invoke the Soot-based fact generator reflectively
-                        // using a separate class-loader to be able to support
-                        // multiple soot invocations in the same JVM
-                        // (server-side). Note that information may be passed
-                        // over the different class-loader border but this needs
-                        // some careful code (a class "A" in the context of this
-                        // class is not the same as "A" in the context of Soot);
-                        // see exception handling below for details.
-                        //
-                        // TODO: Investigate whether this approach may lead to memory
-                        // leaks, not only for soot but for all other Java-based tools,
-                        // like jphantom.
-                        //
-                        // SETUP: to enable this mode, edit build.gradle as follows:
-                        //
-                        // (a) Add soot-fact-generator compile dependency:
-                        //     dependencies {
-                        //       ...
-                        //       compile project(':generators:soot-fact-generator')
-                        //       ...
-                        //     }
-                        //
-                        // (b) For big inputs, give appropriate -Xss/-Xmx memory
-                        //     parameters via Gradle option 'applicationDefaultJvmArgs'.
-                        //
-                        loader = ClassPathHelper.copyOfCurrentClasspath(log, this)
-                        try {
-                            String[] args = params.toArray(new String[params.size()])
-                            Helper.execJavaNoCatch(loader, SOOT_MAIN, args)
-                        } catch (ClassNotFoundException ex) {
-                            throw new RuntimeException("Cannot find Soot-based front end.")
-                        }
-                    } else {
-                        // DOOP_FACTGEN_JVM_ARGS: extra JVM options for the fact generator (e.g. GC logging).
-                        String extraJvm = System.getenv("DOOP_FACTGEN_JVM_ARGS")
-                        String[] jvmArgs = ([ "-Dfile.encoding=UTF-8" ] + (extraJvm ? extraJvm.tokenize(' ') : [])) as String[]
-                        invokeFactGenerator('SOOT_FACT_GEN', Resource.SOOT_FACT_GENERATOR, jvmArgs, params, SOOT_MAIN)
+            ClassLoader loader = null
+            try {
+                String SOOT_MAIN = "org.clyze.doop.soot.Main"
+                if (!JHelper.java9Plus() && options.X_LEGACY_SOOT_INVOCATION.value) {
+                    // We invoke the Soot-based fact generator reflectively
+                    // using a separate class-loader to be able to support
+                    // multiple soot invocations in the same JVM
+                    // (server-side). Note that information may be passed
+                    // over the different class-loader border but this needs
+                    // some careful code (a class "A" in the context of this
+                    // class is not the same as "A" in the context of Soot);
+                    // see exception handling below for details.
+                    //
+                    // TODO: Investigate whether this approach may lead to memory
+                    // leaks, not only for soot but for all other Java-based tools,
+                    // like jphantom.
+                    //
+                    // SETUP: to enable this mode, edit build.gradle as follows:
+                    //
+                    // (a) Add soot-fact-generator compile dependency:
+                    //     dependencies {
+                    //       ...
+                    //       compile project(':generators:soot-fact-generator')
+                    //       ...
+                    //     }
+                    //
+                    // (b) For big inputs, give appropriate -Xss/-Xmx memory
+                    //     parameters via Gradle option 'applicationDefaultJvmArgs'.
+                    //
+                    loader = ClassPathHelper.copyOfCurrentClasspath(log, this)
+                    try {
+                        String[] args = params.toArray(new String[params.size()])
+                        Helper.execJavaNoCatch(loader, SOOT_MAIN, args)
+                    } catch (ClassNotFoundException ex) {
+                        throw new RuntimeException("Cannot find Soot-based front end.")
                     }
-                    // Check if fact generation must be restarted due to missing classes.
-                    if (missingClasses != null && missingClasses.exists()) {
-                        String[] extraClasses = missingClasses.readLines() as String[]
-                        if (extraClasses.length > 0) {
-                            // Retry with classes reported by the front-end.
-                            if (factGenRun >= MAX_FACTGEN_RUNS)
-                                System.err.println("Too many fact generation restarts, classes still not resolved: " + Arrays.toString(extraClasses))
-                            else {
-                                redo = true
-                                factGenRun += 1
-                                println("Restarting fact generation (run #${factGenRun}) with " + extraClasses.length + " more classes: " + Arrays.toString(extraClasses))
-                                DoopAnalysis.alsoResolve(params, Arrays.asList(extraClasses))
-                                missingClasses.delete()
-                            }
-                        }
-                    }
-                } catch (Throwable t) {
-                    String msg = "Soot fact generation error (${t.class.name}): ${t.message}"
-                    log.debug msg
-                    if (isFatal(loader, t))
-                        throw new RuntimeException("Fatal error, see log for details: ${t.toString()}")
-                    // Fact-gen errors are always tolerated by the front-end: a
-                    // single un-buildable method body (e.g. a synthetic lambda in
-                    // a shaded library) never aborts the run, so there is nothing
-                    // to retry on error. Keep whatever facts were produced and
-                    // continue. (The missing-classes restart above is a separate,
-                    // resolution-driven retry.) Genuinely fatal errors are rethrown.
-                    println "Non-fatal fact generation error; continuing with the facts produced."
-                } finally {
-                    // Restarting cannot add to current facts: non-deterministic names
-                    // from different runs blow up relations (e.g., VarPointsTo).
-                    if (redo) {
-                        println "Reset facts directory: ${factsDir}"
-                        initFactsDir()
-                    }
+                } else {
+                    // DOOP_FACTGEN_JVM_ARGS: extra JVM options for the fact generator (e.g. GC logging).
+                    String extraJvm = System.getenv("DOOP_FACTGEN_JVM_ARGS")
+                    String[] jvmArgs = ([ "-Dfile.encoding=UTF-8" ] + (extraJvm ? extraJvm.tokenize(' ') : [])) as String[]
+                    invokeFactGenerator('SOOT_FACT_GEN', Resource.SOOT_FACT_GENERATOR, jvmArgs, params, SOOT_MAIN)
                 }
+            } catch (Throwable t) {
+                String msg = "Soot fact generation error (${t.class.name}): ${t.message}"
+                log.debug msg
+                if (isFatal(loader, t))
+                    throw new RuntimeException("Fatal error, see log for details: ${t.toString()}")
+                // Fact-gen errors are always tolerated by the front-end: a
+                // single un-buildable method body (e.g. a synthetic lambda in
+                // a shaded library) never aborts the run, so there is nothing
+                // to retry on error. Keep whatever facts were produced and
+                // continue. Genuinely fatal errors are rethrown.
+                println "Non-fatal fact generation error; continuing with the facts produced."
             }
         }
         log.info "Soot fact generation time: ${factGenTime}"

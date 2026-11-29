@@ -27,8 +27,8 @@ class InformationFlowTest extends DoopSpec {
 
         then:
         isSensitiveLayoutControl(analysis, '7878787878', 'android.widget.EditText')
-        relationHasApproxSize(analysis, "AppTaintedVar", 2663)
-        relationHasApproxSize(analysis, "AppTaintedVarPointsTo", 82178)
+        relationHasApproxSize(analysis, "AppTaintedVar", 2375)
+        relationHasApproxSize(analysis, "AppTaintedVarPointsTo", 39388)
     }
 
     // @spock.lang.Ignore

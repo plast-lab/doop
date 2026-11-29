@@ -130,6 +130,10 @@ public class Main {
             // Wait for async tasks to finish for next steps such as
             // IR generation (needs information from previous steps).
             SootDriver.waitForExecutorShutdown(java.getExecutor());
+            // Report a failure to process the Android inputs even if fact
+            // writing (which waits for them) did not run.
+            if (android != null)
+                android.awaitInputsProcessed();
             int numErrors = errors.intValue();
             if (numErrors != 0) {
                 // Errors in single methods are tolerated inside fact generation.
@@ -244,6 +248,9 @@ public class Main {
         classes = ConcurrentHashMap.<SootClass>newKeySet();
         classes.addAll(scene.getClasses());
         System.out.println("Total classes in Scene: " + classes.size());
+        int constantClasses = MemberRefResolver.resolveClassConstants(scene, classes, sootParameters::isApplicationClass);
+        if (constantClasses > 0)
+            System.out.println("Classes named only in class constants, loaded: " + constantClasses + " (total classes: " + classes.size() + ")");
 
         if (mainClass != null && classes.stream().noneMatch((SootClass sc) -> sc.getName().equals(mainClass)))
             System.err.println("WARNING: main class does not exist: " + mainClass);
@@ -299,9 +306,13 @@ public class Main {
             // MemberRefResolver), so that parallel body construction only looks
             // members up.
             long membersBefore = MemberRefResolver.memberCount(scene);
+            java.util.Set<Object> openMembers = MemberRefResolver.members(scene);
             int[] refs = MemberRefResolver.resolveAll(scene, classes);
             long membersClosed = MemberRefResolver.memberCount(scene);
             java.util.Set<Object> closedMembers = MemberRefResolver.members(scene);
+            // The members this pass created are placeholders (phantom members and
+            // Soot's unresolved-call stubs) with no body in any class file.
+            writer.setPlaceholderMembers(MemberRefResolver.difference(closedMembers, openMembers));
             System.out.println("Member references resolved before body construction: " + refs[0] +
                                " (" + refs[1] + " unresolvable), members created: " + (membersClosed - membersBefore));
 
@@ -330,7 +341,7 @@ public class Main {
                     }
                     logError(logger, "ERROR: some classes were not resolved (see " + outFile + "), restarting fact generation: " + Arrays.toString(unrecorded.toArray()));
                 } else
-                    logWarn(logger, "WARNING: some classes were not resolved, consider using --thorough-fact-gen: " + Arrays.toString(unrecorded.toArray()));
+                    logWarn(logger, "WARNING: classes named in class constants that are in no archive (phantom): " + Arrays.toString(unrecorded.toArray()));
             }
 
             writer.writeLastFacts(java);

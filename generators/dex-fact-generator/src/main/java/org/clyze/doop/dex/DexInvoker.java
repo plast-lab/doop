@@ -52,12 +52,16 @@ public class DexInvoker {
             AndroidSupport android = new DexAndroidSupport(dexParams, java);
             try {
                 android.processInputs(tmpDirs);
+                // Fails if the APK could not be decoded.
+                android.awaitInputsProcessed();
                 writer.writePreliminaryFacts(java, dexParams._debug);
                 System.out.println("Writing components...");
                 android.writeComponents(writer);
                 JHelper.cleanUp(tmpDirs);
             } catch (Exception ex) {
-                ex.printStackTrace();
+                // Without the resources the facts would have no components or
+                // layout controls: fail instead of going on with incomplete facts.
+                throw new RuntimeException("Android resource processing failed: " + ex.getMessage(), ex);
             }
 
             for (String apkName : dexParams.getAllInputs()) {

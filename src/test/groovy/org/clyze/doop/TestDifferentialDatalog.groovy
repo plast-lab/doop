@@ -7,6 +7,7 @@ import static org.clyze.doop.TestUtils.*
 /**
  * Test Differential Datalog (ddlog) mode.
  */
+@spock.lang.Requires(value = { System.getenv("DDLOG_DIR") }, reason = "DDLOG_DIR is not set")
 class TestDifferentialDatalog extends DoopSpec {
 	// @spock.lang.Ignore
 	@Unroll
