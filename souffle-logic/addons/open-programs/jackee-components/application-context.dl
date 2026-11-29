@@ -65,12 +65,21 @@ WebApplicationType("SERVLET") :- SpringBootApplicationPresent(), !ReactiveIndica
 WebApplicationType("NONE") :- SpringBootApplicationPresent(), !ReactiveIndicated(), !ServletIndicated().
 
 .decl ApplicationContextClass(?class:ClassType)
-ApplicationContextClass("org.springframework.boot.web.reactive.context.AnnotationConfigReactiveWebServerApplicationContext") :-
-  WebApplicationType("REACTIVE").
-ApplicationContextClass("org.springframework.boot.web.servlet.context.AnnotationConfigServletWebServerApplicationContext") :-
-  WebApplicationType("SERVLET").
-ApplicationContextClass("org.springframework.context.annotation.AnnotationConfigApplicationContext") :-
-  WebApplicationType("NONE").
+// Spring Boot 4 moved the web server contexts from spring-boot's
+// org.springframework.boot.web.{servlet,reactive}.context to spring-boot-web-server's
+// org.springframework.boot.web.server.{servlet,reactive}.context; the one on the
+// classpath is the one SpringApplication creates.
+.decl ContextClassFor(?webType:symbol, ?class:ClassType)
+ContextClassFor("REACTIVE", "org.springframework.boot.web.reactive.context.AnnotationConfigReactiveWebServerApplicationContext").
+ContextClassFor("REACTIVE", "org.springframework.boot.web.server.reactive.context.AnnotationConfigReactiveWebServerApplicationContext").
+ContextClassFor("SERVLET", "org.springframework.boot.web.servlet.context.AnnotationConfigServletWebServerApplicationContext").
+ContextClassFor("SERVLET", "org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext").
+ContextClassFor("NONE", "org.springframework.context.annotation.AnnotationConfigApplicationContext").
+
+ApplicationContextClass(?class) :-
+  WebApplicationType(?webType),
+  ContextClassFor(?webType, ?class),
+  ClassPresent(?class).
 
 .decl ServletWebApplication()
 ServletWebApplication() :- WebApplicationType("SERVLET").
@@ -121,6 +130,9 @@ RequestScopedProxy(?key, ?iface, ?proxy) :-
   isInterfaceType(?iface),
   basic.SubtypeOf(?iface, ?key),
   ?proxy = cat("<spring request-scoped proxy ", cat(?iface, ">")).
+
+ResolvableDependencyValue(?value) :- ResolvableDependency(_, ?value, _).
+ResolvableDependencyValue(?proxy) :- RequestScopedProxy(_, _, ?proxy).
 
 // The candidates they add for an injection point's type.
 TypeCandidate(?type, ?valueType, ?value) :-

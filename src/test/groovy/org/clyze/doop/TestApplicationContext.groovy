@@ -10,6 +10,9 @@ import spock.lang.Specification
  * context, an AnnotationConfigServletWebServerApplicationContext; BeanFactory and
  * ListableBeanFactory get the bean factory only; HttpServletRequest and
  * ServletRequest each get a request-scoped proxy implementing exactly that type.
+ * An ApplicationEventPublisher field named after a bean that is also an
+ * ApplicationEventPublisher gets the context: Spring prefers the resolvable
+ * dependency over a by-name match.
  * With --full-facts, as for web applications: the context class is a library class
  * the application does not reference.
  */
@@ -37,6 +40,7 @@ class TestApplicationContext extends DoopSpec {
         field['<app.Holder: org.springframework.beans.factory.ListableBeanFactory listable>'] == [factory] as Set
         field['<app.Holder: javax.servlet.http.HttpServletRequest request>'] == ['<spring request-scoped proxy javax.servlet.http.HttpServletRequest>'] as Set
         field['<app.Holder: javax.servlet.ServletRequest plain>'] == ['<spring request-scoped proxy javax.servlet.ServletRequest>'] as Set
+        field['<app.Holder: org.springframework.context.ApplicationEventPublisher publisher>'] == [context] as Set
         !unresolved.any { it.startsWith('<app.Holder: ') }
     }
 }

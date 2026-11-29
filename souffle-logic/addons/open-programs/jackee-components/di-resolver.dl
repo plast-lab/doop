@@ -219,6 +219,11 @@ TypeCandidateCount(?type, ?n) :-
 .decl TypeHasPrimaryCandidate(?type:symbol)
 TypeHasPrimaryCandidate(?type) :- TypeCandidate(?type, ?beanType, _), PrimaryBean(?beanType).
 
+// Values Spring registers as resolvable dependencies (application-context.dl).
+.decl ResolvableDependencyValue(?value:Value)
+.decl TypeHasResolvableCandidate(?type:symbol)
+TypeHasResolvableCandidate(?type) :- TypeCandidate(?type, _, ?value), ResolvableDependencyValue(?value).
+
 // The descriptor Spring resolves: required type, injection-point name, and the
 // @Qualifier/@Named value ("" when absent). Fields and parameters both emit these.
 .decl Descriptor(?type:symbol, ?name:symbol, ?qual:symbol)
@@ -249,12 +254,26 @@ DescResolved(?type, ?name, ?qual, ?beanMock) :-
   TypeCandidateCount(?type, ?n), ?n > 1,
   TypeCandidate(?type, ?beanType, ?beanMock),
   PrimaryBean(?beanType).
-// (d) several candidates, no @Primary -> by-name (bean id == injection-point name).
+// (d0) several candidates, no @Primary, one of them a resolvable dependency (the
+// application context, the bean factory, a request-scoped proxy) -> that value.
+// DefaultListableBeanFactory.determineAutowireCandidate returns the first candidate
+// that is a resolvable dependency's value or matches the injection-point name, and
+// findAutowireCandidates puts the resolvable dependencies first.
 DescResolved(?type, ?name, ?qual, ?beanMock) :-
   Descriptor(?type, ?name, ?qual),
   !DescResolvedByQualifier(?type, ?qual, _),
   TypeCandidateCount(?type, ?n), ?n > 1,
   !TypeHasPrimaryCandidate(?type),
+  TypeCandidate(?type, _, ?beanMock),
+  ResolvableDependencyValue(?beanMock).
+// (d) several candidates, no @Primary, none a resolvable dependency -> by-name
+// (bean id == injection-point name).
+DescResolved(?type, ?name, ?qual, ?beanMock) :-
+  Descriptor(?type, ?name, ?qual),
+  !DescResolvedByQualifier(?type, ?qual, _),
+  TypeCandidateCount(?type, ?n), ?n > 1,
+  !TypeHasPrimaryCandidate(?type),
+  !TypeHasResolvableCandidate(?type),
   !XMLBeanMock(?name, _, _),      // if the name is a refined bean-id, (d') resolves it per-instance
   TypeCandidate(?type, ?beanType, ?beanMock),
   BeanId(?beanType, ?name).

@@ -5,6 +5,7 @@ import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,9 @@ public class Holder {
     @Autowired ListableBeanFactory listable; // the bean factory
     @Autowired HttpServletRequest request;   // a request-scoped proxy implementing HttpServletRequest
     @Autowired ServletRequest plain;         // a request-scoped proxy implementing ServletRequest
+    // Two candidates, the context and the Publisher bean: the resolvable dependency
+    // wins, although the field's name is the bean's name.
+    @Autowired ApplicationEventPublisher publisher;
     @GetMapping
-    public Object show() { return context.getBean("x") + "" + loader + factory + listable + request.getMethod() + plain; }
+    public Object show() { return context.getBean("x") + "" + loader + factory + listable + request.getMethod() + plain + publisher; }
 }
