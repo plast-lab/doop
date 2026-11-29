@@ -1,4 +1,4 @@
-# Entry points of antlr's DaCapo harness driver dacapo.antlr.AntlrHarness (from dacapo-2006/antlr.jar),
+# Entry points of antlr's DaCapo harness driver dacapo.antlr.AntlrHarness,
 # for Doop's --entry-points. Written by generate-dacapo-entry-points.py.
 <dacapo.antlr.AntlrHarness: void <init>(dacapo.parser.Config,java.io.File)>
 <dacapo.antlr.AntlrHarness: void iterate(java.lang.String)>
