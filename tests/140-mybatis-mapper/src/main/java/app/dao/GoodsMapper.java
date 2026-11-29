@@ -12,4 +12,6 @@ public interface GoodsMapper {
     // name, and sets the generated id.
     List<Goods> selectByExampleSelective(@Param("example") GoodsExample example, @Param("selective") Goods.Column... selective);
     int insertSelective(Goods record);
+    // A single List parameter: the XML names it "list".
+    int insertBatch(List<Goods> records);
 }

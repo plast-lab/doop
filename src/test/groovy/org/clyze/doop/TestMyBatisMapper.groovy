@@ -53,6 +53,12 @@ class TestMyBatisMapper extends DoopSpec {
         !reachable.contains('<app.GoodsExample$Criteria: java.lang.String getUnused()>')
         !reachable.contains('<app.GoodsExample$Criterion: java.lang.String getTypeHandler()>')
         !reachable.contains('<app.Goods$Column: java.lang.String getJavaProperty()>')
+        // insertBatch's foreach over its List<Goods> reads each Goods's price. The
+        // foreach items are the elements of the collection's declared element type
+        // (Criterion, Goods): the Note in another list, which the context-insensitive
+        // list model mixes in, is no item.
+        reachable.contains('<app.Goods: int getPrice()>')
+        reachable.findAll { it.startsWith('<app.Note: ') } == ['<app.Note: void <init>()>'] as Set
         unresolved.findAll { it.startsWith('<app.Shop: ') } == ['<app.Shop: app.extra.UntaggedMapper untagged>\tfield\tno-candidate']
     }
 }

@@ -5,6 +5,8 @@ public class Goods {
     public long getId() { return id; }
     public void setId(long id) { this.id = id; }
     public String getName() { return name; }
+    // Read only by insertBatch's XML.
+    public int getPrice() { return 1; }
     public void setName(String name) { this.name = name; }
     public enum Column {
         name("name");

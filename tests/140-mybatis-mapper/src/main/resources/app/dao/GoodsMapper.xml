@@ -31,4 +31,8 @@
     values
     <trim prefix="(" suffix=")" suffixOverrides=","><if test="name != null">#{name,jdbcType=VARCHAR},</if></trim>
   </insert>
+  <insert id="insertBatch">
+    insert into goods (price) values
+    <foreach collection="list" item="item" separator=",">(#{item.price})</foreach>
+  </insert>
 </mapper>
