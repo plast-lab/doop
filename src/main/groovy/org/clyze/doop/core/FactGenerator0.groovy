@@ -59,13 +59,61 @@ class FactGenerator0 {
     void writeTamiflexFacts(File origTamFile) {
         factsFile(TAMIFLEX.name).withWriter { w ->
             origTamFile.eachLine { line ->
-                w << line
-                    .replaceFirst(/;[^;]*;$/, "")
-                    .replaceFirst(/;$/, ";0")
-                    .replaceFirst(/(^.*;.*)\.([^.]+;[0-9]+$)/) { full, first, second -> first + ";" + second + "\n" }
-                    .replaceAll(";", "\t").replaceFirst(/\./, "\t")
+                String fact = tamiflexFact(line)
+                if (fact != null)
+                    w << fact << "\n"
             }
         }
+    }
+
+    /**
+     * One line of a TamiFlex log, "Kind.method;target;CallerClass.callerMethod;line;metadata;hash",
+     * as a Tamiflex.facts row: kind class, kind method, target, caller class, caller method
+     * and line (0 when the log has none). The target is everything between the first field
+     * and the last four: an array class in JVM form ("[Ljava.lang.Class;") contains the
+     * separator. Array classes are written as Doop names them ("java.lang.Class[]").
+     * Returns null for a line that is not a TamiFlex entry.
+     */
+    static String tamiflexFact(String line) {
+        String[] f = line.split(';', -1)
+        if (f.length < 6)
+            return null
+        int n = f.length
+        String kind = f[0]
+        String target = jvmArrayToDoop(f[1..(n - 5)].join(';'))
+        String caller = f[n - 4]
+        String lineNo = f[n - 3] ?: '0'
+        int k = kind.indexOf('.')
+        int c = caller.lastIndexOf('.')
+        if (k < 0 || c < 0)
+            return null
+        return [kind.substring(0, k), kind.substring(k + 1), target,
+                caller.substring(0, c), caller.substring(c + 1), lineNo].join('\t')
+    }
+
+    private static final Map<String, String> PRIMITIVE_DESCRIPTORS =
+            [B: 'byte', C: 'char', D: 'double', F: 'float', I: 'int', J: 'long', S: 'short', Z: 'boolean']
+
+    /**
+     * "[[Ljava.lang.String;" as "java.lang.String[][]", "[B" as "byte[]", and
+     * "java.lang.String[];" (an array name followed by a stray separator, as some
+     * logs have it) as "java.lang.String[]"; other names unchanged.
+     */
+    static String jvmArrayToDoop(String name) {
+        if (!name.startsWith('['))
+            return name.endsWith('[];') ? name.substring(0, name.length() - 1) : name
+        int dims = 0
+        while (dims < name.length() && name.charAt(dims) == ('[' as char))
+            dims++
+        String elem = name.substring(dims)
+        String type
+        if (elem.startsWith('L') && elem.endsWith(';'))
+            type = elem.substring(1, elem.length() - 1)
+        else if (PRIMITIVE_DESCRIPTORS.containsKey(elem))
+            type = PRIMITIVE_DESCRIPTORS[elem]
+        else
+            return name
+        return type + ('[]' * dims)
     }
 
     private void fillCHAFromSootFacts(CHA cha) {
