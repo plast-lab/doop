@@ -24,6 +24,7 @@
 #include "jackee-components/bean-method-beans.dl"
 #include "jackee-components/framework-beans.dl"
 #include "jackee-components/xml-beans.dl"
+#include "jackee-components/configuration-properties.dl"
 #include "jackee-components/injection-fields.dl"
 #include "jackee-components/di-resolver.dl"
 #include "jackee-components/application-context.dl"

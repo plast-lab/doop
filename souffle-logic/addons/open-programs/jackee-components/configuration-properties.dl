@@ -1,0 +1,102 @@
+// ==========================================================================
+// jackee component: configuration-properties.dl
+// @ConfigurationProperties classes registered by @EnableConfigurationProperties
+// and @ConfigurationPropertiesScan.
+// Depends on: profile, xml-beans (ConcreteBean_Id)
+// ==========================================================================
+// Spring Boot registers a @ConfigurationProperties class as a bean when
+//   - a class's @EnableConfigurationProperties lists it
+//     (EnableConfigurationPropertiesRegistrar), or
+//   - it is in a package a @ConfigurationPropertiesScan scans and is not a
+//     @Component, which component scanning registers instead
+//     (ConfigurationPropertiesScanRegistrar).
+// ConfigurationPropertiesBeanRegistrar names the bean "<prefix>-<class name>", or
+// the class name when @ConfigurationProperties has no prefix. Its binder then sets
+// its properties from the environment.
+// The annotated class counts like a @Bean method's class: unless @Profile
+// excludes it, whether or not an auto-configuration condition would select it
+// (configuration selection is not modelled, for @Bean methods either).
+
+#define ENABLE_CP "org.springframework.boot.context.properties.EnableConfigurationProperties"
+#define CP_SCAN "org.springframework.boot.context.properties.ConfigurationPropertiesScan"
+#define CP "org.springframework.boot.context.properties.ConfigurationProperties"
+
+.decl ConfigurationPropertiesClass(?class:ClassType)
+ConfigurationPropertiesClass(?class) :-
+  ConcreteClassType(?class),
+  Type_Annotation(?class, CP).
+
+// The bean name.
+.decl ConfigurationPropertiesPrefix(?class:ClassType, ?prefix:symbol)
+ConfigurationPropertiesPrefix(?class, ?prefix) :-
+  ConfigurationPropertiesClass(?class),
+  ( AnnotationValue("type", ?class, CP, "prefix", 0, ?prefix, "java.lang.String")
+  ; AnnotationValue("type", ?class, CP, "value", 0, ?prefix, "java.lang.String") ),
+  ?prefix != "".
+.decl ConfigurationPropertiesHasPrefix(?class:ClassType)
+ConfigurationPropertiesHasPrefix(?class) :- ConfigurationPropertiesPrefix(?class, _).
+
+.decl ConfigurationPropertiesBeanName(?class:ClassType, ?name:symbol)
+ConfigurationPropertiesBeanName(?class, cat(?prefix, cat("-", ?class))) :-
+  ConfigurationPropertiesBean(?class),
+  ConfigurationPropertiesPrefix(?class, ?prefix).
+ConfigurationPropertiesBeanName(?class, ?class) :-
+  ConfigurationPropertiesBean(?class),
+  !ConfigurationPropertiesHasPrefix(?class).
+
+// @EnableConfigurationProperties({A.class, B.class}).
+.decl EnabledConfigurationProperties(?config:Type, ?class:ClassType)
+EnabledConfigurationProperties(?config, ?class) :-
+  Type_Annotation(?config, ENABLE_CP),
+  !ProfileInactive(?config),
+  AnnotationValue("type", ?config, ENABLE_CP, "value", _, ?class, "java.lang.Class"),
+  ConcreteClassType(?class).
+
+// @ConfigurationPropertiesScan: value/basePackages, the packages of
+// basePackageClasses, or, with none given, the annotated class's package.
+.decl PropertiesScanGivenPackage(?config:Type, ?pkg:symbol)
+PropertiesScanGivenPackage(?config, ?pkg) :-
+  Type_Annotation(?config, CP_SCAN),
+  ( AnnotationValue("type", ?config, CP_SCAN, "value", _, ?pkg, "java.lang.String")
+  ; AnnotationValue("type", ?config, CP_SCAN, "basePackages", _, ?pkg, "java.lang.String") ),
+  ?pkg != "".
+PropertiesScanGivenPackage(?config, ?pkg) :-
+  Type_Annotation(?config, CP_SCAN),
+  AnnotationValue("type", ?config, CP_SCAN, "basePackageClasses", _, ?marker, "java.lang.Class"),
+  mainAnalysis.LastDot(?marker, ?pos),
+  ?pkg = substr(?marker, 0, ?pos).
+.decl PropertiesScanHasPackage(?config:Type)
+PropertiesScanHasPackage(?config) :- PropertiesScanGivenPackage(?config, _).
+
+.decl PropertiesScanPackage(?config:Type, ?pkg:symbol)
+PropertiesScanPackage(?config, ?pkg) :- PropertiesScanGivenPackage(?config, ?pkg).
+PropertiesScanPackage(?config, ?pkg) :-
+  Type_Annotation(?config, CP_SCAN),
+  !PropertiesScanHasPackage(?config),
+  mainAnalysis.LastDot(?config, ?pos),
+  ?pkg = substr(?config, 0, ?pos).
+
+.decl ScannedConfigurationProperties(?config:Type, ?class:ClassType)
+ScannedConfigurationProperties(?config, ?class) :-
+  PropertiesScanPackage(?config, ?pkg),
+  !ProfileInactive(?config),
+  ConfigurationPropertiesClass(?class),
+  !Type_Annotation(?class, "org.springframework.stereotype.Component"),
+  ?plen = strlen(?pkg),
+  strlen(?class) > ?plen + 1,
+  substr(?class, 0, ?plen) = ?pkg,
+  substr(?class, ?plen, 1) = ".".
+
+// The beans: each class under its name, which makes it a container bean
+// (isConcreteBean, FrameworkInstantiatedType, mocked by the central layer).
+.decl ConfigurationPropertiesBean(?class:ClassType)
+ConfigurationPropertiesBean(?class) :- EnabledConfigurationProperties(_, ?class).
+ConfigurationPropertiesBean(?class) :- ScannedConfigurationProperties(_, ?class).
+
+ConcreteBean_Id(?class, ?name) :-
+  ConfigurationPropertiesBean(?class),
+  ConfigurationPropertiesBeanName(?class, ?name).
+
+#undef ENABLE_CP
+#undef CP_SCAN
+#undef CP
