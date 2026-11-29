@@ -201,6 +201,15 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
      * a silently dropped entry point would make the results incomplete.
      */
     private void writeEntryPoints(Collection<String> paths) {
+        List<String> methods = entryPointMethods(paths)
+        log.info "Entry points: ${methods.size()} method(s) from ${paths.join(', ')}"
+        new File(database, 'EntryPointMethod.facts').withWriterAppend('UTF-8') { w ->
+            methods.each { w.write(it + '\n') }
+        }
+    }
+
+    /** The method signatures of --entry-points files, checked. */
+    static List<String> entryPointMethods(Collection<String> paths) {
         List<String> methods = []
         for (String path : paths) {
             File f = new File(path)
@@ -215,10 +224,7 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
                 methods << sig
             }
         }
-        log.info "Entry points: ${methods.size()} method(s) from ${paths.join(', ')}"
-        new File(database, 'EntryPointMethod.facts').withWriterAppend('UTF-8') { w ->
-            methods.each { w.write(it + '\n') }
-        }
+        return methods
     }
 
     /**
@@ -576,6 +582,13 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             log.debug "Resolving ${logged.size()} classes named in the TamiFlex log"
             alsoResolve(params, logged)
         }
+
+        // So are classes named as entry points (--main, --entry-points) that are in a
+        // library: Soot loads a library class only when the application refers to it.
+        Collection<String> entryClasses = new LinkedHashSet<>(options.MAIN_CLASS.value as Collection<String> ?: [])
+        if (options.ENTRY_POINTS.value)
+            entryPointMethods(options.ENTRY_POINTS.value as Collection<String>).each { entryClasses << it.substring(1, it.indexOf(':')) }
+        alsoResolve(params, entryClasses)
 
         if (options.X_LOW_MEM.value) {
             params += ["--lowMem"]

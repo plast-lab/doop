@@ -27,6 +27,22 @@ class TestEntryPoints extends DoopSpec {
 
 	// @spock.lang.Ignore
 	@Unroll
+	def "A main class and entry points in a library"() {
+		// The input refers to nothing of the library: Soot loads none of its classes
+		// unless they are resolved as the main class and the entry points' classes.
+		when:
+		Analysis analysis = analyzeTest("144-entry-points", "tests/144-entry-points/144-entry-points-app.jar",
+		                                ["-l", JAR, "--main", "Main", "--entry-points", ENTRY_POINTS] + souffleInterpreter,
+		                                "context-insensitive", "test-144-entry-points-library")
+
+		then:
+		methodIsReachable(analysis, '<Main: void main(java.lang.String[])>')
+		methodIsReachable(analysis, '<Worker: void run(java.lang.String)>')
+		methodIsReachable(analysis, '<Worker: void helper(java.lang.String)>')
+	}
+
+	// @spock.lang.Ignore
+	@Unroll
 	def "Without the file the method is not an entry point"() {
 		when:
 		Analysis analysis = analyzeTest("144-entry-points", JAR, souffleInterpreter, "context-insensitive", "test-144-entry-points-none")
