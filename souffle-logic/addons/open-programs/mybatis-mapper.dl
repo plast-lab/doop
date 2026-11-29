@@ -29,8 +29,9 @@
  * result type, built by the ObjectFactory and filled through their setters, so
  *   E (an application class)                  E's mock (and its subclasses')
  *   List / Collection / Iterable / Set<E>     an ArrayList holding them
- * The result types and the application classes passed as statement parameters
- * (read through their getters) are SerializedType, so their accessors run and
+ * The result types and the application classes passed as statement parameters,
+ * or as the elements of an array parameter (read through their getters), are
+ * SerializedType, so their accessors run and
  * they have mocks. Other results (counts, maps, scalars, cursors) are not
  * modelled.
  *
@@ -171,6 +172,16 @@ SerializedType(?type) :-
   MapperStatement(_, ?method),
   FormalParam(_, ?method, ?param),
   Var_Type(?param, ?type),
+  ApplicationClass(?type),
+  mainAnalysis.ApplicationConcreteType(?type).
+// An array parameter's elements too: MyBatis Generator's selective statements take
+// Column... selective, and the mapper XML reads each element's
+// escapedColumnName / aliasedEscapedColumnName.
+SerializedType(?type) :-
+  MapperStatement(_, ?method),
+  FormalParam(_, ?method, ?param),
+  Var_Type(?param, ?array),
+  ComponentType(?array, ?type),
   ApplicationClass(?type),
   mainAnalysis.ApplicationConcreteType(?type).
 

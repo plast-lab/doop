@@ -26,6 +26,7 @@ class TestMyBatisMapper extends DoopSpec {
             if (t[2].startsWith('<app.Shop: ')) field[t[2]] << t[1]
         }
         List<String> unresolved = new File("${analysis.database}/UnresolvedInjection.csv").readLines()
+        Set<String> reachable = new File("${analysis.database}/Reachable.csv").readLines() as Set
 
         then:
         field['<app.Shop: app.dao.GoodsMapper goods>'] == ['<mybatis-mapper app.dao.GoodsMapper>'] as Set
@@ -36,6 +37,10 @@ class TestMyBatisMapper extends DoopSpec {
         field['<app.Shop: app.Goods one>'] == ['app.Goods::MockObject'] as Set
         field['<app.Shop: java.util.List all>'] == ['<mybatis-List app.Goods>'] as Set
         field['<app.Shop: java.util.List children>'] == ['<mybatis-List app.Category>'] as Set
+        // The mapper XML reads a parameter's List<Criteria> elements and each element of
+        // a Column... parameter.
+        reachable.containsAll(['<app.GoodsExample$Criteria: boolean isValid()>',
+                               '<app.Goods$Column: java.lang.String getEscapedColumnName()>'])
         unresolved.findAll { it.startsWith('<app.Shop: ') } == ['<app.Shop: app.extra.UntaggedMapper untagged>\tfield\tno-candidate']
     }
 }
