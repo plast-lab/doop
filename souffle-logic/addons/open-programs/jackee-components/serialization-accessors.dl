@@ -39,9 +39,9 @@
  *
  * Caveats
  *   - Generic erasure: a getter returning List<Foo> / ResponseEntity<Foo> is
- *     seen as List / ResponseEntity in bytecode, so the transitive closure (d)
- *     cannot follow into collection/wrapper element types. Getters returning a
- *     DTO directly are followed.
+ *     seen as List / ResponseEntity in its descriptor; the closure follows Foo
+ *     through the getter's Signature attribute (d2), so a getter compiled
+ *     without one (no generics in source) is followed only to its raw type.
  *   - This mocks more types and binds more receivers, so it enlarges VarPointsTo;
  *     measure runtime/precision on a context-sensitive analysis (e.g. 2objH),
  *     not only coverage.
@@ -205,6 +205,40 @@ SerializedType(?concrete) :-
   Method_Arity(?getter, 0),
   Method_ReturnType(?getter, ?propStatic),
   mainAnalysis.AllApplicationConcreteImplementations(?concrete, ?propStatic).
+
+// (d2) ... and into the values a property holds: the elements of a List<Item>,
+//      the values of a Map<String, Item>, an Optional<Item>'s content. The
+//      (de)serializer walks the value it gets at run time, and the getter's
+//      generic return signature says what that holds: each type argument,
+//      nested ones too (List<List<Item>>), and the bound of a "? extends Item"
+//      wildcard. MyBatis's OGNL does the same for a statement parameter's
+//      properties (an Example's getOredCriteria() is a List<Criteria>, whose
+//      isValid() and getCriteria() the mapper XML reads).
+.decl SignatureTypeArgument(?type:symbol, ?argument:symbol)
+SignatureTypeArgument(?type, ?argument) :- ParameterizedType_Argument(?type, _, ?argument).
+SignatureTypeArgument(?type, ?bound) :-
+  ParameterizedType_Argument(?type, _, ?wildcard),
+  WildcardType(?wildcard, "extends", ?bound).
+SignatureTypeArgument(?type, ?argument) :-
+  SignatureTypeArgument(?type, ?inner),
+  SignatureTypeArgument(?inner, ?argument).
+
+.decl GetterHeldType(?type:Type, ?held:symbol)
+GetterHeldType(?type, ?held) :-
+  SerializedType(?type),
+  Method_DeclaringType(?getter, ?type),
+  Method_SimpleName(?getter, ?name),
+  (match("get.+", ?name); match("is.+", ?name)),
+  Method_Arity(?getter, 0),
+  Method_SignatureReturn(?getter, ?generic),
+  SignatureTypeArgument(?generic, ?held).
+
+SerializedType(?held) :-
+  GetterHeldType(_, ?held),
+  mainAnalysis.ApplicationConcreteType(?held).
+SerializedType(?concrete) :-
+  GetterHeldType(_, ?held),
+  mainAnalysis.AllApplicationConcreteImplementations(?concrete, ?held).
 
 // (e) Value-object / data-carrier discriminator. A class whose declared methods
 //     are predominantly JavaBean accessors is a data carrier (DTO, config bean,

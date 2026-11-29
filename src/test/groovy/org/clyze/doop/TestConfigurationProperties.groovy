@@ -13,6 +13,8 @@ import spock.lang.Specification
  * library injection site, like DruidDataSourceWrapper's DataSourceProperties).
  * ProdConfig is @Profile("prod"), not active, so ProdProperties is
  * no bean, and nothing registers app.other.OtherProperties: both stay unresolved.
+ * The binder fills each bean through its setters, and the elements of its
+ * List<Item> property through theirs: no application code calls them.
  */
 class TestConfigurationProperties extends DoopSpec {
 
@@ -29,6 +31,7 @@ class TestConfigurationProperties extends DoopSpec {
         }
         List<String> unresolved = new File("${analysis.database}/UnresolvedInjection.csv").readLines()
                                       .findAll { it.startsWith('<app.Holder: ') || it.startsWith('<org.example.') }.sort()
+        Set<String> reachable = new File("${analysis.database}/Reachable.csv").readLines() as Set
 
         then:
         field['<app.Holder: app.ShopProperties shop>'] == ['app.ShopProperties::MockObject'] as Set
@@ -36,6 +39,9 @@ class TestConfigurationProperties extends DoopSpec {
         field['<app.Holder: app.props.MailProperties mail>'] == ['app.props.MailProperties::MockObject'] as Set
         field['<org.example.autoconfig.LibAutoConfiguration: org.example.autoconfig.LibProperties properties>'] == ['org.example.autoconfig.LibProperties::MockObject'] as Set
         field['<app.Holder: java.lang.Object byName>'] == ['app.ShopProperties::MockObject'] as Set
+        reachable.containsAll(['<app.ShopProperties: void setName(java.lang.String)>',
+                               '<app.Item: void setSku(java.lang.String)>',
+                               '<app.Item: java.lang.String getSku()>'])
         unresolved == ['<app.Holder: app.ProdProperties prod>\tfield\tno-candidate',
                        '<app.Holder: app.other.OtherProperties other>\tfield\tno-candidate']
     }

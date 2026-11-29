@@ -2,7 +2,7 @@
 // jackee component: configuration-properties.dl
 // @ConfigurationProperties classes registered by @EnableConfigurationProperties
 // and @ConfigurationPropertiesScan.
-// Depends on: profile, xml-beans (ConcreteBean_Id)
+// Depends on: profile, xml-beans (ConcreteBean_Id), serialization-accessors (SerializedType)
 // ==========================================================================
 // Spring Boot registers a @ConfigurationProperties class as a bean when
 //   - a class's @EnableConfigurationProperties lists it
@@ -97,13 +97,14 @@ ConcreteBean_Id(?class, ?name) :-
   ConfigurationPropertiesBean(?class),
   ConfigurationPropertiesBeanName(?class, ?name).
 
-// The bean's object. The central layer mocks only application classes, but most
-// properties beans are library classes (DataSourceProperties, enabled by
-// DataSourceAutoConfiguration), and a container bean needs its mock.
-mainAnalysis_MockValueConsMacro(?mock, ?class),
-MockObject(?mock, ?class) :-
-  ConfigurationPropertiesBean(?class),
-  ?mock = MOCK_OBJECT_OF_TYPE(?class).
+// The binder (JavaBeanBinder) fills the bean the way Jackson fills a request
+// body: through its setters, reading its getters for nested and collection
+// properties, recursively. So the bean is a SerializedType: its accessors and its
+// nested property types' accessors run, and it has a mock, which a container
+// bean needs (the central layer mocks only application classes, but most
+// properties beans are library classes: DataSourceProperties, enabled by
+// DataSourceAutoConfiguration).
+SerializedType(?class) :- ConfigurationPropertiesBean(?class).
 
 #undef ENABLE_CP
 #undef CP_SCAN
