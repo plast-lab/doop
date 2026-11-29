@@ -705,7 +705,7 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					id: "DISCOVER_MAIN_METHODS",
 					name: "discover-main-methods",
 					group: GROUP_ENTRY_POINTS,
-					description: "Discover main() methods.",
+					description: "Also treat every main() of an application class as an entry point, in addition to those of the main classes (--main).",
 					forPreprocessor: true
 			),
 			new AnalysisOption<List<String>>(

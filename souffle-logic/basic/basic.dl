@@ -35,15 +35,17 @@ PrecisionCriticalHeapAllocation(?value) :-
   Method_DeclaringType(?inmethod, ?type),
   DataStructureClass(?type).
 
+// The main() of each main class (--main, or the jar's manifest).
 MainMethodDeclaration(?method) :-
-#ifdef DISCOVER_MAIN_METHODS
-  // Consider every main() in the application a "main method".
-  ApplicationClass(?type),
-#else
-  // Use input facts for "main" methods.
   MainClass(?type),
-#endif // DISCOVER_MAIN_METHODS
   AnyMainMethodDeclaration(?method, ?type).
+
+#ifdef DISCOVER_MAIN_METHODS
+// Also every main() of the application.
+MainMethodDeclaration(?method) :-
+  ApplicationClass(?type),
+  AnyMainMethodDeclaration(?method, ?type).
+#endif // DISCOVER_MAIN_METHODS
 
 #ifdef ANDROID
 // Android apps start by running ActivityThread.main() or other
