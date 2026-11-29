@@ -18,7 +18,7 @@ class CrudeMicroTest extends DoopSpec {
         when:
         String id = 'antlr-micro'
         // First run 'micro' analysis.
-        List<String> baseArgs = ['-i', Artifacts.ANTLR_JAR, '-l', Artifacts.ANTLR_DEPS_JAR, '--tamiflex', Artifacts.ANTLR_TAMIFLEX, '-a', 'micro', '--id', id, '--stats', 'none', '--fact-gen-cores', '1', '--platform', 'java_8']
+        List<String> baseArgs = ['-i', Artifacts.ANTLR_JAR, '-l', Artifacts.ANTLR_DEPS_JAR, '--tamiflex', Artifacts.ANTLR_TAMIFLEX, '--main', 'Harness', '-a', 'micro', '--id', id, '--stats', 'none', '--fact-gen-cores', '1', '--platform', 'java_8']
         Main.main2((String[])(baseArgs + souffleInterpreter))
         Analysis analysis = Main.analysis
         // Then, run 'self-contained' analysis on the same facts using a different output directory.
