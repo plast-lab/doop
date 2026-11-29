@@ -174,11 +174,8 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             gen0.writeTamiflexFacts(origTamFile)
         }
 
-        if (options.ENTRY_POINTS.value) {
-            // A list from the command line, a single path from a properties file.
-            def eps = options.ENTRY_POINTS.value
-            writeEntryPoints(eps instanceof Collection ? eps as Collection<String> : [eps.toString()])
-        }
+        if (options.ENTRY_POINTS.value)
+            writeEntryPoints(options.ENTRY_POINTS.value as Collection<String>)
 
         if (options.X_EXTRA_FACTS.value) {
             for (String extraFactsPath : options.X_EXTRA_FACTS.value as Collection<String>) {
