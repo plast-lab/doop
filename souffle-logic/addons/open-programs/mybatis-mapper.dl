@@ -484,11 +484,37 @@ MapperCollectionAccess(?sf, ?sn, ?ff, ?fn, ?receiver, ?name, ?cap, ?call) :-
   MyBatisPathSegment(?path, ?i + 1, ?name, ?cap, ?call, 1),
   XMLNode(?ff, ?fn, _, _, _, "foreach").
 
+// An accessor's declared return type: its generic signature, or its erased type.
+// A bridge has no Signature attribute (javac emits one, for instance, when a
+// public class inherits a public method from a non-public superclass, as MyBatis
+// Generator's Criteria does from GeneratedCriteria): it forwards to the method
+// of its name and descriptor in a supertype, whose declared type is the one.
 .decl MapperAccessorDeclared(?method:Method, ?declared:symbol)
 MapperAccessorDeclared(?method, ?declared) :- Method_SignatureReturn(?method, ?declared).
 MapperAccessorDeclared(?method, ?declared) :-
   Method_ReturnType(?method, ?declared),
-  !Method_SignatureReturn(?method, _).
+  !Method_SignatureReturn(?method, _),
+  !MapperBridgeDeclared(?method).
+MapperAccessorDeclared(?bridge, ?declared) :-
+  MapperBridgeTarget(?bridge, ?target),
+  Method_SignatureReturn(?target, ?declared).
+.decl MapperBridgeTarget(?bridge:Method, ?target:Method)
+MapperBridgeTarget(?bridge, ?target) :-
+  Method_Modifier("bridge", ?bridge),
+  !Method_SignatureReturn(?bridge, _),
+  Method_DeclaringType(?bridge, ?class),
+  Method_SimpleName(?bridge, ?name),
+  Method_Descriptor(?bridge, ?desc),
+  basic.SubtypeOf(?class, ?super),
+  ?super != ?class,
+  Method_DeclaringType(?target, ?super),
+  Method_SimpleName(?target, ?name),
+  Method_Descriptor(?target, ?desc),
+  !Method_Modifier("bridge", ?target).
+.decl MapperBridgeDeclared(?bridge:Method)
+MapperBridgeDeclared(?bridge) :-
+  MapperBridgeTarget(?bridge, ?target),
+  Method_SignatureReturn(?target, _).
 
 MapperCollectionDeclared(?sf, ?sn, ?ff, ?fn, ?declared) :-
   MapperCollectionAccess(?sf, ?sn, ?ff, ?fn, ?receiver, ?name, _, 1),
