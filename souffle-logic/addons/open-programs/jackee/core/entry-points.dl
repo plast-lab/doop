@@ -1,0 +1,59 @@
+// jackee/core/entry-points.dl: entry points: methods of entry-point classes, constructors of
+// instantiated types, injection and callback methods.
+
+// ==========================================================================
+// application entry point producers
+// ==========================================================================
+
+// Setter-style DI methods become entry points so their formal params flow.
+// Constructors of Spring-managed classes are already entry points via the
+// MockObject -> <init> rule below.
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  (InjectionAnnotatedMethod(?method);
+   ResourceAnnotatedMethod(?method)),
+  Method_DeclaringType(?method, ?class),
+  ApplicationClass(?class).
+
+// Removed: the "class has a method named init()" rule. `init` is an extremely
+// common method name (CmsUUID, CmsSqlManager, A_CmsHtmlConverter, ...), so the
+// rule turned ~69 arbitrary utilities/managers into entry-point classes with
+// all methods exercised as roots. Genuine init callbacks are caught precisely
+// elsewhere: javax.servlet init(ServletConfig) via the Servlet rules,
+// InitializingBean.afterPropertiesSet / XML init-method via their own rules.
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+   MockObject(_, ?type),
+   Method_DeclaringType(?method, ?type),
+   Method_SimpleName(?method, "<init>").
+
+/**
+ *  For every entry point class we make its methods entry points
+ **/
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  EntryPointClass(?type),
+  Method_DeclaringType(?method, ?type).
+
+DependencyInjectedMethod(?method),
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+   ApplicationClass(?class),
+   Method_DeclaringType(?method, ?class),
+   DependencyInjectedMethod(?method).
+
+// Framework-invoked methods: JAX-RS, Spring MVC mappings, lifecycle/event/async
+// callbacks, exception handlers, and message-driven listeners. PostConstruct/PreDestroy
+// are already caught via the javax.annotation.* match in DependencyInjectedMethod above.
+mainAnalysis.EntryPointMethod(?method) :-
+  FrameworkCallbackAnnotation(?cbAnn),
+  Method_Annotation(?method, ?cbAnn),
+  ApplicationMethod(?method),
+  Method_DeclaringType(?method, ?class),
+  ApplicationClass(?class).
+
+// Generic argument mocking (the all-subtypes "main policy" and the
+// representative "fallback") was removed: the central mocking layer
+// (souffle-logic/main/mocking/) now mocks the arguments of every
+// EntryPointMethod by type. jackee only performs precise, DI-resolved
+// wiring below, marking each site it resolves so the central layer yields it.

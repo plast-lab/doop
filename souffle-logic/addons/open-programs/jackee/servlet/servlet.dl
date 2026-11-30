@@ -1,8 +1,5 @@
-// ==========================================================================
-// jackee component: entry-point-classification.dl
-// Servlet-API + REST entry-point class detection.
-// Depends on: framework-annotations, common-helpers
-// ==========================================================================
+// jackee/servlet/servlet.dl: Servlet API: servlets, filters, listeners.
+
 // ==========================================================================
 // servlet-API entry-point detection
 // ==========================================================================
@@ -66,12 +63,25 @@ EntryPointClass(?class) :-
   Var_Type(?param, ?paramType),
   mainAnalysis.ServletParamType(?paramType).
 
-EntryPointClass(?class) :-
-  mainAnalysis.ApplicationConcreteType(?class),
-  match(".*rest.*Resource", ?class).
+EntryPointClassAnnotation("javax.servlet.annotation.WebServlet").
+EntryPointClassAnnotation("jakarta.servlet.annotation.WebServlet").
+EntryPointClassAnnotation("javax.servlet.annotation.WebFilter").
+EntryPointClassAnnotation("jakarta.servlet.annotation.WebFilter").
+EntryPointClassAnnotation("javax.servlet.annotation.WebListener").
+EntryPointClassAnnotation("jakarta.servlet.annotation.WebListener").
 
-// Generic argument mocking (the all-subtypes "main policy" and the
-// representative "fallback") was removed: the central mocking layer
-// (souffle-logic/main/mocking/) now mocks the arguments of every
-// EntryPointMethod by type. jackee only performs precise, DI-resolved
-// wiring below, marking each site it resolves so the central layer yields it.
+MockObjectTypeAnnotation("javax.servlet.annotation.WebServlet").
+MockObjectTypeAnnotation("jakarta.servlet.annotation.WebServlet").
+MockObjectTypeAnnotation("javax.servlet.annotation.WebFilter").
+MockObjectTypeAnnotation("jakarta.servlet.annotation.WebFilter").
+MockObjectTypeAnnotation("javax.servlet.annotation.WebListener").
+MockObjectTypeAnnotation("jakarta.servlet.annotation.WebListener").
+
+.decl AuthenticationFilterBean(?bean:Type)
+
+AuthenticationFilterBean(?bean) :-
+  mainAnalysis.ApplicationConcreteType(?bean),
+  basic.SubtypeOf(?bean, "javax.servlet.Filter").
+
+FrameworkInstantiatedType(?type) :- isClassType(?type), AuthenticationFilterBean(?type).
+EntryPointClass(?type) :- mainAnalysis.ApplicationConcreteType(?type), AuthenticationFilterBean(?type).

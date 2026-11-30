@@ -1,0 +1,17 @@
+// jackee/cdi/cdi.dl: CDI: producer methods and observer methods.
+
+BeanMethod(?method) :-
+  (Method_Annotation(?method, "javax.enterprise.inject.Produces");
+   Method_Annotation(?method, "jakarta.enterprise.inject.Produces")).
+
+FrameworkCallbackAnnotation("javax.enterprise.inject.Produces").
+FrameworkCallbackAnnotation("jakarta.enterprise.inject.Produces").
+
+// CDI event listeners: a method is invoked when any of its parameters carries
+// @Observes and an event of matching type is published.
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  ApplicationClass(?class),
+  Method_DeclaringType(?method, ?class),
+  (Param_Annotation(?method, _, "javax.enterprise.event.Observes");
+   Param_Annotation(?method, _, "jakarta.enterprise.event.Observes")).

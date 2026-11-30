@@ -1,8 +1,5 @@
-// ==========================================================================
-// jackee component: bean-method-beans.dl
-// @Bean/@Produces methods -> ConcreteBean_Id (allocation-based) + EntryPointClass.
-// Depends on: profile, common-helpers
-// ==========================================================================
+// jackee/spring/bean-methods.dl: @Bean methods: the beans they produce and their ids.
+
 /**
  * Java-based bean configuration: @Bean methods in @Configuration (or @Component)
  * classes. Each @Bean method is invoked by Spring; its return value is registered
@@ -14,12 +11,9 @@
  * declared return type, register each under the bean id, and bind the mock to
  * the method's return variable.
  **/
-.decl BeanMethod(?method:Method)
 
 BeanMethod(?method) :-
-  (Method_Annotation(?method, "org.springframework.context.annotation.Bean");
-   Method_Annotation(?method, "javax.enterprise.inject.Produces");
-   Method_Annotation(?method, "jakarta.enterprise.inject.Produces")).
+  Method_Annotation(?method, "org.springframework.context.annotation.Bean").
 
 .decl BeanMethod_Id(?method:Method, ?beanId:symbol)
 
@@ -88,17 +82,3 @@ ConcreteBean_Id(?concreteType, ?beanId) :-
   Method_ReturnType(?method, ?returnType),
   AbstractOrInterfaceTypeHasNoApplicationConcreteImplementations(?returnType),
   NonApplicationConcreteImplementationRepresentative(?concreteType, ?returnType).
-
-.decl EntryPointClass(?type: Type)
-
-EntryPointClass(?type) :-
-  mainAnalysis.ApplicationConcreteType(?type),
-  ((Type_Annotation(?type, ?epAnn), EntryPointClassAnnotation(?epAnn));
-   AuthenticationProviderBean(?type);
-   AuthenticationFilterBean(?type);
-   AuthenticationEntryPoint(?type);
-   ApplicationListener(?type);
-   MVCInterceptorBean(?type);
-   Validator(?type);
-   match(".*_jsp", ?type);
-   PossibleEntryPointClass(?type)).

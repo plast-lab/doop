@@ -1,0 +1,8 @@
+// jackee/spring-messaging/spring-messaging.dl: Spring messaging listeners (Kafka, RabbitMQ, JMS, Cloud Stream, STOMP).
+
+FrameworkCallbackAnnotation("org.springframework.kafka.annotation.KafkaListener").
+FrameworkCallbackAnnotation("org.springframework.amqp.rabbit.annotation.RabbitListener").
+FrameworkCallbackAnnotation("org.springframework.jms.annotation.JmsListener").
+FrameworkCallbackAnnotation("org.springframework.cloud.stream.annotation.StreamListener").
+FrameworkCallbackAnnotation("org.springframework.messaging.handler.annotation.MessageMapping").
+FrameworkCallbackAnnotation("org.springframework.messaging.simp.annotation.SubscribeMapping").

@@ -1,0 +1,26 @@
+// (e) Value-object / data-carrier discriminator. A class whose declared methods
+//     are predominantly JavaBean accessors is a data carrier (DTO, config bean,
+//     descriptor, status/result holder) that frameworks populate and read
+//     reflectively -- Jackson import/export, config binding -- with no
+//     application call site, so its accessors stay cold even under the most
+//     permissive analysis. Marking it SerializedType exercises only its
+//     accessors (cheap; never fabricates a business-logic root, unlike the
+//     name-based PossibleEntryPointClass we removed). Structural and
+//     framework-agnostic; the high accessor share excludes genuine logic classes
+//     (services/helpers with a few getters). Pure static counts -> stratified.
+.decl DeclaredAccessor(?type:Type, ?m:Method)
+DeclaredAccessor(?type, ?m) :-
+  Method_DeclaringType(?m, ?type),
+  Method_SimpleName(?m, ?name),
+  (match("get[A-Z].*", ?name); match("set[A-Z].*", ?name); match("is[A-Z].*", ?name)).
+
+.decl DataCarrierType(?type:Type)
+DataCarrierType(?type) :-
+  mainAnalysis.ApplicationConcreteType(?type),
+  isClassType(?type),
+  ?acc = count : { DeclaredAccessor(?type, _) },
+  ?acc >= 6,
+  ?tot = count : { Method_DeclaringType(_, ?type) },
+  ?acc * 10 >= ?tot * 5.
+
+SerializedType(?type) :- DataCarrierType(?type).

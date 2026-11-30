@@ -1,3 +1,5 @@
+// jackee/core/spi-callbacks.dl: application implementations of library interfaces the framework calls.
+
 /**
  * SPI-callback reachability for open-program (JackEE-style) analysis.
  * ---------------------------------------------------------------------------
@@ -202,92 +204,3 @@ MockObject(?mockObj, ?type) :-
   mainAnalysis.isImmutableHContext(?hctx),
   mainAnalysis.isImmutableContext(?ctx),
   ?mockObj = MOCK_OBJECT_OF_TYPE(?type).
-
-/**
- * Annotation-driven framework callbacks.
- *
- * Some SPIs are marked by a *method annotation* rather than an interface: the
- * framework scans for annotated methods and invokes them reflectively, with no
- * application call site. The Spring web/messaging/lifecycle annotations
- * (@RequestMapping, @EventListener, @Scheduled, @PostConstruct, @Bean, ...) are
- * already exercised in rules-jackee.dl; this table covers container/endpoint
- * annotations it misses -- notably javax/jakarta WebSocket (@ServerEndpoint
- * methods: @OnOpen/@OnMessage/@OnClose/@OnError). The endpoint class is usually
- * @Component (already mocked) or @ServerEndpoint; we mint a receiver mock to
- * cover the latter.
- *
- * Only annotations whose methods take framework/app-concrete parameters (no
- * bare java.lang.Object) belong here, to avoid the generic arg-mock explosion;
- * the WebSocket callbacks take Session/CloseReason/Throwable + app message
- * types, which is safe. Stays stratified -- driven purely by annotation /
- * type / signature facts, no VarPointsTo.
- */
-.decl SpiCallbackAnnotation(?annotation:symbol)
-SpiCallbackAnnotation("javax.websocket.OnOpen").
-SpiCallbackAnnotation("javax.websocket.OnMessage").
-SpiCallbackAnnotation("javax.websocket.OnClose").
-SpiCallbackAnnotation("javax.websocket.OnError").
-SpiCallbackAnnotation("jakarta.websocket.OnOpen").
-SpiCallbackAnnotation("jakarta.websocket.OnMessage").
-SpiCallbackAnnotation("jakarta.websocket.OnClose").
-SpiCallbackAnnotation("jakarta.websocket.OnError").
-
-.decl SpiAnnotatedCallback(?class:Type, ?method:Method)
-SpiAnnotatedCallback(?class, ?method) :-
-  SpiCallbackAnnotation(?ann),
-  Method_Annotation(?method, ?ann),
-  Method_DeclaringType(?method, ?class),
-  mainAnalysis.ApplicationConcreteType(?class).
-
-mainAnalysis.EntryPointMethod(?method) :-
-  ApplicationMethod(?method),
-  SpiAnnotatedCallback(_, ?method).
-
-// Receiver mock for the endpoint class (idempotent reuse if already @Component).
-mainAnalysis_MockValueConsMacro(?mockObj, ?class),
-MockObject(?mockObj, ?class) :-
-  SpiAnnotatedCallback(?class, _),
-  ConcreteClassType(?class),
-  ?mockObj = MOCK_OBJECT_OF_TYPE(?class).
-
-/**
- * Spring data-binding validation callbacks (parameter-type discriminator).
- *
- * An application instance method that takes a Spring BindingResult/Errors is a
- * data-binding validation callback: the framework calls it during request
- * binding (a form's validate/validateField hook, a Validator.validate(target,
- * Errors) override, ...), never application code. Without an entry point these
- * form-lifecycle methods stay cold, and with them the whole form-processing
- * region they reach (field readers, populate/validate helpers, the lambda field
- * caches they consume). This is the exact analogue of the servlet-parameter
- * EntryPointClass rule in rules-jackee.dl -- a framework-owned parameter type as
- * the signal -- so it is precise (BindingResult/Errors appear only on binding
- * callbacks) and framework-agnostic across Spring 5/6. Pure static structure ->
- * stratified. @RequestMapping handlers that also take BindingResult are already
- * exercised in rules-jackee.dl; re-marking them here is idempotent.
- */
-.decl SpringBindingCallbackParamType(?type:Type)
-SpringBindingCallbackParamType("org.springframework.validation.BindingResult").
-SpringBindingCallbackParamType("org.springframework.validation.Errors").
-
-mainAnalysis.EntryPointMethod(?method) :-
-  ApplicationMethod(?method),
-  Method_DeclaringType(?method, ?class),
-  mainAnalysis.ApplicationConcreteType(?class),
-  !Method_Modifier("static", ?method),
-  FormalParam(_, ?method, ?param),
-  Var_Type(?param, ?paramType),
-  SpringBindingCallbackParamType(?paramType).
-
-// Receiver mock so the callback body's `this`.field reads / calls on `this`
-// resolve (idempotent reuse of any existing bean mock).
-mainAnalysis_MockValueConsMacro(?mockObj, ?class),
-MockObject(?mockObj, ?class) :-
-  Method_DeclaringType(?method, ?class),
-  mainAnalysis.ApplicationConcreteType(?class),
-  !Method_Modifier("static", ?method),
-  FormalParam(_, ?method, ?param),
-  Var_Type(?param, ?paramType),
-  SpringBindingCallbackParamType(?paramType),
-  ConcreteClassType(?class),
-  ?mockObj = MOCK_OBJECT_OF_TYPE(?class).

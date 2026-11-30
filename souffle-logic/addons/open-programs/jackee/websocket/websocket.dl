@@ -1,0 +1,46 @@
+/**
+ * Annotation-driven framework callbacks.
+ *
+ * Some SPIs are marked by a *method annotation* rather than an interface: the
+ * framework scans for annotated methods and invokes them reflectively, with no
+ * application call site. The Spring web/messaging/lifecycle annotations
+ * (@RequestMapping, @EventListener, @Scheduled, @PostConstruct, @Bean, ...) are
+ * already exercised in rules-jackee.dl; this table covers container/endpoint
+ * annotations it misses -- notably javax/jakarta WebSocket (@ServerEndpoint
+ * methods: @OnOpen/@OnMessage/@OnClose/@OnError). The endpoint class is usually
+ * @Component (already mocked) or @ServerEndpoint; we mint a receiver mock to
+ * cover the latter.
+ *
+ * Only annotations whose methods take framework/app-concrete parameters (no
+ * bare java.lang.Object) belong here, to avoid the generic arg-mock explosion;
+ * the WebSocket callbacks take Session/CloseReason/Throwable + app message
+ * types, which is safe. Stays stratified -- driven purely by annotation /
+ * type / signature facts, no VarPointsTo.
+ */
+.decl SpiCallbackAnnotation(?annotation:symbol)
+SpiCallbackAnnotation("javax.websocket.OnOpen").
+SpiCallbackAnnotation("javax.websocket.OnMessage").
+SpiCallbackAnnotation("javax.websocket.OnClose").
+SpiCallbackAnnotation("javax.websocket.OnError").
+SpiCallbackAnnotation("jakarta.websocket.OnOpen").
+SpiCallbackAnnotation("jakarta.websocket.OnMessage").
+SpiCallbackAnnotation("jakarta.websocket.OnClose").
+SpiCallbackAnnotation("jakarta.websocket.OnError").
+
+.decl SpiAnnotatedCallback(?class:Type, ?method:Method)
+SpiAnnotatedCallback(?class, ?method) :-
+  SpiCallbackAnnotation(?ann),
+  Method_Annotation(?method, ?ann),
+  Method_DeclaringType(?method, ?class),
+  mainAnalysis.ApplicationConcreteType(?class).
+
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  SpiAnnotatedCallback(_, ?method).
+
+// Receiver mock for the endpoint class (idempotent reuse if already @Component).
+mainAnalysis_MockValueConsMacro(?mockObj, ?class),
+MockObject(?mockObj, ?class) :-
+  SpiAnnotatedCallback(?class, _),
+  ConcreteClassType(?class),
+  ?mockObj = MOCK_OBJECT_OF_TYPE(?class).

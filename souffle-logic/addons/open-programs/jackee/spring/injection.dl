@@ -1,0 +1,16 @@
+// jackee/spring/injection.dl: Spring's injection annotations: @Autowired, @Qualifier, @Primary.
+
+InjectionAnnotatedField(?injectedField) :-
+  Field_Annotation(?injectedField, "org.springframework.beans.factory.annotation.Autowired").
+InjectionAnnotatedMethod(?method) :-
+  Method_Annotation(?method, "org.springframework.beans.factory.annotation.Autowired").
+DIFieldQualifier(?field, ?q) :-
+  Field_Annotation(?field, "org.springframework.beans.factory.annotation.Qualifier"),
+  AnnotationElement("field", ?field, _, _, "value", ?q, _).
+// @Primary beans: class-level @Primary, or a @Primary @Bean method's bean type.
+PrimaryBean(?beanType) :-
+  Type_Annotation(?beanType, "org.springframework.context.annotation.Primary").
+PrimaryBean(?beanType) :-
+  BeanMethod_Id(?method, ?beanId),
+  Method_Annotation(?method, "org.springframework.context.annotation.Primary"),
+  ConcreteBean_Id(?beanType, ?beanId).

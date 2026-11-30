@@ -1,0 +1,10 @@
+// (a) JAXB-bound types: generated XML/SOAP stubs (e.g. ca.canadapost.cpcdp.rating).
+//     Both the javax (Java EE 8) and jakarta (Jakarta EE 9+) namespaces.
+SerializedType(?type) :-
+  mainAnalysis.ApplicationConcreteType(?type),
+  (Type_Annotation(?type, "javax.xml.bind.annotation.XmlRootElement");
+   Type_Annotation(?type, "javax.xml.bind.annotation.XmlType");
+   Type_Annotation(?type, "javax.xml.bind.annotation.XmlAccessorType");
+   Type_Annotation(?type, "jakarta.xml.bind.annotation.XmlRootElement");
+   Type_Annotation(?type, "jakarta.xml.bind.annotation.XmlType");
+   Type_Annotation(?type, "jakarta.xml.bind.annotation.XmlAccessorType")).

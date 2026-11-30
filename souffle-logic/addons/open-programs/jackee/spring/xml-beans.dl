@@ -1,29 +1,8 @@
-// ==========================================================================
-// jackee component: xml-beans.dl
-// XML bean tables: ConcreteBean_Id, BeanFieldInjection, BeanMap, BeanResource, ActionClass.
-// Depends on: framework-beans
-// ==========================================================================
+// jackee/spring/xml-beans.dl: Spring XML bean definitions: ids, property refs, maps.
+
 /**
  * Spring Beans - XML
  **/
-.decl isConcreteBean(?bean:Type)
-
-.decl MVCInterceptorBean(?bean:Type)
-
-.decl Validator(?class:Type)
-
-.decl AuthenticationProviderBean(?bean:Type)
-
-.decl AuthenticationFilterBean(?bean:Type)
-
-.decl AuthenticationEntryPoint(?type:Type)
-
-.decl ApplicationListener(?type:Type)
-
-isConcreteBean(?class) :-
-  ConcreteBean_Id(?class, _).
-
-.decl ConcreteBean_Id(?class:ClassType, ?id:symbol)
 
 ConcreteBean_Id(?class, ?id) :-
   XMLNodeAttribute(?XMLFile, ?nodeId, "0", "id", "id", ?id),
@@ -32,60 +11,9 @@ ConcreteBean_Id(?class, ?id) :-
   !match("java[.].*", ?class),
   !match("sun[.].*", ?class).
 
-// Stereotype/EJB annotations whose value() is an explicit bean id.
-.decl BeanStereotypeAnnotation(?ann:symbol)
-BeanStereotypeAnnotation("org.springframework.stereotype.Component").
-BeanStereotypeAnnotation("org.springframework.stereotype.Service").
-BeanStereotypeAnnotation("org.springframework.stereotype.Repository").
-BeanStereotypeAnnotation("org.springframework.stereotype.Controller").
-BeanStereotypeAnnotation("javax.ejb.Stateful").
-BeanStereotypeAnnotation("javax.ejb.Stateless").
-BeanStereotypeAnnotation("javax.ejb.Singleton").
-BeanStereotypeAnnotation("jakarta.ejb.Stateful").
-BeanStereotypeAnnotation("jakarta.ejb.Stateless").
-BeanStereotypeAnnotation("jakarta.ejb.Singleton").
-
-ConcreteBean_Id(?type, ?beanId) :-
-  Type_Annotation(?type, ?ann),
-  BeanStereotypeAnnotation(?ann),
-  AnnotationElement("type", ?type, "0", "0.0", "value", ?beanId, "-").
-
 isConcreteBean(?class) :-
   XMLNodeAttribute(_, _, _, _, _, ?class),
   mainAnalysis.ApplicationConcreteType(?class).
-
-MVCInterceptorBean(?class) :-
-  XMLNode(?XMLFile, ?parentNodeId, _, _, "interceptor", "mvc:interceptor"),
-  XMLNode(?XMLFile, ?nodeId, ?parentNodeId, _, "bean", _),
-  XMLNodeAttribute(?XMLFile, ?nodeId, _, "class", "class", ?class).
-
-AuthenticationFilterBean(?bean) :-
-  mainAnalysis.ApplicationConcreteType(?bean),
-  basic.SubtypeOf(?bean, "javax.servlet.Filter").
-
-AuthenticationEntryPoint(?type) :-
-  mainAnalysis.ApplicationConcreteType(?type),
-  (basic.SubtypeOf(?type, "org.springframework.security.web.AuthenticationEntryPoint");
-   basic.SubtypeOf(?type, "org.springframework.security.web.authentication.AuthenticationSuccessHandler");
-   basic.SubtypeOf(?type, "org.springframework.security.web.access.AccessDeniedHandler")).
-
-ApplicationListener(?type) :-
-  mainAnalysis.ApplicationConcreteType(?type),
-  basic.SubtypeOf(?type, "org.springframework.context.ApplicationListener").
-
-Validator(?validator) :-
-  AnnotationElement("type", _, "0.0", "0.0.0", _, ?validator, _),
-  match(".*Validator", ?validator).
-
-AuthenticationProviderBean(?authenticationProviderClass),
-ConcreteBean_Id(?authenticationProviderClass, ?id) :-
-  XMLNode(?XMLFile, ?parentNodeId, _, _, "authentication-manager", "authentication-manager"),
-  XMLNodeAttribute(?XMLFile, ?parentNodeId, _, "id", "id", ?id),
-  XMLNode(?XMLFile, ?nodeId, ?parentNodeId, _, "authentication-provider", "authentication-provider"),
-  XMLNodeAttribute(?XMLFile, ?nodeId, _, "ref", "ref", ?refId),
-  XMLNode(?XMLFile, ?differentNodeId, _, _, _, _),
-  XMLNodeAttribute(?XMLFile, ?differentNodeId, _, "id", "id", ?refId),
-  XMLNodeAttribute(?XMLFile, ?differentNodeId, _, "class", "class", ?authenticationProviderClass).
 
 /** Pattern:
  * <bean class="?class">
@@ -214,16 +142,3 @@ mainAnalysis_MockValueConsMacro(?nodeMockObject, ?nodeType) :-
   //?arrayType = cat(?mapClass, "$Node[]"),
   mainAnalysis.isImmutableHContext(?hctx),
   mainAnalysis.isImmutableHContext(?basehctx).
-
-// Struts 2
-.decl ActionClass(?class:Type)
-
-ActionClass(?class) :-
-    (mainAnalysis.AllApplicationConcreteImplementations(?class, "com.opensymphony.xwork2.ActionSupport");
-     mainAnalysis.AllApplicationConcreteImplementations(?class, "com.opensymphony.xwork2.Action");
-     Type_Annotation(?class, "org.apache.struts2.convention.annotation.Action");
-     Type_Annotation(?class, "org.apache.struts2.convention.annotation.Result")).
-
-EntryPointClass(?class) :-
-    ActionClass(?class),
-    mainAnalysis.ApplicationConcreteType(?class).

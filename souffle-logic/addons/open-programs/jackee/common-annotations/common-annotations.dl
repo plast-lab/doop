@@ -1,0 +1,14 @@
+// jackee/common-annotations/common-annotations.dl: Jakarta Annotations (JSR 250): @Resource, @PostConstruct, @PreDestroy.
+
+ResourceAnnotatedField(?field) :-
+  (Field_Annotation(?field, "javax.annotation.Resource");
+   Field_Annotation(?field, "jakarta.annotation.Resource")).
+
+ResourceAnnotatedMethod(?method) :-
+  (Method_Annotation(?method, "javax.annotation.Resource");
+   Method_Annotation(?method, "jakarta.annotation.Resource")).
+
+DependencyInjectedMethod(?method) :-
+  Method_Annotation(?method, ?annotation),
+  (match("javax[.]annotation[.].*", ?annotation);
+   match("jakarta[.]annotation[.].*", ?annotation)).

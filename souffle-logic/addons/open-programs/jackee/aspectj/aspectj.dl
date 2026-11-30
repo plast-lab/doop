@@ -1,0 +1,12 @@
+// jackee/aspectj/aspectj.dl: AspectJ annotation-style aspects.
+
+EntryPointClassAnnotation("org.aspectj.lang.annotation.Aspect").
+
+MockObjectTypeAnnotation("org.aspectj.lang.annotation.Aspect").
+
+// AspectJ @Before/@After/@Around/@AfterReturning/@AfterThrowing/@Pointcut omitted:
+// DependencyInjectedMethod's org.aspectj.lang.annotation.* match already marks them.
+
+DependencyInjectedMethod(?method) :-
+  Method_Annotation(?method, ?annotation),
+  match("org[.]aspectj[.]lang[.]annotation[.].*", ?annotation).

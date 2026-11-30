@@ -1,5 +1,5 @@
 // ==========================================================================
-// rules-jackee.dl -- entry point. Feature logic lives in jackee-components/;
+// rules-jackee.dl -- entry point. Framework logic lives in jackee/<framework>/;
 // this file holds only the include list + non-feature glue.
 // ==========================================================================
 #include "../../commonMacros.dl"
@@ -10,36 +10,102 @@
 // Set flag to enable statistics print logic.
 #define OPEN_PROGRAM_MOCK_OBJS
 
-// ---- feature components ----
-#include "jackee-components/generic-supertypes.dl"
-#include "jackee-components/serialization-accessors.dl"
-#include "jackee-components/container-lookup.dl"
-#include "jackee-components/spi-callbacks.dl"
-#include "jackee-components/fluent-builder-dispatch.dl"
-#include "jackee-components/bean-methods.dl"
-#include "jackee-components/common-helpers.dl"
-#include "jackee-components/framework-annotations.dl"
-#include "jackee-components/entry-point-classification.dl"
-#include "jackee-components/profile.dl"
-#include "jackee-components/bean-method-beans.dl"
-#include "jackee-components/framework-beans.dl"
-#include "jackee-components/xml-beans.dl"
-#include "jackee-components/configuration-properties.dl"
-#include "jackee-components/injection-fields.dl"
-#include "jackee-components/di-resolver.dl"
-#include "jackee-components/application-context.dl"
-#include "jackee-components/dead-store-suppression.dl"
-#include "jackee-components/xml-property-injection.dl"
-#include "jackee-components/component-scan.dl"
-#include "jackee-components/property-placeholder.dl"
-#include "jackee-components/per-instance-mocking.dl"
-#include "jackee-components/asserted-field-suppression.dl"
-#include "jackee-components/resource-injection.dl"
-#include "jackee-components/di-methods.dl"
-#include "jackee-components/entry-point-producers.dl"
-#include "spring-data-repo.dl"
-#include "mybatis-mapper.dl"
-#include "jackee-components/spring-data-fragments.dl"
+// ---- per-framework logic (jackee/README.md) ----
+// core
+#include "jackee/core/annotations.dl"
+#include "jackee/core/common-helpers.dl"
+#include "jackee/core/container.dl"
+#include "jackee/core/entry-points.dl"
+#include "jackee/core/field-precision.dl"
+#include "jackee/core/generic-supertypes.dl"
+#include "jackee/core/injection.dl"
+#include "jackee/core/serialization.dl"
+#include "jackee/core/spi-callbacks.dl"
+
+// spring
+#include "jackee/spring/application-context.dl"
+#include "jackee/spring/bean-methods.dl"
+#include "jackee/spring/component-scan.dl"
+#include "jackee/spring/container-lookup.dl"
+#include "jackee/spring/injection.dl"
+#include "jackee/spring/per-instance-mocking.dl"
+#include "jackee/spring/profile.dl"
+#include "jackee/spring/property-placeholder.dl"
+#include "jackee/spring/spring.dl"
+#include "jackee/spring/xml-beans.dl"
+#include "jackee/spring/xml-property-injection.dl"
+
+// spring-boot
+#include "jackee/spring-boot/configuration-properties.dl"
+#include "jackee/spring-boot/spring-boot.dl"
+
+// spring-mvc
+#include "jackee/spring-mvc/binding-callbacks.dl"
+#include "jackee/spring-mvc/form-binding.dl"
+#include "jackee/spring-mvc/spring-mvc.dl"
+
+// spring-messaging
+#include "jackee/spring-messaging/spring-messaging.dl"
+
+// spring-security
+#include "jackee/spring-security/spring-security.dl"
+
+// spring-data
+#include "jackee/spring-data/fragments.dl"
+#include "jackee/spring-data/spring-data.dl"
+
+// servlet
+#include "jackee/servlet/servlet.dl"
+
+// jsp
+#include "jackee/jsp/jsp.dl"
+
+// jaxrs
+#include "jackee/jaxrs/jaxrs.dl"
+
+// inject
+#include "jackee/inject/inject.dl"
+
+// cdi
+#include "jackee/cdi/cdi.dl"
+
+// ejb
+#include "jackee/ejb/ejb.dl"
+
+// common-annotations
+#include "jackee/common-annotations/common-annotations.dl"
+#include "jackee/common-annotations/resource-injection.dl"
+
+// websocket
+#include "jackee/websocket/websocket.dl"
+
+// jpa
+#include "jackee/jpa/jpa.dl"
+
+// jaxb
+#include "jackee/jaxb/jaxb.dl"
+
+// jackson
+#include "jackee/jackson/message-bodies.dl"
+
+// mybatis
+#include "jackee/mybatis/mapper.dl"
+#include "jackee/mybatis/mybatis-plus.dl"
+
+// aspectj
+#include "jackee/aspectj/aspectj.dl"
+
+// struts
+#include "jackee/struts/struts.dl"
+
+// jdk
+#include "jackee/jdk/serialization.dl"
+
+// heuristics
+#include "jackee/heuristics/bean-public-methods.dl"
+#include "jackee/heuristics/data-carrier.dl"
+#include "jackee/heuristics/fluent-builder-dispatch.dl"
+#include "jackee/heuristics/name-patterns.dl"
 
 // ---- non-feature diagnostic outputs ----
 .output ProfileGatedType

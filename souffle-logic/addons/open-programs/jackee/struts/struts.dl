@@ -1,0 +1,21 @@
+// jackee/struts/struts.dl: Struts 2: action classes and annotated actions.
+
+// Struts 2
+.decl ActionClass(?class:Type)
+
+ActionClass(?class) :-
+    (mainAnalysis.AllApplicationConcreteImplementations(?class, "com.opensymphony.xwork2.ActionSupport");
+     mainAnalysis.AllApplicationConcreteImplementations(?class, "com.opensymphony.xwork2.Action");
+     Type_Annotation(?class, "org.apache.struts2.convention.annotation.Action");
+     Type_Annotation(?class, "org.apache.struts2.convention.annotation.Result")).
+
+EntryPointClass(?class) :-
+    ActionClass(?class),
+    mainAnalysis.ApplicationConcreteType(?class).
+
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+    ApplicationClass(?class),
+    Method_DeclaringType(?method, ?class),
+    (Method_Annotation(?method, "org.apache.struts2.convention.annotation.Action");
+     Method_Annotation(?method, "org.apache.struts2.convention.annotation.Result")).

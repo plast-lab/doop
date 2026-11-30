@@ -1,0 +1,21 @@
+// (b2) Spring MVC form / command-object binding: an application-concrete
+//      parameter of a @RequestMapping/@*Mapping handler method is a form bean
+//      that Spring's WebDataBinder populates via setters from request params --
+//      there is no application call site, so the setters stay cold. The non-JSON
+//      analogue of (b). Precise by construction: keyed on actual handler methods
+//      (mapping annotation), and only the form is an ApplicationConcreteType
+//      among a handler's parameters (Model/BindingResult/HttpServletRequest are
+//      framework types; @PathVariable/@RequestParam are simple types). It folds
+//      into SerializedType, so only accessors are exercised -- it never
+//      fabricates roots for business logic.
+SerializedType(?type) :-
+  mainAnalysis.EntryPointMethod(?method),
+  (Method_Annotation(?method, "org.springframework.web.bind.annotation.RequestMapping");
+   Method_Annotation(?method, "org.springframework.web.bind.annotation.GetMapping");
+   Method_Annotation(?method, "org.springframework.web.bind.annotation.PostMapping");
+   Method_Annotation(?method, "org.springframework.web.bind.annotation.PutMapping");
+   Method_Annotation(?method, "org.springframework.web.bind.annotation.DeleteMapping");
+   Method_Annotation(?method, "org.springframework.web.bind.annotation.PatchMapping")),
+  FormalParam(_, ?method, ?param),
+  Var_Type(?param, ?type),
+  mainAnalysis.ApplicationConcreteType(?type).

@@ -1,0 +1,14 @@
+// jackee/jsp/jsp.dl: JSP: compiled pages and tag handlers.
+
+EntryPointClass(?type) :- mainAnalysis.ApplicationConcreteType(?type), match(".*_jsp", ?type).
+
+/**
+ * Classes extending TagSupport handled .tld files
+ * TLD (tag library descriptors) are XML files that extend JSPs with custom tags
+ **/
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  ApplicationClass(?type),
+  (basic.SubtypeOf(?type, "javax.servlet.jsp.tagext.TagSupport");
+   basic.SubtypeOf(?type, "jakarta.servlet.jsp.tagext.TagSupport")),
+  Method_DeclaringType(?method, ?type).

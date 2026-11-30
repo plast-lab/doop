@@ -1,0 +1,22 @@
+// jackee/jaxrs/jaxrs.dl: JAX-RS: resource classes and resource methods.
+
+EntryPointClassAnnotation("javax.ws.rs.Path").
+EntryPointClassAnnotation("jakarta.ws.rs.Path").
+
+MockObjectTypeAnnotation("javax.ws.rs.Path").
+MockObjectTypeAnnotation("jakarta.ws.rs.Path").
+
+FrameworkCallbackAnnotation("javax.ws.rs.POST").
+FrameworkCallbackAnnotation("jakarta.ws.rs.POST").
+FrameworkCallbackAnnotation("javax.ws.rs.PUT").
+FrameworkCallbackAnnotation("jakarta.ws.rs.PUT").
+FrameworkCallbackAnnotation("javax.ws.rs.GET").
+FrameworkCallbackAnnotation("jakarta.ws.rs.GET").
+FrameworkCallbackAnnotation("javax.ws.rs.HEAD").
+FrameworkCallbackAnnotation("jakarta.ws.rs.HEAD").
+FrameworkCallbackAnnotation("javax.ws.rs.DELETE").
+FrameworkCallbackAnnotation("jakarta.ws.rs.DELETE").
+FrameworkCallbackAnnotation("javax.ws.rs.OPTIONS").
+FrameworkCallbackAnnotation("jakarta.ws.rs.OPTIONS").
+FrameworkCallbackAnnotation("javax.ws.rs.PATCH").
+FrameworkCallbackAnnotation("jakarta.ws.rs.PATCH").

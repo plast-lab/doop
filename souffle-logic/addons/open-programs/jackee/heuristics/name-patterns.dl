@@ -1,0 +1,42 @@
+// jackee/heuristics/name-patterns.dl: HEURISTICS: classes recognized by their names, not by any framework
+// mechanism. Candidates for removal.
+
+.decl PossibleEntryPointClass(?type:Type)
+
+// Name-suffix fallback for non-Spring apps. Deliberately excludes ".*Bean":
+// it matched data-transfer beans (e.g. CmsGalleryDataBean, CmsResourceInfoBean)
+// whose every method then became a fabricated entry-point root -- those are
+// data classes, handled correctly (accessors only) by serialization-accessors.
+// The remaining suffixes are entry-point-shaped; real servlets/listeners are
+// also caught structurally (HttpServlet/Filter/ApplicationListener subtypes and
+// the SPI library-interface discriminator), so these are a thin fallback for
+// unannotated POJO controllers/handlers.
+PossibleEntryPointClass(?type) :-
+   !isSpringApplication(1),
+   ApplicationClass(?type),
+   (match(".*Controller", ?type);
+    match(".*Listener", ?type);
+    match(".*Servlet", ?type)).
+
+FrameworkInstantiatedType(?type) :- isClassType(?type), PossibleEntryPointClass(?type).
+EntryPointClass(?type) :- mainAnalysis.ApplicationConcreteType(?type), PossibleEntryPointClass(?type).
+
+EntryPointClass(?class) :-
+  mainAnalysis.ApplicationConcreteType(?class),
+  match(".*rest.*Resource", ?class).
+
+.decl Validator(?class:Type)
+
+Validator(?validator) :-
+  AnnotationElement("type", _, "0.0", "0.0.0", _, ?validator, _),
+  match(".*Validator", ?validator).
+
+FrameworkInstantiatedType(?type) :- isClassType(?type), Validator(?type).
+EntryPointClass(?type) :- mainAnalysis.ApplicationConcreteType(?type), Validator(?type).
+
+// An application-specific entry point (GreenMail, a test mail server).
+
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  Method_DeclaringType(?method, ?class),
+  ?class = "com.icegreen.greenmail.util.GreenMail".

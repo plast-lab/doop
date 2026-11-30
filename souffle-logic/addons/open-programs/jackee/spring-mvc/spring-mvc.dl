@@ -1,0 +1,31 @@
+// jackee/spring-mvc/spring-mvc.dl: Spring MVC: controllers, handler mappings, interceptors.
+
+EntryPointClassAnnotation("org.springframework.stereotype.Controller").
+EntryPointClassAnnotation("org.springframework.web.bind.annotation.RequestMapping").
+EntryPointClassAnnotation("org.springframework.web.bind.annotation.RestController").
+EntryPointClassAnnotation("org.springframework.web.bind.annotation.ControllerAdvice").
+EntryPointClassAnnotation("org.springframework.web.bind.annotation.RestControllerAdvice").
+
+MockObjectTypeAnnotation("org.springframework.stereotype.Controller").
+MockObjectTypeAnnotation("org.springframework.web.bind.annotation.RequestMapping").
+MockObjectTypeAnnotation("org.springframework.web.bind.annotation.RestController").
+MockObjectTypeAnnotation("org.springframework.web.bind.annotation.ControllerAdvice").
+MockObjectTypeAnnotation("org.springframework.web.bind.annotation.RestControllerAdvice").
+
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.RequestMapping").
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.GetMapping").
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.PostMapping").
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.PutMapping").
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.DeleteMapping").
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.PatchMapping").
+FrameworkCallbackAnnotation("org.springframework.web.bind.annotation.ExceptionHandler").
+
+.decl MVCInterceptorBean(?bean:Type)
+
+MVCInterceptorBean(?class) :-
+  XMLNode(?XMLFile, ?parentNodeId, _, _, "interceptor", "mvc:interceptor"),
+  XMLNode(?XMLFile, ?nodeId, ?parentNodeId, _, "bean", _),
+  XMLNodeAttribute(?XMLFile, ?nodeId, _, "class", "class", ?class).
+
+FrameworkInstantiatedType(?type) :- isClassType(?type), MVCInterceptorBean(?type).
+EntryPointClass(?type) :- mainAnalysis.ApplicationConcreteType(?type), MVCInterceptorBean(?type).

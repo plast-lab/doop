@@ -1,0 +1,21 @@
+// jackee/ejb/ejb.dl: Enterprise Beans: session beans, message-driven beans, @EJB injection.
+
+EntryPointClassAnnotation("javax.ejb.MessageDriven").
+EntryPointClassAnnotation("jakarta.ejb.MessageDriven").
+
+MockObjectTypeAnnotation("javax.ejb.MessageDriven").
+MockObjectTypeAnnotation("jakarta.ejb.MessageDriven").
+
+BeanStereotypeAnnotation("javax.ejb.Stateful").
+BeanStereotypeAnnotation("javax.ejb.Stateless").
+BeanStereotypeAnnotation("javax.ejb.Singleton").
+BeanStereotypeAnnotation("jakarta.ejb.Stateful").
+BeanStereotypeAnnotation("jakarta.ejb.Stateless").
+BeanStereotypeAnnotation("jakarta.ejb.Singleton").
+
+InjectionAnnotatedField(?injectedField) :-
+  (Field_Annotation(?injectedField, "javax.ejb.EJB");
+   Field_Annotation(?injectedField, "jakarta.ejb.EJB")).
+InjectionAnnotatedMethod(?method) :-
+  (Method_Annotation(?method, "javax.ejb.EJB");
+   Method_Annotation(?method, "jakarta.ejb.EJB")).

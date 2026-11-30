@@ -1,0 +1,21 @@
+// jackee/jackson/message-bodies.dl: Jackson as Spring MVC's message converter: @RequestBody parameter
+// types are deserialized, @ResponseBody/@RestController return types serialized.
+
+// (b) Jackson request deserialization: @RequestBody parameter types of reached
+//     entry-point methods.
+SerializedType(?type) :-
+  mainAnalysis.EntryPointMethod(?method),
+  FormalParam(?i, ?method, ?param),
+  Param_Annotation(?method, ?i, "org.springframework.web.bind.annotation.RequestBody"),
+  Var_Type(?param, ?type),
+  mainAnalysis.ApplicationConcreteType(?type).
+
+// (c) Jackson response serialization: return types of @ResponseBody methods or
+//     methods declared in @RestController classes.
+SerializedType(?type) :-
+  mainAnalysis.EntryPointMethod(?method),
+  Method_DeclaringType(?method, ?cls),
+  (Method_Annotation(?method, "org.springframework.web.bind.annotation.ResponseBody");
+   Type_Annotation(?cls, "org.springframework.web.bind.annotation.RestController")),
+  Method_ReturnType(?method, ?type),
+  mainAnalysis.ApplicationConcreteType(?type).

@@ -1,0 +1,49 @@
+// jackee/spring/spring.dl: Spring Framework: stereotype beans, configuration classes, lifecycle
+// callbacks.
+
+MockObjectTypeAnnotation("org.springframework.stereotype.Component").
+MockObjectTypeAnnotation("org.springframework.stereotype.Service").
+MockObjectTypeAnnotation("org.springframework.stereotype.Repository").
+MockObjectTypeAnnotation("org.springframework.context.annotation.ComponentScan").
+MockObjectTypeAnnotation("org.springframework.context.annotation.Configuration").
+
+EntryPointClassAnnotation("org.springframework.context.annotation.Configuration").
+
+BeanStereotypeAnnotation("org.springframework.stereotype.Component").
+BeanStereotypeAnnotation("org.springframework.stereotype.Service").
+BeanStereotypeAnnotation("org.springframework.stereotype.Repository").
+BeanStereotypeAnnotation("org.springframework.stereotype.Controller").
+
+FrameworkCallbackAnnotation("org.springframework.context.annotation.Bean").
+FrameworkCallbackAnnotation("org.springframework.context.event.EventListener").
+FrameworkCallbackAnnotation("org.springframework.scheduling.annotation.Scheduled").
+FrameworkCallbackAnnotation("org.springframework.scheduling.annotation.Async").
+
+.decl isSpringApplication(?value:number)
+
+isSpringApplication(1) :-
+  isClassType(?type),
+  match("org[.]springframework[.]context.*", ?type).
+
+.decl ApplicationListener(?type:Type)
+
+ApplicationListener(?type) :-
+  mainAnalysis.ApplicationConcreteType(?type),
+  basic.SubtypeOf(?type, "org.springframework.context.ApplicationListener").
+
+FrameworkInstantiatedType(?type) :- isClassType(?type), ApplicationListener(?type).
+EntryPointClass(?type) :- mainAnalysis.ApplicationConcreteType(?type), ApplicationListener(?type).
+
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  (XMLNodeAttribute(?XMLFile, ?nodeId, _, "init-method", "init-method", ?simpleName);
+   XMLNodeAttribute(?XMLFile, ?nodeId, _, "destroy-method", "destroy-method", ?simpleName)),
+  Method_SimpleName(?method, ?simpleName),
+  Method_DeclaringType(?method, ?class),
+  XMLNodeAttribute(?XMLFile, ?nodeId, _, "class", "class", ?class).
+
+mainAnalysis.EntryPointMethod(?method) :-
+  ApplicationMethod(?method),
+  basic.SubtypeOf(?class, "org.springframework.beans.factory.InitializingBean"),
+  Method_DeclaringType(?method, ?class),
+  Method_SimpleName(?method, "afterPropertiesSet").
