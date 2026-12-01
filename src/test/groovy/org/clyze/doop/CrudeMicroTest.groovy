@@ -18,8 +18,8 @@ class CrudeMicroTest extends DoopSpec {
         when:
         String id = 'antlr-micro'
         // First run 'micro' analysis.
-        List<String> baseArgs = ['-i', Artifacts.ANTLR_JAR, '-a', 'micro', '--id', id, '--dacapo', '--stats', 'none', '--fact-gen-cores', '1', '--platform', 'java_7']
-        Main.main((String[])(baseArgs + souffleInterpreter))
+        List<String> baseArgs = ['-i', Artifacts.ANTLR_JAR, '-l', Artifacts.ANTLR_DEPS_JAR, '--tamiflex', Artifacts.ANTLR_TAMIFLEX, '--main', 'Harness', '-a', 'micro', '--id', id, '--stats', 'none', '--fact-gen-cores', '1', '--platform', 'java_8']
+        Main.main2((String[])(baseArgs + souffleInterpreter))
         Analysis analysis = Main.analysis
         // Then, run 'self-contained' analysis on the same facts using a different output directory.
         File selfContainedIn  = new File(analysis.outDir, 'database')
@@ -31,12 +31,12 @@ class CrudeMicroTest extends DoopSpec {
                                Doop.souffleLogicPath + '/analyses/micro/self-contained.dl'] as String[], 'SELF-CONTAINED')
 
         then:
-        relationHasApproxSize(analysis, "ArrayIndexPointsTo", 7497)
-        relationHasApproxSize(analysis, "Assign", 32658)
-        relationHasApproxSize(analysis, "CallGraphEdge", 13873)
-        relationHasApproxSize(analysis, "InstanceFieldPointsTo", 539551)
-        relationHasApproxSize(analysis, "StaticFieldPointsTo", 783)
-        relationHasApproxSize(analysis, "VarPointsTo", 624730)
+        relationHasApproxSize(analysis, "ArrayIndexPointsTo", 20710)
+        relationHasApproxSize(analysis, "Assign", 38454)
+        relationHasApproxSize(analysis, "CallGraphEdge", 16663)
+        relationHasApproxSize(analysis, "InstanceFieldPointsTo", 1036084)
+        relationHasApproxSize(analysis, "StaticFieldPointsTo", 2986)
+        relationHasApproxSize(analysis, "VarPointsTo", 2632426)
         assert (new File(selfContainedOut, 'Reachable.csv')).exists()
     }
 }

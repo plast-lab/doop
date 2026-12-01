@@ -12,7 +12,6 @@ class TestLightReflection extends DoopSpec {
     def "Server analysis test 016 (light reflection glue)"() {
         when:
         List options = ["--light-reflection-glue",
-                        "--thorough-fact-gen",
                         "--platform", "java_8"] + sanityOpts
         Analysis analysis = analyzeBuiltinTest("016-reflection",
                                                options,

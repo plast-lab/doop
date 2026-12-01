@@ -162,7 +162,13 @@ class Doop {
 					boolean filtered = filter ? filter.call(option) : true
 					if (filtered) {
 						if (option.argName) {
-							option.value = (value != "null" ? value : null)
+							if (value == "null")
+								option.value = null
+							else if (option.multipleValues)
+								// A list option (--main, --entry-points, ...): its values separated by spaces.
+								option.value = value.trim().split(/\s+/) as List<String>
+							else
+								option.value = value
 						} else {
 							option.value = Boolean.parseBoolean(value)
 						}

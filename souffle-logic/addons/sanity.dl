@@ -285,7 +285,28 @@ DifferentInstructionsSameIndex(?insn1, ?insn2, ?idx) :-
   Instruction_Method(?insn2, ?method),
   Instruction_Index(?insn1, ?idx),
   Instruction_Index(?insn2, ?idx),
-  ?insn1 != ?insn2.
+  ?insn1 != ?insn2,
+  !isExceptionHandler(?insn1),
+  !isAssignPhantomInvoke(?insn1), !isAssignPhantomInvoke(?insn2).
+DifferentInstructionsSameIndex(?insn1, ?insn2, ?idx) :-
+  Instruction_Method(?insn1, ?method),
+  Instruction_Method(?insn2, ?method),
+  Instruction_Index(?insn1, ?idx),
+  Instruction_Index(?insn2, ?idx),
+  isExceptionHandler(?insn1),
+  !isExceptionHandler(?insn2),
+  !isAssignPhantomInvoke(?insn2).
+// An AssignPhantomInvoke is not an instruction of its own: it marks a statement
+// that calls a method of a phantom class, written with the statement's index.
+// An exception handler's index is that of its handler code, which several
+// handlers share when one protected region is split into ranges (javac does
+// so for synchronized blocks and try/finally: the handler also covers its own
+// monitor exit). Handlers are duplicates only if they also agree on the type
+// and the range they cover.
+DifferentInstructionsSameIndex(?handler1, ?handler2, ?idx) :-
+  _ExceptionHandler(?handler1, ?method, ?idx, ?type, ?begin, ?end),
+  _ExceptionHandler(?handler2, ?method, ?idx, ?type, ?begin, ?end),
+  ?handler1 != ?handler2.
 
 .decl Duplicate_StoreArrayIndex_Base(?insn:Instruction, ?base1:Var, ?base2:Var)
 .output Duplicate_StoreArrayIndex_Base

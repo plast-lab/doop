@@ -151,16 +151,18 @@ The main command line options are described in the `README.md` file:
 
 ### Analyze the Dacapo Benchmarks suite {#dacapo}
 
-Doop provides special handling of the [DaCapo Benchmarks suite](http://dacapobench.org/). You can check the `README` file for
-more information on how to acquire those benchmarks.
+The [DaCapo benchmarks](http://dacapobench.org/) (2006, 9.12 "Bach" and Chopin) are
+in [doop-benchmarks](https://github.com/plast-lab/doop-benchmarks), each suite with a
+`doop-args.sh` that prints the arguments that analyze a benchmark the way DaCapo runs
+it: from the DaCapo harness, with every `main()` of the program an entry point, the
+benchmark's TamiFlex log, its application regex and its Java platform. For example:
 
-For example, in order to analyze a DaCapo 2006 benchmark we could issue the following:
+    $ ./doop -a context-insensitive $(../doop-benchmarks/dacapo-bach/doop-args.sh avrora)
 
-    $ ./doop -a context-insensitive -i benchmarks/dacapo-2006/antlr.jar --dacapo
-
-Respectively, for a DaCapo Bach benchmark we could issue the following:
-
-    $ ./doop -a context-insensitive -i benchmarks/dacapo-bach/avrora/avrora.jar --dacapo-bach
+`doop-args.sh BENCHMARK --no-tamiflex` leaves the TamiFlex log out (fewer reflective
+calls resolved; the harness's driver is still an entry point). The former
+`--dacapo` and `--dacapo-bach` options have been removed: Doop stops with an error
+that shows these commands.
 
 
 ## Design and Implementation {#design}

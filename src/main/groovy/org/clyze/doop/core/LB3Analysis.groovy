@@ -243,9 +243,6 @@ class LB3Analysis extends DoopAnalysis {
 			cpp.includeAtStart("${outDir}/addons.logic", "${outDir}/open-programs.logic")
 		}
 
-		if (options.DACAPO.value || options.DACAPO_BACH.value)
-			cpp.includeAtStart("${outDir}/addons.logic", "${Doop.lbLogicPath}/addons/dacapo/rules.logic", commonMacros)
-
 		if (options.TAMIFLEX.value) {
 			cpp.preprocess("${outDir}/tamiflex-declarations.logic", "${Doop.lbLogicPath}/addons/tamiflex/declarations.logic")
 			cpp.preprocess("${outDir}/tamiflex-delta.logic", "${Doop.lbLogicPath}/addons/tamiflex/delta.logic")

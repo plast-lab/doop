@@ -54,8 +54,12 @@ class DexDriver extends Driver<DexBackedClassDef> {
 
     @Override
     protected Runnable getFactGenRunnable() {
+        // The task's own group: the driver starts a new _tmpClassGroup as soon as
+        // the task is submitted, so reading the field when the task runs would
+        // process another task's (or a still-filling) group, losing classes.
+        java.util.Set<DexBackedClassDef> group = _tmpClassGroup;
         return () -> {
-            for (DexBackedClassDef dexClass : _tmpClassGroup) {
+            for (DexBackedClassDef dexClass : group) {
                 String className = TypeUtils.raiseTypeId(dexClass.getType());
                 java.getArtifactScanner().registerArtifactClass(apkName, className, dexEntry, dexClass.getSize());
                 DexClassFactWriter classWriter = new DexClassFactWriter(db, dexParams);

@@ -851,7 +851,6 @@
   .decl Temp1(?hctx:MayHeapContext, ?heap:HeapAllocation, ?ap:AccessPath, ?ctx:MayContext, ?insn:Instruction)
   .output Temp1
 
-  Temp1(?hctx, ?heap, ?ap, ?ctx, ?insn),
   AccessPathMayPointTo(?hctx, ?heap, ?ap, ?ctx, ?insn) :-
     Before_AccessPathMayPointTo(?hctx, ?heap, ?ap, ?ctx, ?insn),
     SingleFieldAccessPath(?fld, ?ap),
@@ -859,6 +858,14 @@
     !CalleeMayAssignField(?fld, ?ctx, ?insn),
     !CalleeHasUnresolvedInvocation(?ctx, ?insn).
    .plan 1: (2,1,3)
+
+  // Temp1 is not recursive, so it cannot share the rule (and its plan) above.
+  Temp1(?hctx, ?heap, ?ap, ?ctx, ?insn) :-
+    Before_AccessPathMayPointTo(?hctx, ?heap, ?ap, ?ctx, ?insn),
+    SingleFieldAccessPath(?fld, ?ap),
+    MayCallGraphEdge_Prev(_, _, ?ctx, ?insn),
+    !CalleeMayAssignField(?fld, ?ctx, ?insn),
+    !CalleeHasUnresolvedInvocation(?ctx, ?insn).
 
   .decl Temp2(?hctx:MayHeapContext, ?heap:HeapAllocation, ?ap:AccessPath, ?ctx:MayContext, ?insn:Instruction)
   .output Temp2
@@ -1098,8 +1105,7 @@
   CalleeFromSameCallsite(?calleeCtx, ?meth1, ?meth2) :-
     MayCallGraphEdge_Prev(?calleeCtx, ?meth1, ?callerCtx, ?invo),
     MayCallGraphEdge_Prev(?calleeCtx, ?meth2, ?callerCtx, ?invo),
-    ord(?meth1) < ord(?meth2).
-   .plan 1: (2,1)
+    ?meth1 < ?meth2.
 
   .decl FirstCalleeFromCallsite(?calleeCtx:MayContext, ?meth:Method)
   FirstCalleeFromCallsite(?calleeCtx, ?meth) :-
@@ -1110,8 +1116,7 @@
   NotNextCalleeFromCallsite(?calleeCtx, ?meth, ?methNext) :-
     CalleeFromSameCallsite(?calleeCtx, ?meth, ?methNext),
     CalleeFromSameCallsite(?calleeCtx, ?meth, ?methOther),
-    ord(?methOther) < ord(?methNext).
-   .plan 1: (2,1)
+    ?methOther < ?methNext.
 
   .decl NextCalleeFromCallsite(?calleeCtx:MayContext, ?meth:Method, ?methNext:Method)
   NextCalleeFromCallsite(?calleeCtx, ?meth, ?methNext) :-
@@ -2054,7 +2059,7 @@ _StoreInstanceFieldInMethod(?storeInsn, ?meth) :-
 InstanceStoreInSameMethod(?storeInsn1, ?storeInsn2, ?meth) :-
   _StoreInstanceFieldInMethod(?storeInsn1, ?meth),
   _StoreInstanceFieldInMethod(?storeInsn2, ?meth),
-  ord(?storeInsn1) < ord(?storeInsn2).
+  Instruction_Index(?storeInsn1, ?storeInsn1Idx), Instruction_Index(?storeInsn2, ?storeInsn2Idx), ?storeInsn1Idx < ?storeInsn2Idx.
 
 .decl FirstInstanceStoreInMethod(?storeInsn:Instruction, ?meth:Method)
 FirstInstanceStoreInMethod(?storeInsn, ?meth) :-
@@ -2065,7 +2070,7 @@ FirstInstanceStoreInMethod(?storeInsn, ?meth) :-
 NotNextInstanceStoreInSameMethod(?storeInsn1, ?storeInsn2, ?meth) :-
   InstanceStoreInSameMethod(?storeInsn1, ?storeInsn2, ?meth),
   InstanceStoreInSameMethod(?storeInsn1, ?storeInsnOther, ?meth),
-  ord(?storeInsnOther) < ord(?storeInsn2).
+  Instruction_Index(?storeInsnOther, ?storeInsnOtherIdx), Instruction_Index(?storeInsn2, ?storeInsn2Idx), ?storeInsnOtherIdx < ?storeInsn2Idx.
 
 .decl NextInstanceStoreInSameMethod(?storeInsn1:Instruction, ?storeInsn2:Instruction, ?meth:Method)
 NextInstanceStoreInSameMethod(?storeInsn1, ?storeInsn2, ?meth) :-
@@ -2087,7 +2092,7 @@ InvocationInSameMethod(?invo1, ?invo2, ?meth) :-
   _ReasonableMethod(?meth),
   MethodInvocation_Method(?invo1, ?meth),
   MethodInvocation_Method(?invo2, ?meth),
-  ord(?invo1) < ord(?invo2).
+  Instruction_Index(?invo1, ?invo1Idx), Instruction_Index(?invo2, ?invo2Idx), ?invo1Idx < ?invo2Idx.
 
 .decl FirstInvocationInMethod(?invo:Instruction, ?meth:Method)
 FirstInvocationInMethod(?invo, ?meth) :-
@@ -2100,7 +2105,7 @@ NotNextInvocationInSameMethod(?invo1, ?invo2, ?meth) :-
   _ReasonableMethod(?meth),
   InvocationInSameMethod(?invo1, ?invo2, ?meth),
   InvocationInSameMethod(?invo1, ?invoOther, ?meth),
-  ord(?invoOther) < ord(?invo2).
+  Instruction_Index(?invoOther, ?invoOtherIdx), Instruction_Index(?invo2, ?invo2Idx), ?invoOtherIdx < ?invo2Idx.
 
 .decl NextInvocationInSameMethod(?invo1:Instruction, ?invo2:Instruction, ?meth:Method)
 NextInvocationInSameMethod(?invo1, ?invo2, ?meth) :-

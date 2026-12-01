@@ -14,8 +14,7 @@ class AndroidTests extends DoopSpec {
 	static List defaultArgs = [
 		"--timeout", "30",
 		"--server-logic", "--gen-opt-directives", "--sarif",
-		"--generate-jimple",
-		"--thorough-fact-gen"
+		"--generate-jimple"
 	]
 
 	// @spock.lang.Ignore
@@ -28,7 +27,7 @@ class AndroidTests extends DoopSpec {
 					 "--platform", "android_25_fulljars",
 					 "--id", "test-android-androidterm",
 					 "--keep-spec", keepSpec, "-Ldebug"] + defaultArgs + sanityOpts
-		Main.main((String[])args)
+		Main.main2((String[])args)
 		Analysis analysis = Main.analysis
 
 		then:
@@ -55,7 +54,7 @@ class AndroidTests extends DoopSpec {
 					 "--no-standard-exports",
 					 "--Xlow-mem", "-Ldebug"] + defaultArgs
 
-		Main.main((String[])args)
+		Main.main2((String[])args)
 		Analysis analysis = Main.analysis
 
 		then:
@@ -88,7 +87,7 @@ class AndroidTests extends DoopSpec {
 					 "--platform", "android_25_fulljars",
 					 "--id", "test-android-phonograph-types-only",
 					 "--scan-native-code", "--simulate-native-returns"] + defaultArgs + sanityOpts
-		Main.main((String[])args)
+		Main.main2((String[])args)
 		Analysis analysis = Main.analysis
 
 		then:
@@ -119,7 +118,7 @@ class AndroidTests extends DoopSpec {
 					 "--id", "test-android-signal-types-only",
 					 "--scan-native-code", "--simulate-native-returns",
 					 "-Ldebug"] + defaultArgs + sanityOpts
-		Main.main((String[])args)
+		Main.main2((String[])args)
 		Analysis analysis = Main.analysis
 
 		then:
@@ -164,8 +163,8 @@ class AndroidTests extends DoopSpec {
 					 "--featherweight-analysis",
 					 "--heapdl-file", Artifacts.ANDROIDTERM_HPROF,
 					 "--id", "test-android-androidterm-fw-heapdl",
-					 "--thorough-fact-gen", "-Ldebug"] + defaultArgs
-		Main.main((String[])args)
+					 "-Ldebug"] + defaultArgs
+		Main.main2((String[])args)
 		Analysis analysis = Main.analysis
 
 		then:
@@ -186,12 +185,14 @@ class AndroidTests extends DoopSpec {
                      "--platform", "android_25_fulljars",
                      "--id", id, "--facts-only",
                      "--Xdex", "-Ldebug"] + testExports + mode
-        Main.main((String[])args)
+        Main.main2((String[])args)
         Analysis analysis = Main.analysis
 
         then:
-        // We only test if the front end does not fail.
-        true == true
+        // Every class of the APK (no application regex: all 181 are application
+        // classes), in every run (the dex front end used to lose classes to a
+        // race between its tasks).
+        new File(analysis.factsDir, "ApplicationClass.facts").readLines().size() == 181
 
         where:
         mode << [[], ["--Xisolate-fact-generation"]]

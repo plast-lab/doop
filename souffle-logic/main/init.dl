@@ -1,10 +1,12 @@
 #include "class-initialization.dl"
 #include "finalization.dl"
+#include "concrete-implementations.dl"
 #include "implicit-reachable.dl"
 #include "native.dl"
 #include "reference.dl"
 #include "string-constants.dl"
 #include "threads.dl"
+#include "enum-constants.dl"
 
 #if defined(HEAPDLS) || defined(IMPORT_DYNAMIC_FACTS)
 #include "dynamicanalysis.dl"

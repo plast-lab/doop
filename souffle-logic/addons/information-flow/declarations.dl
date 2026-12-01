@@ -20,6 +20,17 @@
 #define CONTEXT mainAnalysis.configuration.Context
 #endif // DISABLE_POINTS_TO
 
+// Reachable methods, with and without their context. Without points-to reasoning
+// (the data-flow analysis) there is no call graph: every method takes part, under
+// a single context.
+#ifdef DISABLE_POINTS_TO
+#define ReachableInContextMacro(ctx, method) isMethod(method), ctx = "<<no-context>>"
+#define ReachableMethodMacro(method) isMethod(method)
+#else
+#define ReachableInContextMacro(ctx, method) mainAnalysis.ReachableContext(ctx, method)
+#define ReachableMethodMacro(method) mainAnalysis.ReachableContext(_, method)
+#endif // DISABLE_POINTS_TO
+
 // Taint sources. Named by the POSITION of the tainted data, after Doop's own fact
 // names (AssignReturnValue, FormalParam): what a call site sees vs. what a method
 // sees from the inside. Every method-keyed source is expanded to all overriding
@@ -29,25 +40,59 @@
 //
 // Return source (caller side): at every reachable call to ?method, the variable
 // receiving the result is tainted.
+//   Example: `String user = request.getParameter("name")` -- `user` is tainted:
+//   TaintSourceReturn("web", "<javax.servlet.ServletRequest: java.lang.String getParameter(java.lang.String)>").
+// Nothing inside the method is tainted, and the method needs no body: the addon
+// mints a stand-in object and puts it in the points-to set of `user`, and also
+// marks every real object `user` already points to.
 .decl TaintSourceReturn(?label:InformationLabel, ?method:Method)
+
 // Formal-parameter source (callee side): formal ?index of ?method is tainted in
 // every context where ?method is reachable, with or without a visible call site.
 // Models an unmodeled caller (framework/container) passing tainted data into the
 // method -- the entry-point shape that return-only sources cannot express.
+//   Example: `@GET Response find(@QueryParam("q") String query)` -- `query` is
+//   tainted although nothing in the analysed code calls `find`:
+//   TaintSourceFormalParam("web", 0, "<app.SearchResource: javax.ws.rs.core.Response find(java.lang.String)>").
+// The stand-in is placed directly in the formal, in the method's own reachable
+// contexts; no actual-to-formal edge is needed. Reference-typed formals only.
 .decl TaintSourceFormalParam(?label:InformationLabel, ?index:number, ?method:Method)
+
 // Actual-parameter source (caller side): at every reachable call to ?method, the
 // actual at ?index is tainted -- the call FILLED the object the caller passed in
 // (InputStream.read(byte[]), DatagramSocket.receive(packet)).
+//   Example: `in.read(buffer)` where `in` is a socket stream -- `buffer` is
+//   tainted after the call, in the caller:
+//   TaintSourceActualParam("net", 0, "<java.io.InputStream: int read(byte[])>").
+// The return value (the byte count) is not tainted; the object passed at index 0
+// is. The method needs no body: the stand-in goes into the points-to set of the
+// actual at the call site, and the real objects it holds are marked.
 .decl TaintSourceActualParam(?label:InformationLabel, ?index:number, ?method:Method)
+
 // Base source (caller side): at every reachable call to ?method, the receiver
 // variable is tainted -- the call filled the object it was invoked on. In bytecode
 // a constructor is a void call on the fresh object, so this is how "the constructed
 // object is a source" is said (new Socket(host, port), props.load(in)).
+//   Example: `Properties settings = new Properties(); settings.load(configStream)`
+//   -- `settings` is tainted after the call, in the caller:
+//   TaintSourceBase("config", "<java.util.Properties: void load(java.io.InputStream)>").
+// The whole receiver object is the source, not a field of it. For a constructor
+// the receiver is the fresh object itself, so `new Socket(host, port)` taints the
+// Socket with TaintSourceBase on `<java.net.Socket: void <init>(java.lang.String,int)>`.
 .decl TaintSourceBase(?label:InformationLabel, ?method:Method)
+
 // This source (callee side): `this` of ?method is tainted in every context where
 // ?method is reachable -- the receiver was built from untrusted data by an
 // unmodeled caller (a deserialized request object's validate()).
+//   Example: `class OrderRequest { void validate() { check(this.customerId); } }`
+//   where the framework deserializes the request body into an OrderRequest and
+//   calls `validate` -- `this` is tainted inside `validate`:
+//   TaintSourceThis("web", "<app.OrderRequest: void validate()>").
+// Nothing at a call site is involved: the stand-in is placed in `this` in the
+// method's own reachable contexts, so every field read off `this` sees it. The
+// callee-side twin of TaintSourceBase.
 .decl TaintSourceThis(?label:InformationLabel, ?method:Method)
+
 // Field source (neither side): the CONTENTS of ?field are tainted -- data written
 // into it from outside the analyzed program (injected configuration, a bean
 // property set by a container, deserialization, native code). One mock object per
@@ -55,7 +100,14 @@
 // the field sees it whether or not the program ever stores into the field; and
 // whatever Markable objects the field holds are marked as well. Source id = the
 // field signature.
+//   Example: `@QueryParam("page") String pageNumber;` on a JAX-RS resource, filled
+//   by the runtime before each request -- every load of the field is tainted:
+//   TaintSourceField("web", "<app.ListResource: java.lang.String pageNumber>").
+// No store to the field is needed in the analysed code; the stand-in sits in the
+// field for every base object a reachable load dereferences (or in the static
+// field once).
 .decl TaintSourceField(?label:InformationLabel, ?field:Field)
+
 // Type source (neither side): every object whose type is ?type or a subtype is
 // tainted, wherever it was allocated -- for framework objects that reach the
 // program through too many paths to list (HttpServletRequest). Mark half:
@@ -65,6 +117,14 @@
 // analysed code -- formals of reachable methods declared as the type, fields
 // declared as the type, and results of calls whose declared target has no body.
 // Source id = the type for both halves.
+//   Example: `void doGet(HttpServletRequest request, HttpServletResponse response)`
+//   -- `request` is tainted in `doGet`, as is the result of every
+//   `request.getXxx()` whose target has no body, and every field or formal
+//   anywhere that is declared as the type or a subtype (HttpServletRequestWrapper):
+//   TaintSourceType("web", "javax.servlet.http.HttpServletRequest").
+// One entry replaces listing every getter and every entry point that receives the
+// request; the cost is that any object of the type counts, including ones the
+// application builds itself.
 .decl TaintSourceType(?label:InformationLabel, ?type:Type)
 
 // Taint sinks, named by the POSITION of the data that must not be tainted. A
@@ -74,24 +134,56 @@
 // target: a sink declared on an interface method would otherwise be silent.
 // Actual-parameter sink: at every reachable call to ?method, the actual at ?index
 // is a sink.
+//   Example: `response.sendRedirect(target)` -- a tainted `target` is a leak at
+//   the call site (open redirect):
+//   TaintSinkActualParam("web", 0, "<javax.servlet.http.HttpServletResponse: void sendRedirect(java.lang.String)>").
+// The finding's site is the call; its value is the tainted object the actual holds.
+// Declared on the interface method, it fires for every implementation, since a
+// reachable call is matched by its resolved target.
 .decl TaintSinkActualParam(?label:InformationLabel, ?index:number, ?method:Method)
+
 // Convenience: every actual of every reachable call to ?method is a sink
 // (expands to TaintSinkActualParam for each formal index).
+//   Example: `logger.info(format, user, address)` -- any tainted argument is a
+//   leak (sensitive data written to the log), whichever position it is in:
+//   TaintSinkAnyActualParam("log", "<org.slf4j.Logger: void info(java.lang.String,java.lang.Object,java.lang.Object)>").
+// Saves one entry per index for methods whose every parameter is sensitive;
+// the findings are the same as the expanded TaintSinkActualParam rows.
 .decl TaintSinkAnyActualParam(?label:InformationLabel, ?method:Method)
+
 // Base sink: at every reachable call to ?method, the receiver variable is a sink.
+//   Example: `statement.execute()` on a `PreparedStatement` built from a tainted
+//   query string -- a tainted `statement` is a leak at the call (SQL injection
+//   carried by the object, not by an argument):
+//   TaintSinkBase("sql", "<java.sql.Statement: boolean execute()>").
+// The receiver object itself must be tainted; the mirror of TaintSourceBase.
 .decl TaintSinkBase(?label:InformationLabel, ?method:Method)
+
 // Return sink: whatever ?method hands back must not be tainted. The operand of
 // each of its non-void return instructions is a sink, in every context where
 // the method is reachable; the finding's site is the return instruction.
+//   Example: `public String toString() { return "User(" + password + ")"; }` --
+//   a tainted operand of any `return` in the method is a leak (secret escaping
+//   through a value every caller may print or log):
+//   TaintSinkReturn("secret", "<app.User: java.lang.String toString()>").
+// Callee-side: no call site is needed, the method only has to be reachable.
 .decl TaintSinkReturn(?label:InformationLabel, ?method:Method)
+
 // Field-store sink: storing a tainted value into ?field is a leak. The stored
 // operand of every reachable store to the field (instance or static) is a sink;
 // the finding's site is the store instruction. As with every sink, the STORED
 // object itself must be tainted: a clean container with tainted contents is not.
+//   Example: `this.lastQuery = query;` in a class whose state is serialized to the
+//   session store -- a tainted `query` stored into the field is a leak:
+//   TaintSinkField("session", "<app.SearchState: java.lang.String lastQuery>").
+// The finding's site is the store instruction. The mirror of TaintSourceField:
+// there the field's contents come from outside, here they must not go outside.
 .decl TaintSinkField(?label:InformationLabel, ?field:Field)
+
 // A sink position, resolved: ?var in ?ctx must not hold taint; ?site is the
 // instruction reported in the finding (the call, return or store).
 .decl TaintSinkVar(?label:InformationLabel, ?site:Instruction, ?ctx:CONTEXT, ?var:Var)
+
 // Sanitizer: taint does not survive the method's RESULT. Enforced in the base
 // analysis (main/context-sensitivity.dl, return edge): no MOCK value flows from a
 // sanitizer's return into the caller's result variable -- taint stand-ins, but
@@ -101,27 +193,35 @@
 // Nov 11): the body is analysed with what it is given, so a sanitizer that stores
 // or sinks its input is still reported. Whole-method, label-blind.
 .decl TaintSanitizer(?method:Method)
+
 // Taint transfers through (unanalyzed or summarized) methods, named
 // TaintTransfer<From>To<To> by the positions at the call site.
 // Tainted receiver -> result.
 .decl TaintTransferBaseToReturn(?method:Method)
+
 // Tainted receiver -> every actual. (App-gated: call site must be in app code.)
 .decl TaintTransferBaseToActualParam(?method:Method)
+
 // Tainted actual at ?index -> receiver. Fires ONLY when the call's result is
 // unused, and only for heap-allocated receivers.
 .decl TaintTransferActualParamToBase(?index:number, ?method:Method)
+
 // Tainted ELEMENTS of the array actual at ?index -> receiver.
 .decl TaintTransferActualParamElementsToBase(?index:number, ?method:Method)
+
 // Tainted ELEMENTS of the array actual at ?index -> result: the varargs string
 // builders (String.format, String.join). (App-gated, like ActualParamToReturn.)
 .decl TaintTransferActualParamElementsToReturn(?index:number, ?method:Method)
+
 // Any tainted actual -> result. (App-gated.)
 .decl TaintTransferActualParamToReturn(?method:Method)
+
 // "Mock" variants of the two *ToReturn transfers: not app-gated, and the fresh
 // taint value is typed by the result variable's declared type. Near-duplicates
 // of the plain forms; merge candidates.
 .decl TaintTransferBaseToReturnMock(?meth:Method)
 .decl TaintTransferActualParamToReturnMock(?meth:Method)
+
 // Scope modifier: every transfer declared on ?method fires only at call sites in
 // APPLICATION code, whatever the transfer kind. For summaries of JDK string
 // builders: the JDK itself calls them on strings the context-insensitive heap
@@ -130,6 +230,7 @@
 // (measured on msgpack: +5 findings under the profile's label, see
 // taint-limitations.md section C).
 .decl TaintTransferAppOnly(?method:Method)
+
 // Scope modifiers for sources and sinks: ?method is a source (sink) only where
 // APPLICATION code calls it; for the body-position kinds (formal-parameter and
 // this sources, return and field-store sinks) only when ?method itself is
@@ -150,6 +251,7 @@
 
 .decl MethodInvocationInContext(?ctx:CONTEXT, ?invocation:MethodInvocation, ?tomethod:Method)
 .decl MethodInvocationInContextInApplication(?ctx:CONTEXT, ?invocation:MethodInvocation, ?method:Method)
+
 // The call sites where a source / sink declared on ?method fires, and the
 // contexts in which a body-position source / sink inside ?method is active:
 // every reachable one, or only the application ones under the AppOnly flags.
@@ -163,10 +265,12 @@
 .decl VarIsTaintedFromVar(?type:Type, ?ctx1:CONTEXT, ?var1:Var, ?ctx2:CONTEXT, ?var2:Var)
 .decl VarIsTaintedFromVarIndex(?base:Var, ?ctx1:CONTEXT, ?param:Var)
 .decl TaintTransferMethodInvocationInContext(?ctx:CONTEXT, ?index:number, ?invocation:MethodInvocation)
+
 // The call sites where a transfer on ?method may fire: every reachable one, or
 // only the application ones when TaintTransferAppOnly says so.
 .decl TaintTransferMethod(?method:Method)
 .decl TaintTransferSite(?ctx:CONTEXT, ?invocation:MethodInvocation, ?method:Method)
+
 // ?site is the sink's instruction: a call for the actual-parameter and base
 // sinks, a return instruction for a return sink, a store for a field sink.
 .decl LeakingTaintedInformation(?fromLabel:InformationLabel, ?toLabel:InformationLabel, ?ctx:CONTEXT,
@@ -180,6 +284,7 @@
 .decl TaintedValue(?value:Value)
 
 .decl SourceFromTaintedValue(?value:Value, ?id:symbol)
+
 // A value that may CARRY a taint mark directly (as opposed to a minted taint
 // stand-in placed next to it): a real heap allocation that is not merged into,
 // and is not, a shared representative (<<string-constant>>, <<string-builder>>,
@@ -190,6 +295,7 @@
 // <prim-conv>) are markable too; <prim-const> objects are shared by constant and
 // are not.
 .decl Markable(?value:Value)
+
 // The Markable objects the method-keyed sources (Return, FormalParam,
 // ActualParam, Base, This) may mark: those allocated in APPLICATION code (under
 // model-primitives, also the primitive mocks of application sites). A library
@@ -197,6 +303,7 @@
 // context-insensitive heap, so a mark on it would be a program-wide taint; the
 // mock placed at the position covers that case instead.
 .decl AppMarkable(?value:Value)
+
 // (ApplicationAllocation -- an allocation in application code -- is Doop's own
 // fact-level relation, facts/imports.dl; the mutating transfers negate it.)
 .decl TaintedValueTransferred(?declaringType:Type, ?id:symbol, ?type:Type, ?value:Value)

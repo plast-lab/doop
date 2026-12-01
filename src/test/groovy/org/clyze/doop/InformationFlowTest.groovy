@@ -22,13 +22,13 @@ class InformationFlowTest extends DoopSpec {
                      "--information-flow-extra-controls", "7878787878,android.widget.EditText,2131296798",
                      "--id", "test-android-androidterm-information-flow",
                      "--generate-jimple", "-Ldebug"] + testExports
-        Main.main((String[])args)
+        Main.main2((String[])args)
         Analysis analysis = Main.analysis
 
         then:
         isSensitiveLayoutControl(analysis, '7878787878', 'android.widget.EditText')
-        relationHasApproxSize(analysis, "AppTaintedVar", 2663)
-        relationHasApproxSize(analysis, "AppTaintedVarPointsTo", 82178)
+        relationHasApproxSize(analysis, "AppTaintedVar", 2375)
+        relationHasApproxSize(analysis, "AppTaintedVarPointsTo", 39388)
     }
 
     // @spock.lang.Ignore
@@ -36,7 +36,7 @@ class InformationFlowTest extends DoopSpec {
     def "Test all information flow profiles"(String profile) {
         when:
         // Some profiles may not support full stats or server logic.
-        Main.main((String[])(['-i', Artifacts.HELLO_JAR,
+        Main.main2((String[])(['-i', Artifacts.HELLO_JAR,
                               '-a', 'context-insensitive', '-Ldebug', '--dry-run',
                               '--souffle-mode', 'translated',
                               '--id', "dry-run-infoflow-${profile}", '--cache']))

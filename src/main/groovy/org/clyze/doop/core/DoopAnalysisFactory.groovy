@@ -8,8 +8,13 @@ import org.apache.commons.io.FilenameUtils
 import org.clyze.analysis.*
 import org.clyze.doop.common.DoopErrorCodeException
 import org.clyze.doop.util.PackageUtil
+import org.clyze.doop.input.URLInputResolver
+import org.clyze.input.ChainResolver
 import org.clyze.input.DefaultInputResolutionContext
+import org.clyze.input.DirectoryResolver
+import org.clyze.input.FileResolver
 import org.clyze.input.InputResolutionContext
+import org.clyze.input.IvyResolver
 import org.clyze.input.PlatformManager
 import org.clyze.utils.CheckSum
 import org.clyze.utils.FileOps
@@ -144,7 +149,20 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 
 		// Initialize the environment used for executing commands
 		def commandsEnv = initExternalCommandsEnvironment(options)
-		createOutputDirectory(options)
+		File outDir = createOutputDirectory(options)
+
+		// Deployables (.war, Spring Boot jars) become the class path their class
+		// loader sees, before anything reads the inputs (app regex, jphantom,
+		// fact generation). The cache ID above is computed on the archives.
+		boolean cachedFacts = options.CACHE.value && (options.CACHE_DIR.value as File)?.exists()
+		if (!options.INPUT_ID.value && !cachedFacts && !options.PYTHON.value && !options.ANDROID.value) {
+			DeployableArchives.Result unpacked = DeployableArchives.unpack(
+				options.INPUTS.value as List<File>, options.LIBRARIES.value as List<File>, outDir)
+			if (unpacked.unpacked > 0) {
+				options.INPUTS.value = unpacked.inputs
+				options.LIBRARIES.value = unpacked.libraries
+			}
+		}
 
 		if (!options.INPUT_ID.value && !options.CACHE.value && !options.PYTHON.value) {
 			checkAppGlob(options)
@@ -353,6 +371,21 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		}
 
 		def analysisName = options.ANALYSIS.value
+		if (options.SOUND_MOCKING.value) {
+			log.warn "WARNING: --${options.SOUND_MOCKING.name} is deprecated and has no effect: mocking has a single mode."
+			options.SOUND_MOCKING.value = false
+		}
+		[options.DACAPO, options.DACAPO_BACH].each { opt ->
+			if (opt.value)
+				throw DoopErrorCodeException.error28(dacapoOptionRemoved(opt.name as String))
+		}
+		if (options.THOROUGH_FACT_GEN.value) {
+			log.warn "WARNING: --${options.THOROUGH_FACT_GEN.name} is deprecated and has no effect: classes named only in class constants are always resolved."
+			options.THOROUGH_FACT_GEN.value = false
+		}
+		if (options.RUN_JPHANTOM.value)
+			log.warn "WARNING: --${options.RUN_JPHANTOM.name} is deprecated and has no effect: JPhantom always complements the program."
+
 		if (analysisName == 'dependency-analysis' || options.SYMBOLIC_REASONING.value) {
 			log.debug "Enabling CFG analysis."
 			options.CFG_ANALYSIS.value = true
@@ -387,29 +420,6 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			throw DoopErrorCodeException.error29("Could not process platform ${platformName}, valid platforms are: ${availablePlatforms}")
 		}
 		
-		if (options.DACAPO.value || options.DACAPO_BACH.value) {
-			log.info "${options.DACAPO.value ? "dacapo" : "dacapo-bach"} option enabled, setting up the analysis for running a dacapo benchmark."
-			if (!options.INPUT_ID.value) {
-				def libraryPaths = context.libraries()
-				def inputJarName = context.inputs().first()
-				def deps = inputJarName.replace(".jar", "-deps.jar")
-				if (!(deps in libraryPaths)) {
-					libraryPaths << deps
-					context.resolve()
-					options.LIBRARIES.value = context.allLibraries
-				}
-
-				if (!options.TAMIFLEX.value)
-					options.TAMIFLEX.value = resolveAsInput(inputJarName.replace(".jar", "-tamiflex.log"))
-
-				def benchmark = FilenameUtils.getBaseName(inputJarName)
-				log.info "Running ${options.DACAPO.value ? "dacapo" : "dacapo-bach"} benchmark: $benchmark"
-			} else {
-				if (!options.TAMIFLEX.value)
-					options.TAMIFLEX.value = "dummy"
-			}
-		}
-
 		throwIfBothSet(options.INPUT_ID, options.FACTS_ONLY)
 		throwIfBothSet(options.INPUT_ID, options.CACHE)
 		throwIfBothSet(options.KEEP_SPEC, options.X_SYMLINK_INPUT_FACTS)
@@ -585,14 +595,15 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 							JarFile jarFile = new JarFile(jarPath)
 							try { 
 								//Try to read the main class from the manifest contained in the jar
-								main = jarFile.manifest?.mainAttributes?.getValue(Attributes.Name.MAIN_CLASS) as String
+								// (for a deployable, the entry point its launcher runs)
+								main = DeployableArchives.entryPoint(jarPath, jarFile.manifest)
 							}
 							catch (ZipException ex) {
 								throw DoopErrorCodeException.error30("Could not read jar file ${jarPath}: ${ex.message}")
 							}
 							if (main)
 								recordAutoMainClass(options, main)
-							else {
+							else if (DeployableArchives.kind(jarPath) == null) {
 								//Check whether the jar contains a class with the same name
 								def jarName = FilenameUtils.getBaseName(jarFile.name)
 								if (jarFile.getJarEntry("${jarName}.class"))
@@ -603,7 +614,6 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 
 			if (!options.MAIN_CLASS.value && !options.TAMIFLEX.value &&
 				!options.HEAPDLS.value && !options.ANDROID.value &&
-				!options.DACAPO.value && !options.DACAPO_BACH.value &&
 				analysisName != "data-flow") {
 				if (options.DISCOVER_MAIN_METHODS.value)
 					log.warn "WARNING: No main class was found. Using option --${options.DISCOVER_MAIN_METHODS.name} to discover main methods."
@@ -722,7 +732,10 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 	}
 
 	static DefaultInputResolutionContext newJavaDefaultInputResolutionContext() {
-		return new DefaultInputResolutionContext(DefaultInputResolutionContext.defaultResolver(new File(Doop.doopTmp)))
+		// The library's default chain, with URL inputs downloaded under their own
+		// file name (see URLInputResolver).
+		return new DefaultInputResolutionContext(new ChainResolver(new FileResolver(), new DirectoryResolver(),
+				new URLInputResolver(new File(Doop.doopTmp)), new IvyResolver()))
 	}
 
 	static File resolveAsInput(String filePath) {
@@ -854,4 +867,24 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 	}
 
 	static final Set<String> getAvailablePlatforms() { PlatformManager.ARTIFACTS_FOR_PLATFORM.keySet() }
+
+	/**
+	 * The error for the removed --dacapo/--dacapo-bach options: how to analyze a
+	 * DaCapo benchmark instead. The options used to model the harness; running them
+	 * silently as no-ops would analyze the benchmark without its harness, TamiFlex log
+	 * or application regex and give results nobody expects.
+	 */
+	static String dacapoOptionRemoved(String name) {
+		return """Option --${name} has been removed. Analyze a DaCapo benchmark with the arguments
+its suite's script in doop-benchmarks prints (the harness as the entry point, every
+main() of the program, the driver's entry points, the TamiFlex log, the application
+regex and the Java platform):
+
+    ./doop -a context-insensitive \$(\$DOOP_PLATFORMS_LIB/dacapo-2006/doop-args.sh antlr)
+    ./doop -a context-insensitive \$(\$DOOP_PLATFORMS_LIB/dacapo-bach/doop-args.sh avrora)
+    ./doop -a context-insensitive \$(\$DOOP_PLATFORMS_LIB/dacapo-chopin/doop-args.sh lusearch)
+
+Add --no-tamiflex after the benchmark to leave the TamiFlex log out.
+See the "DaCapo" section of doop-benchmarks/README.md."""
+	}
 }

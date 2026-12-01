@@ -7,6 +7,7 @@ import spock.lang.Unroll
 /**
  * Test the legacy LB mode.
  */
+@spock.lang.Requires(value = { System.getenv("LOGICBLOX_HOME") }, reason = "LOGICBLOX_HOME is not set")
 class CrudeLBTest extends Specification {
 
     // @spock.lang.Ignore
@@ -14,7 +15,7 @@ class CrudeLBTest extends Specification {
     def "Crude testing LB mode (based on sample metrics similarity) using [#scenario]"() {
         when:
         def propertyFile = this.class.getResource("/scenarios/$scenario").file
-        Main.main((String[])[ "--Xlb", "--stats", "full",
+        Main.main2((String[])[ "--Xlb", "--stats", "full",
                              "--platform", "java_7",
                              "-p", propertyFile ])
         Analysis analysis = Main.analysis

@@ -301,8 +301,8 @@ class DoopAnalysisFamily implements AnalysisFamily {
 			new BooleanAnalysisOption(
 					id: "RUN_JPHANTOM",
 					name: "run-jphantom",
-					description: "Run jphantom for non-existent referenced code.",
-					forCacheID: true
+					group: GROUP_FACTS,
+					description: "Deprecated, has no effect: JPhantom always complements the program."
 			),
 			new BooleanAnalysisOption(
 					id: "REPORT_PHANTOMS",
@@ -369,13 +369,12 @@ class DoopAnalysisFamily implements AnalysisFamily {
 			new BooleanAnalysisOption(
 					id: "DACAPO",
 					name: "dacapo",
-					description: "Load additional logic for DaCapo (2006) benchmarks properties.",
-					forPreprocessor: true
+					description: "Removed: fails with instructions. Analyze DaCapo with the arguments printed by doop-benchmarks' dacapo-*/doop-args.sh."
 			),
 			new BooleanAnalysisOption(
 					id: "CHOICE_BOUND",
 					name: "choice-bound",
-					description: "Enable choice-bound analysis pruning (Experimental, currently supported for 2objH).",
+					description: "Enable choice-bound analysis pruning (Experimental, currently supported for 2objH). Not deterministic: which values are kept depends on the engine's evaluation order (thread timing in Souffle; FlowLog and other engines differ).",
 					forPreprocessor: true
 			),
 			new BooleanAnalysisOption(
@@ -387,8 +386,7 @@ class DoopAnalysisFamily implements AnalysisFamily {
 			new BooleanAnalysisOption(
 					id: "DACAPO_BACH",
 					name: "dacapo-bach",
-					description: "Load additional logic for DaCapo (Bach) benchmarks properties.",
-					forPreprocessor: true
+					description: "Removed: fails with instructions. Analyze DaCapo with the arguments printed by doop-benchmarks' dacapo-*/doop-args.sh."
 			),
 			new BooleanAnalysisOption(
 					id: "WALA_FACT_GEN",
@@ -674,11 +672,11 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					description: "Handle some shallow reflection patterns without full reflection support.",
 					forPreprocessor: true
 			),
-				new BooleanAnalysisOption(
-						id: "SOUND_MOCKING",
-						name: "sound-mocking",
-						description: "Open programs: mock EVERY concrete subtype of a mocked type (sound/complete) instead of a single representative subtype (default).",
-				),
+			new BooleanAnalysisOption(
+					id: "SOUND_MOCKING",
+					name: "sound-mocking",
+					description: "Deprecated, has no effect: mocking has a single mode."
+			),
 			new BooleanAnalysisOption(
 					id: "DEEPSPATCH",
 					name: "deepspatch",
@@ -707,8 +705,19 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					id: "DISCOVER_MAIN_METHODS",
 					name: "discover-main-methods",
 					group: GROUP_ENTRY_POINTS,
-					description: "Discover main() methods.",
+					description: "Also treat every main() of an application class as an entry point, in addition to those of the main classes (--main).",
 					forPreprocessor: true
+			),
+			new AnalysisOption<List<String>>(
+					id: "ENTRY_POINTS",
+					name: "entry-points",
+					group: GROUP_ENTRY_POINTS,
+					argName: "FILE",
+					argInputType: InputType.MISC,
+					description: "Make the methods listed in FILE entry points: reachable, with mock receivers and arguments. One method signature per line (e.g. '<org.example.Foo: void run(java.lang.String)>'); blank lines and lines starting with '#' are ignored.",
+					value: [],
+					multipleValues: true,
+					forCacheID: true
 			),
 			new BooleanAnalysisOption(
 					id: "DATA_FLOW_GOTO_LIB",
@@ -1156,10 +1165,17 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					forCacheID: true
 			),
 			new BooleanAnalysisOption(
+					id: "FULL_FACTS",
+					name: "full-facts",
+					group: GROUP_FACTS,
+					description: "Generate facts for every class of every input, library and platform archive, not only the classes the inputs reference (needed for frameworks, which reach their own classes reflectively). Unrelated to the --full mode Doop passes to Soot.",
+					forCacheID: true
+			),
+			new BooleanAnalysisOption(
 					id: "THOROUGH_FACT_GEN",
 					name: "thorough-fact-gen",
 					group: GROUP_FACTS,
-					description: "Attempt to resolve as many classes during fact generation (may take more time).",
+					description: "Deprecated, has no effect: classes named only in class constants are always resolved, in the first fact generation run.",
 					forCacheID: true
 			),
 			new IntegerAnalysisOption(

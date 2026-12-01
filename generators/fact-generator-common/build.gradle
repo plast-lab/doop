@@ -10,7 +10,7 @@ repositories {
     maven { url='https://maven.google.com/' }
 }
 
-String asmVersion = '9.9.1'
+String asmVersion = '9.11.1'
 
 // WARNING: dependencies below should be minimal, since every
 // dependency will be included as-is *in each* fact generator "fat" JAR.
