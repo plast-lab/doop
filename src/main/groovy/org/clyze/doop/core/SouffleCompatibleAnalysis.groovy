@@ -29,7 +29,7 @@ abstract class SouffleCompatibleAnalysis extends DoopAnalysis {
 	// NOT be appended for these -- doing so fails Souffle compilation with an
 	// unknown-relation error on mainAnalysis.* (e.g. the 'micro' analysis).
 	static final Set<String> ANALYSES_WITHOUT_MAIN =
-		['basic-only', 'data-flow', 'dependency-analysis', 'micro',
+		['basic-only', 'data-flow', 'micro',
 		 'sound-may-point-to', 'xtractor'] as Set
 
 	@Override
