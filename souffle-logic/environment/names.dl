@@ -181,3 +181,12 @@ SetterPropertyName(?method, ?name) :-
 
 JakartaOrJavaxName(?suffix, cat("jakarta.", ?suffix)) :- true.
 JakartaOrJavaxName(?suffix, cat("javax.", ?suffix)) :- true.
+
+// Both ids of a method declared on a Jakarta EE API type, for a signature (return type,
+// name and parameters) that names no namespaced type itself.
+// Jakarta: JakartaOrJavaxMethod("servlet.ServletRequest", "java.io.BufferedReader getReader()", ?method)
+//   gives <jakarta.servlet.ServletRequest: java.io.BufferedReader getReader()> and the javax one
+.decl JakartaOrJavaxMethod(?suffix:symbol, ?signature:symbol, ?method:Method) inline
+
+JakartaOrJavaxMethod(?suffix, ?signature, cat("<", ?type, ": ", ?signature, ">")) :-
+  JakartaOrJavaxName(?suffix, ?type).

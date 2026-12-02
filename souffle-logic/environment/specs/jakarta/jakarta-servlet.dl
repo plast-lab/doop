@@ -196,8 +196,8 @@ TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.http.Pa
 // The request body reader. BufferedReader is too common for a type source, so the
 // call result is the source; it fires where the call resolves to a container
 // implementation (override expansion is the addon's default).
-TaintSourceReturn("jakarta-servlet", cat("<", ?request, ": java.io.BufferedReader getReader()>")) :-
-  JakartaOrJavaxName("servlet.ServletRequest", ?request).
+TaintSourceReturn("jakarta-servlet", ?method) :-
+  JakartaOrJavaxMethod("servlet.ServletRequest", "java.io.BufferedReader getReader()", ?method).
 
 // Sinks: actual parameters of servlet API calls where request-controlled data is a
 // vulnerability. ?signature is the method without its declaring type and must not
@@ -222,9 +222,9 @@ JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.lang.String ge
 JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.net.URL getResource(java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.io.InputStream getResourceAsStream(java.lang.String)", 0).
 
-TaintSinkActualParam("jakarta-servlet", ?index, cat("<", ?type, ": ", ?signature, ">")) :-
+TaintSinkActualParam("jakarta-servlet", ?index, ?method) :-
   JakartaServlet_TaintSinkSignature(?suffix, ?signature, ?index),
-  JakartaOrJavaxName(?suffix, ?type).
+  JakartaOrJavaxMethod(?suffix, ?signature, ?method).
 
 // getRequestDispatcher: forwarding to a request-controlled path. The return type is
 // namespaced too, so the ids are written out per namespace.

@@ -267,9 +267,9 @@ JakartaWebSocket_SessionSourceSignature("java.lang.String getQueryString()").
 JakartaWebSocket_SessionSourceSignature("java.util.Map getPathParameters()").
 JakartaWebSocket_SessionSourceSignature("java.util.Map getRequestParameterMap()").
 
-TaintSourceReturn("jakarta-websocket", cat("<", ?session, ": ", ?signature, ">")) :-
+TaintSourceReturn("jakarta-websocket", ?method) :-
   JakartaWebSocket_SessionSourceSignature(?signature),
-  JakartaOrJavaxName("websocket.Session", ?session).
+  JakartaOrJavaxMethod("websocket.Session", ?signature, ?method).
 
 // Sinks: the URI a client container connects to (server-side request forgery).
 // Sending to the peer (RemoteEndpoint.sendText / sendBinary / sendObject) is what
