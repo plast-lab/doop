@@ -1,0 +1,606 @@
+// ==========================================================================
+// Quarkus ArC and Core Extensions (Quarkus 2.x to 4.x):
+//
+// Models Quarkus's build-time CDI Lite container (ArC) and core extensions as
+// an extension targeting the "jakarta-cdi" registry and container:
+//   - Quarkus extension beans and entry points: @Startup, @Shutdown,
+//     @ShutdownDelayInitiated, QuarkusApplication, @Scheduled / @Schedules,
+//     @Route / @Routes / @RouteFilter, @ServerExceptionMapper /
+//     @ServerRequestFilter / @ServerResponseFilter, @ConfigMapping,
+//     @ConsumeEvent, @GrpcService, Qute @TemplateExtension / @TemplateGlobal
+//     and MicroProfile Reactive Messaging (@Incoming / @Outgoing, gated on
+//     Quarkus_Present).
+//   - ArC annotations published via EnvironmentAnnotation for jakarta-cdi.dl:
+//     @DefaultBean, @All, @VetoedProducer, @AlternativePriority and build/lookup
+//     conditionals (@IfBuildProfile, @IfBuildProperty, @LookupIfProperty, ...).
+//   - ArC non-standard CDI relaxations (gated on Quarkus_Present so they never
+//     fire on non-Quarkus Weld / OpenWebBeans applications):
+//       1. @Singleton treated as a bean-defining annotation;
+//       2. Unscoped classes declaring @Produces or @Observes become @Dependent beans;
+//       3. Simplified producer methods without @Produces (AutoProducerMethodsProcessor);
+//       4. Single parameterized constructor without @Inject (Injection.java);
+//       5. Qualified non-static non-final fields without @Inject (AutoInjectFieldProcessor).
+//
+// Known limits:
+//   - Quarkus Spring DI compatibility extension (quarkus-spring-di) is not
+//     bridged here (separate optional bridge if hybrid apps are analysed).
+//   - Build/lookup conditionals (@IfBuildProfile, @IfBuildProperty,
+//     @LookupIfProperty) are statically undecidable, so all conditional beans
+//     and @DefaultBean fallbacks are soundly kept together.
+//
+// Sections (one-way flow: facts -> Phase 1 into "jakarta-cdi" -> Phase 2 outputs):
+//   1. Annotations, API types and Quarkus presence check
+//   2. Quarkus extension beans and ArC discovery relaxations
+//   3. Phase 1 (Registry and IoC inputs into "jakarta-cdi")
+//   4. Phase 2 (IoC outputs: @ConfigMapping creation and entry points)
+// ==========================================================================
+
+
+Api("quarkus").
+ApiFamily("quarkus", "quarkus").
+
+
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations, API types and Quarkus presence check
+// --------------------------------------------------------------------------
+// Static lookup tables for Quarkus ArC, lifecycle, scheduler, reactive routes,
+// RESTEasy Reactive, SmallRye Config and MicroProfile Reactive Messaging.
+
+.decl Quarkus_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("quarkus", ?role, ?annotation) :-
+  Quarkus_Annotation(?role, ?annotation).
+
+// ArC resolution and metadata annotations (read by jakarta-cdi.dl via EnvironmentAnnotation).
+Quarkus_Annotation("default-bean", "io.quarkus.arc.DefaultBean").
+Quarkus_Annotation("all", "io.quarkus.arc.All").
+Quarkus_Annotation("vetoed-producer", "io.quarkus.arc.VetoedProducer").
+Quarkus_Annotation("alternative-priority", "io.quarkus.arc.AlternativePriority").
+
+// Build-time and lookup-time conditionals (also valid on stereotypes).
+Quarkus_Annotation("conditional", "io.quarkus.arc.profile.IfBuildProfile").
+Quarkus_Annotation("conditional", "io.quarkus.arc.profile.UnlessBuildProfile").
+Quarkus_Annotation("conditional", "io.quarkus.arc.properties.IfBuildProperty").
+Quarkus_Annotation("conditional", "io.quarkus.arc.properties.IfBuildProperty$List").
+Quarkus_Annotation("conditional", "io.quarkus.arc.properties.UnlessBuildProperty").
+Quarkus_Annotation("conditional", "io.quarkus.arc.properties.UnlessBuildProperty$List").
+Quarkus_Annotation("conditional", "io.quarkus.arc.lookup.LookupIfProperty").
+Quarkus_Annotation("conditional", "io.quarkus.arc.lookup.LookupIfProperty$List").
+Quarkus_Annotation("conditional", "io.quarkus.arc.lookup.LookupUnlessProperty").
+Quarkus_Annotation("conditional", "io.quarkus.arc.lookup.LookupUnlessProperty$List").
+
+// Quarkus lifecycle, scheduler, reactive routes, REST extensions, config and messaging.
+Quarkus_Annotation("startup", "io.quarkus.runtime.Startup").
+Quarkus_Annotation("shutdown", "io.quarkus.runtime.Shutdown").
+Quarkus_Annotation("shutdown", "io.quarkus.runtime.ShutdownDelayInitiated").
+Quarkus_Annotation("scheduled", "io.quarkus.scheduler.Scheduled").
+Quarkus_Annotation("scheduled", "io.quarkus.scheduler.Scheduled$Schedules").
+Quarkus_Annotation("route", "io.quarkus.vertx.web.Route").
+Quarkus_Annotation("route", "io.quarkus.vertx.web.Route$Routes").
+Quarkus_Annotation("route", "io.quarkus.vertx.web.RouteFilter").
+Quarkus_Annotation("rest-extension", "org.jboss.resteasy.reactive.server.ServerExceptionMapper").
+Quarkus_Annotation("rest-extension", "org.jboss.resteasy.reactive.server.ServerRequestFilter").
+Quarkus_Annotation("rest-extension", "org.jboss.resteasy.reactive.server.ServerResponseFilter").
+Quarkus_Annotation("config-mapping", "io.smallrye.config.ConfigMapping").
+Quarkus_Annotation("consume-event", "io.quarkus.vertx.ConsumeEvent").
+Quarkus_Annotation("grpc-service", "io.quarkus.grpc.GrpcService").
+Quarkus_Annotation("template-extension", "io.quarkus.qute.TemplateExtension").
+Quarkus_Annotation("template-global", "io.quarkus.qute.TemplateGlobal").
+Quarkus_Annotation("messaging", "org.eclipse.microprofile.reactive.messaging.Incoming").
+Quarkus_Annotation("messaging", "org.eclipse.microprofile.reactive.messaging.Outgoing").
+
+.decl Quarkus_ApplicationInterface(?iface:ReferenceType)
+Quarkus_ApplicationInterface("io.quarkus.runtime.QuarkusApplication").
+
+// Temporary pre-activation guard: true whenever any io.quarkus.* type or annotation appears.
+// Needed only while all APIs are unconditionally included, because ArC relaxations match plain
+// Java and standard Jakarta patterns (single constructors, @Singleton, qualified fields) that
+// would otherwise fire on Weld, OpenWebBeans and Spring apps; remove once activation lands.
+.decl Quarkus_Present()
+Quarkus_Present() :-
+  isClassOrInterfaceType(?t),
+  match("^io\\.quarkus\\..*", ?t).
+Quarkus_Present() :-
+  ( Type_Annotation(_, ?ann)
+  ; Method_Annotation(_, ?ann)
+  ; Field_Annotation(_, ?ann)
+  ; Param_Annotation(_, _, ?ann) ),
+  match("^io\\.quarkus\\..*", ?ann).
+
+
+
+
+// --------------------------------------------------------------------------
+// 2. Quarkus extension beans and ArC discovery relaxations
+// --------------------------------------------------------------------------
+// Discovers classes and producers made beans by Quarkus extensions or ArC's
+// simplified rules (BeanDeployment.java, AutoProducerMethodsProcessor,
+// AutoInjectFieldProcessor, Injection.java).
+
+.decl Quarkus_VetoedClass(?class:ClassType)
+Quarkus_VetoedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  EnvironmentAnnotation("jakarta-cdi", "vetoed", ?ann),
+  Type_Annotation(?class, ?ann).
+Quarkus_VetoedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  TypeNameWithoutPackage(?class, ?simple),
+  strlen(?class) > strlen(?simple) + 1,
+  ?pkgInfo = cat(substr(?class, 0, strlen(?class) - strlen(?simple)), "package-info"),
+  EnvironmentAnnotation("jakarta-cdi", "vetoed", ?ann),
+  Type_Annotation(?pkgInfo, ?ann).
+
+.decl Quarkus_HasInjectConstructor(?class:ClassType)
+Quarkus_HasInjectConstructor(?class) :-
+  ConstructorOf(?ctor, ?class),
+  EnvironmentAnnotation("jakarta-inject", "inject", ?ann),
+  MethodCarries(?ctor, ?ann).
+
+// ArC single-parameterized constructor without @Inject (Injection.java:352-368):
+// no @Inject constructor, no no-arg constructor and exactly one constructor.
+.decl Quarkus_SingleParamConstructor(?class:ClassType, ?ctor:Method)
+Quarkus_SingleParamConstructor(?class, ?ctor) :-
+  Quarkus_Present(),
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  !Quarkus_HasInjectConstructor(?class),
+  !NoArgConstructor(_, ?class),
+  OnlyConstructor(?ctor, ?class),
+  FormalParam(_, ?ctor, _).
+
+// Eligible concrete class under ArC (includes classes with a single parameterized constructor).
+.decl Quarkus_EligibleClass(?class:ClassType)
+Quarkus_EligibleClass(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  !basic.SubtypeOf(?class, "java.lang.Enum"),
+  ?class != "package-info",
+  !match(".*\\.package-info$", ?class),
+  !match(".*\\$[0-9]+$", ?class),
+  !Quarkus_VetoedClass(?class),
+  ( NoArgConstructor(_, ?class)
+  ; Quarkus_HasInjectConstructor(?class)
+  ; Quarkus_SingleParamConstructor(?class, _) ).
+
+// Unconditional Quarkus extension beans (auto-scoped by StartupBuildSteps, ShutdownBuildSteps,
+// SchedulerProcessor, ReactiveRoutesProcessor, ResteasyReactiveScanningProcessor, ArcProcessor).
+.decl Quarkus_ExtensionBean(?class:ClassType)
+// @Startup on class, non-@Produces method or non-@Produces field.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Quarkus_Annotation("startup", ?ann),
+  TypeCarries(?class, ?ann).
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("startup", ?ann),
+  MethodCarries(?m, ?ann),
+  !Quarkus_IsProducesMethod(?m).
+// @Shutdown / @ShutdownDelayInitiated on method.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("shutdown", ?ann),
+  MethodCarries(?m, ?ann).
+// QuarkusApplication implementors.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Quarkus_ApplicationInterface(?iface),
+  basic.SubtypeOf(?class, ?iface).
+// Non-static @Scheduled / @Schedules methods (SchedulerProcessor.autoAddScope).
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("scheduled", ?ann),
+  MethodCarries(?m, ?ann).
+// @Route / @Routes / @RouteFilter methods (ReactiveRoutesProcessor.autoAddScope).
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("route", ?ann),
+  MethodCarries(?m, ?ann).
+// @ServerExceptionMapper / @ServerRequestFilter / @ServerResponseFilter.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("rest-extension", ?ann),
+  MethodCarries(?m, ?ann).
+// Vert.x EventBus @ConsumeEvent methods.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("consume-event", ?ann),
+  MethodCarries(?m, ?ann).
+// @GrpcService classes.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Quarkus_Annotation("grpc-service", ?ann),
+  TypeCarries(?class, ?ann).
+// MicroProfile Reactive Messaging (@Incoming / @Outgoing), gated on Quarkus_Present
+// so Helidon / Open Liberty apps are not claimed by the "quarkus" module.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_Present(),
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("messaging", ?ann),
+  MethodCarries(?m, ?ann).
+
+// @ConfigMapping interfaces and classes (synthetic unremovable CDI beans; ConfigMappingProcessor).
+.decl Quarkus_ConfigMapping(?type:ReferenceType)
+Quarkus_ConfigMapping(?type) :-
+  ApplicationClass(?type),
+  isClassOrInterfaceType(?type),
+  Quarkus_Annotation("config-mapping", ?ann),
+  TypeCarries(?type, ?ann).
+
+// Helper predicates for ArC producer/observer/qualifier detection.
+.decl Quarkus_IsProducesMethod(?method:Method)
+Quarkus_IsProducesMethod(?method) :-
+  EnvironmentAnnotation("jakarta-cdi", "produces", ?ann),
+  MethodCarries(?method, ?ann).
+
+.decl Quarkus_IsVetoedProducer(?member:Source)
+Quarkus_IsVetoedProducer(?method) :-
+  Quarkus_Annotation("vetoed-producer", ?ann),
+  MethodCarries(?method, ?ann).
+Quarkus_IsVetoedProducer(?field) :-
+  Quarkus_Annotation("vetoed-producer", ?ann),
+  FieldCarries(?field, ?ann).
+
+.decl Quarkus_HasObserverOrDisposesParam(?method:Method)
+Quarkus_HasObserverOrDisposesParam(?method) :-
+  FormalParam(_, ?method, ?param),
+  ( EnvironmentAnnotation("jakarta-cdi", "observes", ?ann)
+  ; EnvironmentAnnotation("jakarta-cdi", "observes-async", ?ann)
+  ; EnvironmentAnnotation("jakarta-cdi", "disposes", ?ann) ),
+  ParamCarries(?param, ?ann).
+
+// Direct @Qualifier annotations only (NOT transitive via @Stereotype -> @Named -> @Qualifier).
+.decl Quarkus_QualifierAnnotation(?q:Annotation)
+Quarkus_QualifierAnnotation(?q) :-
+  EnvironmentAnnotation("jakarta-inject", "qualifier", ?root),
+  Type_Annotation(?q, ?root),
+  ?q != ?root.
+Quarkus_QualifierAnnotation(?q) :- EnvironmentAnnotation("jakarta-inject", "named", ?q).
+Quarkus_QualifierAnnotation(?q) :- EnvironmentAnnotation("jakarta-cdi", "default", ?q).
+Quarkus_QualifierAnnotation(?q) :- EnvironmentAnnotation("jakarta-cdi", "any", ?q).
+
+// ArC simplified producer methods (AutoProducerMethodsProcessor): non-void method without
+// @Produces/@Inject/@Observes/@Disposes carrying any scope, stereotype or qualifier.
+.decl Quarkus_SimplifiedProducerMethod(?method:Method, ?declClass:ClassType)
+Quarkus_SimplifiedProducerMethod(?method, ?declClass) :-
+  Quarkus_Present(),
+  Quarkus_EligibleClass(?declClass),
+  Method_DeclaringType(?method, ?declClass),
+  !Method_Modifier("abstract", ?method),
+  !Method_Modifier("synthetic", ?method),
+  !Method_Modifier("bridge", ?method),
+  !ConstructorOf(?method, _),
+  Method_ReturnType(?method, ?ret),
+  ?ret != "void",
+  !Quarkus_IsProducesMethod(?method),
+  !Quarkus_IsVetoedProducer(?method),
+  !Quarkus_HasObserverOrDisposesParam(?method),
+  !Quarkus_IsInjectMethod(?method),
+  Quarkus_HasProducerTriggerAnnotation(?method).
+
+.decl Quarkus_IsInjectMethod(?method:Method)
+Quarkus_IsInjectMethod(?method) :-
+  EnvironmentAnnotation("jakarta-inject", "inject", ?ann),
+  MethodCarries(?method, ?ann).
+
+.decl Quarkus_HasProducerTriggerAnnotation(?method:Method)
+Quarkus_HasProducerTriggerAnnotation(?method) :-
+  ( EnvironmentAnnotation("jakarta-cdi", "normal-scope", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "builtin-normal-scope", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "dependent", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "singleton", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "scope", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "stereotype", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "builtin-stereotype", ?root) ),
+  MethodCarries(?method, ?root).
+Quarkus_HasProducerTriggerAnnotation(?method) :-
+  Method_Annotation(?method, ?q),
+  Quarkus_QualifierAnnotation(?q).
+
+// ArC bean discovery relaxations (gated on Quarkus_Present; BeanDeployment.java:1182-1386):
+//   - @Singleton and standard CDI BDAs on classes with a single parameterized constructor;
+//   - Unscoped classes declaring @Produces methods/fields, simplified producer methods
+//     or non-overridden @Observes / @ObservesAsync methods.
+.decl Quarkus_ArcDiscoveredBean(?class:ClassType)
+Quarkus_ArcDiscoveredBean(?class) :-
+  Quarkus_Present(),
+  Quarkus_EligibleClass(?class),
+  ( EnvironmentAnnotation("jakarta-cdi", "singleton", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "normal-scope", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "builtin-normal-scope", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "dependent", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "stereotype", ?root)
+  ; EnvironmentAnnotation("jakarta-cdi", "builtin-stereotype", ?root) ),
+  TypeCarriesInherited(?class, ?root).
+Quarkus_ArcDiscoveredBean(?class) :-
+  Quarkus_Present(),
+  Quarkus_EligibleClass(?class),
+  Method_DeclaringType(?m, ?class),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_IsProducesMethod(?m),
+  !Quarkus_IsVetoedProducer(?m).
+Quarkus_ArcDiscoveredBean(?class) :-
+  Quarkus_Present(),
+  Quarkus_EligibleClass(?class),
+  Field_DeclaringType(?f, ?class),
+  EnvironmentAnnotation("jakarta-cdi", "produces", ?ann),
+  FieldCarries(?f, ?ann),
+  !Quarkus_IsVetoedProducer(?f).
+Quarkus_ArcDiscoveredBean(?class) :-
+  Quarkus_SimplifiedProducerMethod(_, ?class).
+Quarkus_ArcDiscoveredBean(?class) :-
+  Quarkus_Present(),
+  Quarkus_EligibleClass(?class),
+  MethodRunOn(?m, ?class, ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  FormalParam(_, ?m, ?p),
+  ( EnvironmentAnnotation("jakarta-cdi", "observes", ?ann)
+  ; EnvironmentAnnotation("jakarta-cdi", "observes-async", ?ann) ),
+  ParamCarries(?p, ?ann).
+
+.decl Quarkus_BeanClass(?class:ClassType)
+Quarkus_BeanClass(?class) :- Quarkus_ExtensionBean(?class).
+Quarkus_BeanClass(?class) :- Quarkus_ArcDiscoveredBean(?class).
+
+// Explicit @Produces members declared on Quarkus-only bean classes (e.g. unscoped or @Singleton).
+.decl Quarkus_ProducerMethod(?method:Method)
+Quarkus_ProducerMethod(?method) :- Quarkus_SimplifiedProducerMethod(?method, _).
+Quarkus_ProducerMethod(?method) :-
+  Quarkus_BeanClass(?cls),
+  Method_DeclaringType(?method, ?cls),
+  !Method_Modifier("abstract", ?method),
+  !Method_Modifier("synthetic", ?method),
+  !Method_Modifier("bridge", ?method),
+  !ConstructorOf(?method, _),
+  Quarkus_IsProducesMethod(?method),
+  !Quarkus_IsVetoedProducer(?method).
+
+.decl Quarkus_ProducerField(?field:Field)
+Quarkus_ProducerField(?field) :-
+  Quarkus_BeanClass(?cls),
+  Field_DeclaringType(?field, ?cls),
+  EnvironmentAnnotation("jakarta-cdi", "produces", ?ann),
+  FieldCarries(?field, ?ann),
+  !Quarkus_IsVetoedProducer(?field).
+
+// ArC qualified fields without @Inject (AutoInjectFieldProcessor): non-static, non-final
+// field carrying any @Qualifier annotation (including @ConfigProperty, @Identifier, @All, @Named)
+// and not carrying @Produces.
+.decl Quarkus_IsProducesField(?field:Field)
+Quarkus_IsProducesField(?field) :-
+  EnvironmentAnnotation("jakarta-cdi", "produces", ?ann),
+  FieldCarries(?field, ?ann).
+
+.decl Quarkus_AutoInjectField(?field:Field)
+Quarkus_AutoInjectField(?field) :-
+  Quarkus_Present(),
+  isField(?field),
+  !Field_Modifier("static", ?field),
+  !Field_Modifier("final", ?field),
+  !Quarkus_IsProducesField(?field),
+  Field_Annotation(?field, ?q),
+  Quarkus_QualifierAnnotation(?q).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Phase 1 (Registry and IoC inputs into "jakarta-cdi")
+// --------------------------------------------------------------------------
+// Feeds Quarkus-discovered beans, producers and ArC-relaxed injection points
+// into "jakarta-cdi" so jakarta-cdi.dl resolves and wires them uniformly.
+
+RegistryEntry("quarkus", "jakarta-cdi", ?cls) :- Quarkus_BeanClass(?cls).
+RegistryEntry("quarkus", "jakarta-cdi", ?type) :- Quarkus_ConfigMapping(?type).
+RegistryEntry("quarkus", "jakarta-cdi", ?method) :- Quarkus_ProducerMethod(?method).
+RegistryEntry("quarkus", "jakarta-cdi", ?field) :- Quarkus_ProducerField(?field).
+
+// Explicit @Named("...") EL names on Quarkus-registered sources (keeps "quarkus"
+// in col 1 so registry.dl emits zero ownership warnings; default @Named qualifier
+// resolution for all registered sources is handled in jakarta-cdi.dl).
+RegistryEntryName("quarkus", "jakarta-cdi", ?cls, ?name) :-
+  Quarkus_BeanClass(?cls),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  TypeAnnotationValue(?cls, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+RegistryEntryName("quarkus", "jakarta-cdi", ?method, ?name) :-
+  Quarkus_ProducerMethod(?method),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+RegistryEntryName("quarkus", "jakarta-cdi", ?field, ?name) :-
+  Quarkus_ProducerField(?field),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  FieldAnnotationValue(?field, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+.decl _Quarkus_ExplicitNamedField(?field:Field)
+_Quarkus_ExplicitNamedField(?field) :-
+  Quarkus_ProducerField(?field),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  FieldAnnotationValue(?field, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+RegistryEntryName("quarkus", "jakarta-cdi", ?field, ?name) :-
+  Quarkus_ProducerField(?field),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  Field_Annotation(?field, ?ann),
+  !_Quarkus_ExplicitNamedField(?field),
+  Field_SimpleName(?field, ?name).
+
+// Producer method parameters.
+InjectionPoint("quarkus", "jakarta-cdi", ?param) :-
+  Quarkus_ProducerMethod(?method),
+  FormalParam(_, ?method, ?param).
+
+// Single parameterized constructor without @Inject (ArC Injection.java).
+InjectionPoint("quarkus", "jakarta-cdi", ?param) :-
+  Quarkus_SingleParamConstructor(_, ?ctor),
+  FormalParam(_, ?ctor, ?param).
+
+// Qualified fields without @Inject (ArC AutoInjectFieldProcessor).
+InjectionPoint("quarkus", "jakarta-cdi", ?field) :-
+  Quarkus_AutoInjectField(?field).
+
+
+
+
+// --------------------------------------------------------------------------
+// 4. Phase 2 (IoC outputs: @ConfigMapping creation and entry points)
+// --------------------------------------------------------------------------
+// Marks @ConfigMapping interfaces as created types and Quarkus lifecycle,
+// scheduler, reactive route, REST extension and messaging methods as entry points.
+
+EnvironmentCreatedType("quarkus", ?type) :- Quarkus_ConfigMapping(?type).
+
+// Non-static, non-producer @Startup methods and @Shutdown / @ShutdownDelayInitiated methods.
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  ( Quarkus_Annotation("startup", ?ann)
+  ; Quarkus_Annotation("shutdown", ?ann) ),
+  MethodCarries(?m, ?ann),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  !Quarkus_IsProducesMethod(?m),
+  MethodRunOn(?m, ?cls, ?run).
+
+// QuarkusApplication.run(String...).
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  Quarkus_ApplicationInterface(?iface),
+  ApiMethodRunOn(?iface, ?cls, ?run).
+
+// @Scheduled / @Schedules methods (both non-static on beans and static methods).
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  Quarkus_Annotation("scheduled", ?ann),
+  MethodCarries(?m, ?ann),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  MethodRunOn(?m, ?cls, ?run).
+EntryPoint("quarkus", ?m) :-
+  ApplicationClass(?cls),
+  Method_DeclaringType(?m, ?cls),
+  Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Quarkus_Annotation("scheduled", ?ann),
+  MethodCarries(?m, ?ann).
+
+// @Route / @Routes / @RouteFilter, RESTEasy Reactive filters/mappers and @ConsumeEvent.
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  ( Quarkus_Annotation("route", ?ann)
+  ; Quarkus_Annotation("rest-extension", ?ann)
+  ; Quarkus_Annotation("consume-event", ?ann) ),
+  MethodCarries(?m, ?ann),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  MethodRunOn(?m, ?cls, ?run).
+
+// MicroProfile Reactive Messaging (@Incoming / @Outgoing), gated on Quarkus_Present.
+EntryPoint("quarkus", ?run) :-
+  Quarkus_Present(),
+  Quarkus_BeanClass(?cls),
+  Quarkus_Annotation("messaging", ?ann),
+  MethodCarries(?m, ?ann),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  MethodRunOn(?m, ?cls, ?run).
+
+// @GrpcService public non-static service methods (excluding java.lang.Object overrides).
+.decl _Quarkus_ObjectMethodName(?name:symbol)
+_Quarkus_ObjectMethodName("equals").
+_Quarkus_ObjectMethodName("hashCode").
+_Quarkus_ObjectMethodName("toString").
+_Quarkus_ObjectMethodName("clone").
+_Quarkus_ObjectMethodName("finalize").
+
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  Quarkus_Annotation("grpc-service", ?ann),
+  TypeCarries(?cls, ?ann),
+  Method_DeclaringType(?m, ?cls),
+  Method_Modifier("public", ?m),
+  !Method_Modifier("static", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  !ConstructorOf(?m, _),
+  Method_SimpleName(?m, ?name),
+  !_Quarkus_ObjectMethodName(?name),
+  MethodRunOn(?m, ?cls, ?run).
+
+// Qute @TemplateExtension static non-private non-void methods (method-level or class-level).
+EntryPoint("quarkus", ?m) :-
+  ApplicationClass(?cls),
+  Method_DeclaringType(?m, ?cls),
+  Method_Modifier("static", ?m),
+  !Method_Modifier("private", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Method_ReturnType(?m, ?ret),
+  ?ret != "void",
+  Quarkus_Annotation("template-extension", ?ann),
+  ( MethodCarries(?m, ?ann) ; TypeCarries(?cls, ?ann) ).
+
+// Qute @TemplateGlobal static non-private non-void no-arg methods (method-level or class-level).
+EntryPoint("quarkus", ?m) :-
+  ApplicationClass(?cls),
+  Method_DeclaringType(?m, ?cls),
+  Method_Modifier("static", ?m),
+  !Method_Modifier("private", ?m),
+  !Method_Modifier("abstract", ?m),
+  !Method_Modifier("synthetic", ?m),
+  !Method_Modifier("bridge", ?m),
+  Method_ReturnType(?m, ?ret),
+  ?ret != "void",
+  !FormalParam(_, ?m, _),
+  Quarkus_Annotation("template-global", ?ann),
+  ( MethodCarries(?m, ?ann) ; TypeCarries(?cls, ?ann) ).

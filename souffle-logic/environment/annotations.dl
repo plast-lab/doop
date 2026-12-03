@@ -26,15 +26,23 @@ API_CHECK(EnvironmentAnnotation, ?annotation, (?api, _, ?annotation))
 // Chains
 // --------------------------------------------------------------------------
 
+// Every annotation actually appearing in the program facts (does not require isReferenceType,
+// since Soot omits InterfaceType rows for param-only or phantom annotations such as @Disposes/@Observes).
+.decl _Annotations_Used(?annotation:Annotation)
+_Annotations_Used(?annotation) :- Type_Annotation(_, ?annotation).
+_Annotations_Used(?annotation) :- Method_Annotation(_, ?annotation).
+_Annotations_Used(?annotation) :- Field_Annotation(_, ?annotation).
+_Annotations_Used(?annotation) :- Param_Annotation(_, _, ?annotation).
+
 // The annotation is the root itself or is annotated with it, directly or through a chain.
 // Spring: CarriesAnnotation(@Service, @Component), CarriesAnnotation(@GetMapping, @RequestMapping)
 .decl CarriesAnnotation(?annotation:Annotation, ?root:Annotation)
 
 CarriesAnnotation(?annotation, ?annotation) :-
-  isAnnotation(?annotation).
+  _Annotations_Used(?annotation).
 
 CarriesAnnotation(?annotation, ?root) :-
-  isAnnotation(?annotation),
+  _Annotations_Used(?annotation),
   Type_Annotation(?annotation, ?meta),
   CarriesAnnotation(?meta, ?root).
 

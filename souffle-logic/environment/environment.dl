@@ -37,7 +37,7 @@
 //   annotations.dl   Annotation chains, annotation values and EnvironmentAnnotation.
 //   constructors.dl, members.dl, generics.dl, names.dl
 //                    Shared helpers over facts/ and basic/.
-//   apis/            Declarative API modules grouped by ecosystem (jakarta/, spring/, junit.dl).
+//   apis/            Declarative API modules grouped by ecosystem (jakarta/, spring/, quarkus.dl, junit.dl).
 //
 // Rules:
 //   - Column 1 (?api) of every shared relation is the API module that produced the tuple.
@@ -108,6 +108,7 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 #include "apis/jakarta/jakarta-validation.dl"
 #include "apis/jakarta/jakarta-websocket.dl"
 #include "apis/jakarta/jakarta-interceptors.dl"
+#include "apis/jakarta/jakarta-cdi.dl"
 
 #include "apis/spring/spring.dl"
 #include "apis/spring/spring-web.dl"
@@ -118,4 +119,5 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 #include "apis/spring/spring-messaging.dl"
 #include "apis/spring/spring-xml.dl"
 
+#include "apis/quarkus.dl"
 #include "apis/junit.dl"

@@ -30,7 +30,7 @@ JakartaAnnotation_Annotation("resource", ?annotation) :- JakartaOrJavaxName("ann
 
 // @ManagedBean (removed in Jakarta Annotations 3.0) and @Priority are published only:
 // how each container interprets them is the framework's job (spring.dl, spring-data.dl
-// and future CDI rules read them from EnvironmentAnnotation).
+// and jakarta-cdi.dl read them from EnvironmentAnnotation).
 JakartaAnnotation_Annotation("managed-bean", ?annotation) :- JakartaOrJavaxName("annotation.ManagedBean", ?annotation).
 JakartaAnnotation_Annotation("priority", ?annotation) :- JakartaOrJavaxName("annotation.Priority", ?annotation).
 
