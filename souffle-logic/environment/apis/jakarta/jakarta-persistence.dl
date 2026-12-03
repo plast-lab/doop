@@ -15,13 +15,14 @@
 //   2. Entities and embeddables
 //   3. Entity listeners and attribute converters
 //   4. Property access
-//   5. Handoffs
-//   6. Contract interface
+//   5. Phase 1 (IoC inputs)
+//   6. Phase 2 (IoC outputs)
 //   7. Taint sinks
 // ==========================================================================
 
 
-Owner("jakarta-persistence").
+Api("jakarta-persistence").
+ApiFamily("jakarta-persistence", "jakarta").
 
 
 
@@ -353,21 +354,23 @@ JakartaPersistence_PropertyAccessor(?setter, ?class) :-
 
 
 // --------------------------------------------------------------------------
-// 5. Handoffs
+// 5. Phase 1 (IoC inputs)
 // --------------------------------------------------------------------------
-// Publishes @PersistenceContext / @PersistenceUnit injection slots and asks the
-// DI container to create and inject into entity listeners and attribute converters.
+// Publishes @PersistenceContext / @PersistenceUnit injection slots and delegates
+// creation and injection of entity listeners and attribute converters.
 
 // Jakarta: non-static @PersistenceContext and @PersistenceUnit fields and single-param
 // setters (honoured by Jakarta EE containers and Spring's PersistenceAnnotationBeanPostProcessor).
-// No offers are emitted; slots get a mock EntityManager / EntityManagerFactory unless offered.
-InjectionPoint("jakarta-persistence", ?field) :-
+// No registry entries are emitted; slots get a mock EntityManager / EntityManagerFactory unless registered.
+InjectionPoint("jakarta-persistence", ?container, ?field) :-
+  Supports(?container, "jakarta-persistence"),
   ( JakartaPersistence_Annotation("persistence-context", ?ann)
   ; JakartaPersistence_Annotation("persistence-unit", ?ann) ),
   FieldCarries(?field, ?ann),
   !Field_Modifier("static", ?field).
 
-InjectionPoint("jakarta-persistence", ?param) :-
+InjectionPoint("jakarta-persistence", ?container, ?param) :-
+  Supports(?container, "jakarta-persistence"),
   ( JakartaPersistence_Annotation("persistence-context", ?ann)
   ; JakartaPersistence_Annotation("persistence-unit", ?ann) ),
   MethodCarries(?method, ?ann),
@@ -376,15 +379,16 @@ InjectionPoint("jakarta-persistence", ?param) :-
   FormalParam(0, ?method, ?param),
   !FormalParam(1, ?method, _).
 
-// Jakarta: entity listeners and attribute converters are created by the DI container.
-ManagedClass("jakarta-persistence", ?class) :-
+// Jakarta: entity listeners and attribute converters are delegated to any supporting DI container.
+DelegatedClass("jakarta-persistence", ?container, ?class) :-
+  Supports(?container, "jakarta-persistence"),
   JakartaPersistence_ListenerOrConverter(?class).
 
 
 
 
 // --------------------------------------------------------------------------
-// 6. Contract interface
+// 6. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Projects provider creation (entities, embeddables, listeners and converters),
 // lifecycle callbacks, converter methods and property accessors.
@@ -395,7 +399,7 @@ EnvironmentCreatedType("jakarta-persistence", ?class) :- JakartaPersistence_Enti
 EnvironmentCreatedType("jakarta-persistence", ?class) :- JakartaPersistence_ListenerOrConverter(?class).
 
 // Jakarta: no-arg constructor for entities, embeddables, listeners and converters
-// (provider fallback alongside ManagedClass for listeners and converters).
+// (provider fallback alongside DelegatedClass for listeners and converters).
 EntryPoint("jakarta-persistence", ?ctor) :-
   ( JakartaPersistence_EntityOrEmbeddable(?class)
   ; JakartaPersistence_ListenerOrConverter(?class) ),

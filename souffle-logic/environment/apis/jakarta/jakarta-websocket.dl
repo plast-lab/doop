@@ -13,12 +13,13 @@
 // Sections:
 //   1. Annotations and API types
 //   2. Endpoints and helper classes
-//   3. Handoffs and contract interface
+//   3. Phase 1 and Phase 2 (IoC)
 //   4. Taint sources and sinks
 // ==========================================================================
 
 
-Owner("jakarta-websocket").
+Api("jakarta-websocket").
+ApiFamily("jakarta-websocket", "jakarta").
 
 
 
@@ -130,16 +131,18 @@ JakartaWebSocket_AppConfig(?class) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Handoffs and contract interface
+// 3. Phase 1 and Phase 2 (IoC)
 // --------------------------------------------------------------------------
-// Endpoints support DI (ManagedClass) with a no-arg constructor fallback;
+// Endpoints support DI (DelegatedClass) with a no-arg constructor fallback;
 // helpers (decoders, encoders and configurators) and ServerApplicationConfig
 // classes are instantiated directly; MessageHandler callbacks run on instances
 // created by application code inside Endpoint.onOpen.
 // Known limits: un-annotated overrides of @OnOpen/@OnMessage callbacks and
 // distinguishing anonymous Endpoint subclasses are not modelled here.
 
-ManagedClass("jakarta-websocket", ?class) :- JakartaWebSocket_Endpoint(?class).
+DelegatedClass("jakarta-websocket", ?container, ?class) :-
+  Supports(?container, "jakarta-websocket"),
+  JakartaWebSocket_Endpoint(?class).
 
 EnvironmentCreatedType("jakarta-websocket", ?class) :- JakartaWebSocket_Endpoint(?class).
 EnvironmentCreatedType("jakarta-websocket", ?class) :- JakartaWebSocket_HelperClass(?class).

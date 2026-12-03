@@ -15,13 +15,14 @@
 //   1. Annotations and API types
 //   2. Resources, providers, applications and resource methods
 //   3. Constructors
-//   4. Handoffs
-//   5. Contract interface
+//   4. Phase 1 (IoC inputs)
+//   5. Phase 2 (IoC outputs)
 //   6. Taint sources and sinks
 // ==========================================================================
 
 
-Owner("jakarta-rest").
+Api("jakarta-rest").
+ApiFamily("jakarta-rest", "jakarta").
 
 
 
@@ -157,7 +158,7 @@ JakartaRest_ResourceMethod(?method) :-
 //   - Providers: public constructor whose parameters all carry @Context.
 //   - With several suitable constructors, the ones with the highest arity win (all ties kept).
 //   - Application subclasses: public no-arg constructor.
-// In CDI/Spring environments the DI container selects instead (via ManagedClass).
+// In CDI/Spring environments the DI container selects instead (via DelegatedClass).
 
 .decl JakartaRest_InjectedParamAnnotation(?param:Var)
 
@@ -210,19 +211,24 @@ JakartaRest_Constructor(?ctor, ?class) :-
 
 
 // --------------------------------------------------------------------------
-// 4. Handoffs
+// 4. Phase 1 (IoC inputs)
 // --------------------------------------------------------------------------
-// In CDI-enabled (or Spring-integrated) environments, the DI container creates
-// and injects into JAX-RS resources and providers (spec "Constructors").
+// In CDI-enabled (or Spring-integrated) environments, a supporting DI container
+// creates and injects into JAX-RS resources and providers (spec "Constructors").
 
-ManagedClass("jakarta-rest", ?class) :- JakartaRest_Resource(?class).
-ManagedClass("jakarta-rest", ?class) :- JakartaRest_Provider(?class).
+DelegatedClass("jakarta-rest", ?container, ?class) :-
+  Supports(?container, "jakarta-rest"),
+  JakartaRest_Resource(?class).
+
+DelegatedClass("jakarta-rest", ?container, ?class) :-
+  Supports(?container, "jakarta-rest"),
+  JakartaRest_Provider(?class).
 
 
 
 
 // --------------------------------------------------------------------------
-// 5. Contract interface
+// 5. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Projects REST runtime creation, direct parameter/context injection and entry
 // points (constructors, resource methods, provider callbacks and Application methods).

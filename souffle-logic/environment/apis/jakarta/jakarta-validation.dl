@@ -4,13 +4,14 @@
 // Models how validation providers (Hibernate Validator, Apache BVal) instantiate
 // and call ConstraintValidator classes referenced by @Constraint(validatedBy = ...).
 // In DI environments the ConstraintValidatorFactory delegates instantiation to
-// the DI container, so validators are also requested via ManagedClass.
+// the DI container, so validators are also delegated via DelegatedClass.
 // Constraint annotations themselves (@NotNull, @Valid) carry data rules only;
 // validators declared solely in XML constraint mappings are not read.
 // ==========================================================================
 
 
-Owner("jakarta-validation").
+Api("jakarta-validation").
+ApiFamily("jakarta-validation", "jakarta").
 
 
 
@@ -52,18 +53,20 @@ JakartaValidation_Validator(?class) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Handoffs
+// 3. Phase 1 (IoC inputs)
 // --------------------------------------------------------------------------
-// Asks the application's DI framework to create and inject into validators
+// Delegates validator creation and injection to any supporting DI container
 // (e.g. SpringConstraintValidatorFactory, CDI ConstraintValidatorFactory).
 
-ManagedClass("jakarta-validation", ?class) :- JakartaValidation_Validator(?class).
+DelegatedClass("jakarta-validation", ?container, ?class) :-
+  Supports(?container, "jakarta-validation"),
+  JakartaValidation_Validator(?class).
 
 
 
 
 // --------------------------------------------------------------------------
-// 4. Contract interface
+// 4. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Projects standalone validator creation (public no-arg constructor) and
 // ConstraintValidator.initialize / isValid entry points.

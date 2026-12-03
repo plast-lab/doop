@@ -1,0 +1,65 @@
+// ==========================================================================
+// Registry pattern:
+//
+// Named directories of registered objects (Fowler's Registry pattern):
+// used by IoC containers for push injection and by lookup models for
+// pull retrieval (e.g. getBean, ServiceLoader).
+//
+// Every entry carries:
+//   - ?api:      the API module that produced the fact;
+//   - ?registry: which directory holds the entry (e.g. "spring", "jakarta-cdi").
+//
+// Rules writing here never read Phase 2 outputs (patterns/ioc.dl).
+// Readers query their own ?registry directly so separate registries stay
+// isolated when they coexist in the same application.
+// ==========================================================================
+
+// What can be registered and supplied: a class or interface, a method or a field.
+//   class or interface: the mock object the engine makes for it (EnvironmentCreatedType)
+//   method:             what the method returns when the environment calls it
+//   field:              the value of that field
+.type Source = Type | Method | Field
+
+
+
+// --------------------------------------------------------------------------
+// Relations
+// --------------------------------------------------------------------------
+
+// ?api registers ?source in ?registry.
+// Each consumer reads only entries in its own ?registry and applies its own
+// resolution rules.
+// Spring: @Component beans, @Bean methods, FactoryBean.getObject()
+// Spring XML: top-level <bean> definitions and <util:*> collections
+.decl RegistryEntry(?api:symbol, ?registry:symbol, ?source:Source)
+
+
+// A name or alias for a registered source in ?registry.
+// Optional and multi-valued: an entry may have no name, one name or several.
+// Consumers use these names for name-based lookup (e.g. @Resource, @Qualifier, XML ref).
+// Spring: bean names and @Bean aliases
+// Spring Data: decapitalized repository interface names (or @Repository("..."))
+.decl RegistryEntryName(?api:symbol, ?registry:symbol, ?source:Source, ?name:symbol)
+
+
+
+// --------------------------------------------------------------------------
+// Checks
+// --------------------------------------------------------------------------
+
+API_CHECK(RegistryEntry, ?source, (?api, _, ?source))
+API_CHECK(RegistryEntryName, ?source, (?api, _, ?source, _))
+
+EnvironmentWarning(?api, "RegistryEntry", ?source, "Registry name is empty") :-
+  RegistryEntry(?api, "", ?source).
+
+EnvironmentWarning(?api, "RegistryEntry", ?source, "Source is not a class, interface, method or field") :-
+  RegistryEntry(?api, _, ?source),
+  !isSource(?source).
+
+EnvironmentWarning(?api, "RegistryEntryName", ?source, "Source is not a registry entry of this api in this registry") :-
+  RegistryEntryName(?api, ?registry, ?source, _),
+  !RegistryEntry(?api, ?registry, ?source).
+
+EnvironmentWarning(?api, "RegistryEntryName", ?source, "Name is empty") :-
+  RegistryEntryName(?api, _, ?source, "").

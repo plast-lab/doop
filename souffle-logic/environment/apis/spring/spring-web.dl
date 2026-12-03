@@ -9,7 +9,8 @@
 // ==========================================================================
 
 
-Owner("spring-web").
+Api("spring-web").
+ApiFamily("spring-web", "spring").
 
 
 
@@ -130,7 +131,7 @@ SpringWeb_Advice(?class) :-
 // Spring 7.0+: HTTP client interfaces registered as beans via @ImportHttpServices
 // (either listed explicitly in value/types, or scanned when basePackages/basePackageClasses
 // or an AbstractHttpServiceRegistrar subclass is present). Without a registrar, apps create
-// @HttpExchange proxies manually inside @Bean methods, so bare interfaces are not offered.
+// @HttpExchange proxies manually inside @Bean methods, so bare interfaces are not registered.
 .decl SpringWeb_HasHttpServiceScan()
 
 SpringWeb_HasHttpServiceScan() :-
@@ -179,10 +180,10 @@ SpringWeb_HttpClientInterface(?iface) :-
   ; ( Method_DeclaringType(?method, ?super), MethodCarries(?method, ?ann) ) ).
 
 
-// Proxied HTTP client interfaces are created at runtime and offered as beans.
+// Proxied HTTP client interfaces are created at runtime and registered as beans.
 // Known limit: group#FQCN bean names and base-package filtering are not modelled here.
 EnvironmentCreatedType("spring-web", ?iface) :- SpringWeb_HttpClientInterface(?iface).
-Injectable("spring-web", ?iface) :- SpringWeb_HttpClientInterface(?iface).
+RegistryEntry("spring-web", "spring", ?iface) :- SpringWeb_HttpClientInterface(?iface).
 
 
 // Spring: request handler methods on controllers (including Spring 6+/7+ server-side

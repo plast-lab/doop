@@ -1,14 +1,15 @@
 // ==========================================================================
 // Jakarta Inject (JSR-330 / jakarta.inject and javax.inject):
 //
-// Handoffs only: @Inject asks whoever injects into an object to fill a field,
+// Phase 1 inputs only: @Inject asks any supporting DI container to fill a field,
 // method parameter or constructor parameter.
 // Picking which object goes into each slot is the injecting framework's job
 // (e.g. spring.dl).
 // ==========================================================================
 
 
-Owner("jakarta-inject").
+Api("jakarta-inject").
+ApiFamily("jakarta-inject", "jakarta").
 
 
 
@@ -33,11 +34,12 @@ JakartaInject_Annotation("qualifier", ?annotation) :- JakartaOrJavaxName("inject
 
 
 // --------------------------------------------------------------------------
-// Handoffs
+// Phase 1 (IoC inputs)
 // --------------------------------------------------------------------------
 
 // Jakarta: @Inject fields, except static and final ones (Inject Javadoc).
-InjectionPoint("jakarta-inject", ?field) :-
+InjectionPoint("jakarta-inject", ?container, ?field) :-
+  Supports(?container, "jakarta-inject"),
   JakartaInject_Annotation("inject", ?ann),
   FieldCarries(?field, ?ann),
   !Field_Modifier("static", ?field),
@@ -45,8 +47,9 @@ InjectionPoint("jakarta-inject", ?field) :-
 
 
 // Jakarta: parameters of non-static @Inject methods.
-// The contract's ParamOf drops methods overridden without @Inject.
-InjectionPoint("jakarta-inject", ?param) :-
+// The pattern's ParamOf drops methods overridden without @Inject.
+InjectionPoint("jakarta-inject", ?container, ?param) :-
+  Supports(?container, "jakarta-inject"),
   JakartaInject_Annotation("inject", ?ann),
   MethodCarries(?method, ?ann),
   !Method_Modifier("static", ?method),
@@ -55,8 +58,9 @@ InjectionPoint("jakarta-inject", ?param) :-
 
 
 // Jakarta: parameters of @Inject constructors.
-// The contract applies these only when the framework also creates the object.
-InjectionPoint("jakarta-inject", ?param) :-
+// The pattern applies these only when the container also creates the object.
+InjectionPoint("jakarta-inject", ?container, ?param) :-
+  Supports(?container, "jakarta-inject"),
   JakartaInject_Annotation("inject", ?ann),
   ConstructorOf(?ctor, _),
   MethodCarries(?ctor, ?ann),

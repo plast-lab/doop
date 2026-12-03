@@ -6,12 +6,13 @@
 //
 // Sections:
 //   1. Annotations
-//   2. Contract interface
+//   2. Phase 2 (IoC outputs)
 //   3. Taint sources, transfers and sinks
 // ==========================================================================
 
 
-Owner("spring-messaging").
+Api("spring-messaging").
+ApiFamily("spring-messaging", "spring").
 
 
 
@@ -76,7 +77,7 @@ SpringMessaging_ProvidedArgumentType("java.security.Principal").
 
 
 // --------------------------------------------------------------------------
-// 2. Contract interface
+// 2. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Marks non-static listener and message-handler methods on concrete application
 // classes as entry points (walking superclasses and interfaces for both method

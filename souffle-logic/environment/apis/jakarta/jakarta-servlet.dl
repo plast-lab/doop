@@ -6,7 +6,7 @@
 //     HTTP upgrade handlers are created by the container via their no-arg
 //     constructor and have their servlet API methods called.
 //   - All of those except ServletContainerInitializer also support DI on
-//     Jakarta EE servers, so they are requested via ManagedClass.
+//     Jakarta EE servers, so they are delegated via DelegatedClass.
 //   - Listeners created by application code and handed to the container
 //     (async, non-blocking IO and session-attribute listeners) only have
 //     their callback methods marked as entry points.
@@ -14,13 +14,14 @@
 // Sections:
 //   1. Servlet API types
 //   2. Components
-//   3. Handoffs
-//   4. Contract interface
+//   3. Phase 1 (IoC inputs)
+//   4. Phase 2 (IoC outputs)
 //   5. Taint sources and sinks
 // ==========================================================================
 
 
-Owner("jakarta-servlet").
+Api("jakarta-servlet").
+ApiFamily("jakarta-servlet", "jakarta").
 
 
 
@@ -128,19 +129,19 @@ JakartaServlet_InjectedComponent(?class) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Handoffs
+// 3. Phase 1 (IoC inputs)
 // --------------------------------------------------------------------------
-// Asks the application's DI framework (e.g. CDI or Spring) to create and
-// inject into container-managed servlet components.
+// Delegates container-managed servlet components to any supporting DI container.
 
-ManagedClass("jakarta-servlet", ?class) :-
+DelegatedClass("jakarta-servlet", ?container, ?class) :-
+  Supports(?container, "jakarta-servlet"),
   JakartaServlet_InjectedComponent(?class).
 
 
 
 
 // --------------------------------------------------------------------------
-// 4. Contract interface
+// 4. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Projects servlet container creation (no-arg constructor fallback when no DI
 // container manages the component) and servlet API entry points.

@@ -12,11 +12,12 @@
 // Sections:
 //   1. Annotations
 //   2. Interceptor classes
-//   3. Handoffs and contract interface
+//   3. Phase 1 and Phase 2 (IoC)
 // ==========================================================================
 
 
-Owner("jakarta-interceptors").
+Api("jakarta-interceptors").
+ApiFamily("jakarta-interceptors", "jakarta").
 
 
 
@@ -69,14 +70,16 @@ JakartaInterceptors_Class(?class) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Handoffs and contract interface
+// 3. Phase 1 and Phase 2 (IoC)
 // --------------------------------------------------------------------------
-// Interceptors support DI (ManagedClass) with a no-arg constructor fallback.
+// Interceptors support DI (DelegatedClass) with a no-arg constructor fallback.
 // Marks around-advice methods and 1-arg InvocationContext lifecycle callbacks.
 // Known limit: an un-annotated subclass override of an interceptor method is still
 // kept as an entry point (conservative over-approximation of Interceptors 2.2 §5.2).
 
-ManagedClass("jakarta-interceptors", ?class) :- JakartaInterceptors_Class(?class).
+DelegatedClass("jakarta-interceptors", ?container, ?class) :-
+  Supports(?container, "jakarta-interceptors"),
+  JakartaInterceptors_Class(?class).
 
 EnvironmentCreatedType("jakarta-interceptors", ?class) :- JakartaInterceptors_Class(?class).
 

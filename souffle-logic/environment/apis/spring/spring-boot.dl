@@ -9,11 +9,12 @@
 //   1. Annotations and framework types
 //   2. Runners
 //   3. @ConfigurationProperties classes
-//   4. Handoffs and contract interface
+//   4. Phase 1 and Phase 2 (Registry and IoC)
 // ==========================================================================
 
 
-Owner("spring-boot").
+Api("spring-boot").
+ApiFamily("spring-boot", "spring").
 
 
 
@@ -24,7 +25,7 @@ Owner("spring-boot").
 // Static lookup tables for Spring Boot @ConfigurationProperties annotations
 // (including both Boot 2.x and Boot 3+ @ConstructorBinding packages) and runners.
 // The Spring annotations Boot checks (@Component, @Autowired, @Bean) are read from
-// EnvironmentAnnotation under the "spring" owner.
+// EnvironmentAnnotation under the "spring" API.
 
 .decl SpringBoot_Annotation(?role:symbol, ?annotation:Annotation)
 EnvironmentAnnotation("spring-boot", ?role, ?annotation) :-
@@ -208,29 +209,29 @@ SpringBoot_SetterBound(?class) :-
 
 
 // --------------------------------------------------------------------------
-// 4. Handoffs and contract interface
+// 4. Phase 1 and Phase 2 (Registry and IoC)
 // --------------------------------------------------------------------------
-// Hands registered properties beans to Spring (with Boot's bean names), asks
-// Spring to create JavaBean-bound ones and emits Boot's own bind constructors
-// and setter entry points.
+// Registers properties beans in Spring's registry (with Boot's bean names),
+// delegates JavaBean-bound ones to Spring and emits Boot's own bind
+// constructors and setter entry points.
 
-// Registered @ConfigurationProperties classes are offered as beans by type and name.
-Injectable("spring-boot", ?class) :- SpringBoot_RegisteredProperties(?class).
+// Registered @ConfigurationProperties classes are registered as beans by type and name.
+RegistryEntry("spring-boot", "spring", ?class) :- SpringBoot_RegisteredProperties(?class).
 
-NamedInjectable("spring-boot", ?class, cat(?prefix, "-", ?class)) :-
+RegistryEntryName("spring-boot", "spring", ?class, cat(?prefix, "-", ?class)) :-
   SpringBoot_PropertiesPrefix(?class, ?prefix).
 
-NamedInjectable("spring-boot", ?class, ?class) :-
+RegistryEntryName("spring-boot", "spring", ?class, ?class) :-
   SpringBoot_RegisteredProperties(?class),
   !SpringBoot_HasPropertiesPrefix(?class).
 
-// JavaBean-bound classes are created and injected by Spring.
+// JavaBean-bound classes are delegated to Spring for creation and injection.
 // Deduced-constructor classes are included too for Boot 2.x compatibility.
-ManagedClass("spring-boot", ?class) :- SpringBoot_JavaBeanProperties(?class).
-ManagedClass("spring-boot", ?class) :- SpringBoot_DeducedBindConstructor(_, ?class).
+DelegatedClass("spring-boot", "spring", ?class) :- SpringBoot_JavaBeanProperties(?class).
+DelegatedClass("spring-boot", "spring", ?class) :- SpringBoot_DeducedBindConstructor(_, ?class).
 
 // Constructor-bound classes are created by Boot's binder via their bind constructor.
-// No ManagedClass is emitted (so @PostConstruct / @Autowired fields on them are
+// No DelegatedClass is emitted (so @PostConstruct / @Autowired fields on them are
 // not modelled), otherwise Spring would also autowire their bind constructor parameters.
 EnvironmentCreatedType("spring-boot", ?class) :- SpringBoot_BindConstructor(_, ?class).
 EntryPoint("spring-boot", ?ctor) :- SpringBoot_BindConstructor(?ctor, _).

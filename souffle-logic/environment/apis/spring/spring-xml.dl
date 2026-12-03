@@ -19,19 +19,20 @@
 // autowire-candidate / <qualifier>, <lookup-method>, <constructor-arg>
 // collections and positional ordering, <alias> or factory-bean references to
 // Java @Component/@Bean beans, static init-method and destroy-method(boolean)
-// are not modelled here. XML ManagedClass also runs Spring's constructor
+// are not modelled here. XML DelegatedClass also runs Spring's constructor
 // rules alongside explicit <constructor-arg>.
 //
 // Sections:
 //   1. Application XML contexts, bean definitions and names
 //   2. Factory methods, FactoryBean products and util:* collections
-//   3. Handoffs
+//   3. Phase 1 (Registry and IoC inputs)
 //   4. Property, constructor and lifecycle resolution
-//   5. Contract interface
+//   5. Phase 2 (IoC outputs)
 // ==========================================================================
 
 
-Owner("spring-xml").
+Api("spring-xml").
+ApiFamily("spring-xml", "spring").
 
 
 
@@ -468,44 +469,45 @@ SpringXml_UtilBean(?file, ?nodeId, ?defaultClass, ?name) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Handoffs
+// 3. Phase 1 (Registry and IoC inputs)
 // --------------------------------------------------------------------------
-// Hands top-level XML beans (and util:* collections) with their names to Spring
-// and requests DI creation for XML class beans (for @Autowired / @PostConstruct).
-// Inner beans are wired directly to their enclosing slot and are not global offers.
+// Registers top-level XML beans (and util:* collections) with their names in
+// Spring's registry and delegates XML class beans to Spring (for @Autowired /
+// @PostConstruct). Inner beans are wired directly to their enclosing slot and
+// are not registered globally.
 // For FactoryBeans, getObject() gets ?name and the factory itself gets "&?name".
 
-ManagedClass("spring-xml", ?class) :- SpringXml_ClassBean(_, _, ?class).
+DelegatedClass("spring-xml", "spring", ?class) :- SpringXml_ClassBean(_, _, ?class).
 
-Injectable("spring-xml", ?source) :-
+RegistryEntry("spring-xml", "spring", ?source) :-
   SpringXml_NodeSource(?file, ?nodeId, ?source),
   !SpringXml_InnerBeanNode(?file, ?nodeId).
 
-NamedInjectable("spring-xml", ?source, ?name) :-
+RegistryEntryName("spring-xml", "spring", ?source, ?name) :-
   SpringXml_NodeSource(?file, ?nodeId, ?source),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
   !SpringXml_IsFactoryBeanClass(?source),
   SpringXml_AnyNodeName(?file, ?nodeId, ?name).
 
-NamedInjectable("spring-xml", ?fb, cat("&", ?name)) :-
+RegistryEntryName("spring-xml", "spring", ?fb, cat("&", ?name)) :-
   SpringXml_ClassBean(?file, ?nodeId, ?fb),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
   SpringXml_IsFactoryBeanClass(?fb),
   SpringXml_AnyNodeName(?file, ?nodeId, ?name).
 
-Injectable("spring-xml", ?getObj) :-
+RegistryEntry("spring-xml", "spring", ?getObj) :-
   SpringXml_ClassBean(?file, ?nodeId, ?fb),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
   SpringXml_FactoryBeanGetObject(?fb, ?getObj).
 
-NamedInjectable("spring-xml", ?getObj, ?name) :-
+RegistryEntryName("spring-xml", "spring", ?getObj, ?name) :-
   SpringXml_ClassBean(?file, ?nodeId, ?fb),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
   SpringXml_FactoryBeanGetObject(?fb, ?getObj),
   SpringXml_AnyNodeName(?file, ?nodeId, ?name).
 
-Injectable("spring-xml", ?class) :- SpringXml_UtilBean(_, _, ?class, _).
-NamedInjectable("spring-xml", ?class, ?name) :- SpringXml_UtilBean(_, _, ?class, ?name).
+RegistryEntry("spring-xml", "spring", ?class) :- SpringXml_UtilBean(_, _, ?class, _).
+RegistryEntryName("spring-xml", "spring", ?class, ?name) :- SpringXml_UtilBean(_, _, ?class, ?name).
 
 
 
@@ -514,19 +516,19 @@ NamedInjectable("spring-xml", ?class, ?name) :- SpringXml_UtilBean(_, _, ?class,
 // 4. Property, constructor and lifecycle resolution
 // --------------------------------------------------------------------------
 // Resolves <property>, <constructor-arg> (for constructors and static/instance
-// factory methods) and init-method / destroy-method callbacks against accumulated
-// NamedInjectables.
+// factory methods) and init-method / destroy-method callbacks against Spring's
+// registry entries.
 
-// Effective erased type of an offered or inner-bean source (including FactoryBean<T>
+// Effective erased type of a registered or inner-bean source (including FactoryBean<T>
 // products for both top-level and inner XML FactoryBeans).
 .decl SpringXml_SourceType(?source:Source, ?type:Type)
 
 SpringXml_SourceType(?source, ?type) :-
-  ( Injectable(_, ?source) ; SpringXml_InnerBeanEffectiveSource(_, _, ?source) ),
+  ( RegistryEntry(_, "spring", ?source) ; SpringXml_InnerBeanEffectiveSource(_, _, ?source) ),
   SourceType(?source, ?type).
 
 SpringXml_SourceType(?getObj, ?prodType) :-
-  ( ( Injectable(_, ?fb), isClassType(?fb) )
+  ( ( RegistryEntry(_, "spring", ?fb), isClassType(?fb) )
   ; SpringXml_ClassBean(_, _, ?fb) ),
   basic.SubtypeOf(?fb, "org.springframework.beans.factory.FactoryBean"),
   Method_DeclaringType(?ifaceMethod, "org.springframework.beans.factory.FactoryBean"),
@@ -620,7 +622,7 @@ SpringXml_PropertySlot(?ancFile, ?propNode, ?class, ?param) :-
 SpringXml_PropertyWired(?class, ?param, ?source) :-
   SpringXml_PropertySlot(?propFile, ?propNode, ?class, ?param),
   SpringXml_DirectRef(?propFile, ?propNode, ?refName),
-  NamedInjectable(_, ?source, ?refName),
+  RegistryEntryName(_, "spring", ?source, ?refName),
   SlotType(?param, ?pType),
   SpringXml_RefTypeFits(?source, ?pType).
 
@@ -647,7 +649,7 @@ SpringXml_CollectionSlotFits(?param, ?source) :-
 SpringXml_CollectionWired(?class, ?param, ?source) :-
   SpringXml_PropertySlot(?propFile, ?propNode, ?class, ?param),
   SpringXml_CollectionRef(?propFile, ?propNode, ?refName),
-  NamedInjectable(_, ?source, ?refName),
+  RegistryEntryName(_, "spring", ?source, ?refName),
   SpringXml_CollectionSlotFits(?param, ?source).
 
 SpringXml_CollectionWired(?class, ?param, ?source) :-
@@ -701,7 +703,7 @@ SpringXml_CtorArgHasIndexOrName(?argFile, ?argNode) :-
 SpringXml_CtorArgSource(?argFile, ?argNode, ?source) :-
   SpringXml_CtorArg(_, _, ?argFile, ?argNode),
   SpringXml_DirectRef(?argFile, ?argNode, ?refName),
-  NamedInjectable(_, ?source, ?refName).
+  RegistryEntryName(_, "spring", ?source, ?refName).
 
 SpringXml_CtorArgSource(?argFile, ?argNode, ?source) :-
   SpringXml_CtorArg(_, _, ?argFile, ?argNode),
@@ -763,7 +765,7 @@ SpringXml_Target(?class) :- SpringXml_CtorArgTarget(_, _, ?class, _).
 
 
 // --------------------------------------------------------------------------
-// 5. Contract interface
+// 5. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Pure projections of XML bean creation, constructors, factory methods,
 // lifecycle callbacks and explicit property / constructor-arg wiring.

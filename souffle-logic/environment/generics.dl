@@ -168,7 +168,7 @@ SlotResolvedFullType(?class, ?slot, ?fullType) :-
   SlotFullType(?slot, ?fullType).
 
 
-// Inline view of a Source's generic arguments on ?super (evaluated only for offered sources).
+// Inline view of a Source's generic arguments on ?super (evaluated only for registered sources).
 .decl SourceGenericArg(?source:Source, ?super:ReferenceType, ?index:number, ?arg:symbol, ?bound:symbol) inline
 
 SourceGenericArg(?type, ?super, ?index, ?arg, ?bound) :-

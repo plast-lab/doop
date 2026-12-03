@@ -11,16 +11,16 @@
 // Environment specific / special annotations
 // --------------------------------------------------------------------------
 
-// An annotation that has a special meaning for a given environment, under the owner's own role name.
-// Every owner feeds its whole lookup table here, so the same annotation may appear
-// under several owners with different roles. A reader always names the owner
+// An annotation that has a special meaning for a given API, under the API's own role name.
+// Every API feeds its whole lookup table here, so the same annotation may appear
+// under several APIs with different roles. A reader always names the API
 // (e.g. EnvironmentAnnotation("jakarta-annotation", "resource", ?ann)), never looks up by role alone
 // and never negates the relation. A role name is thus an interface: renaming one means checking
-// for readers that name its owner.
+// for readers that name its API.
 // Rows exist whether or not the program uses the annotation.
-.decl EnvironmentAnnotation(?owner:symbol, ?role:symbol, ?annotation:Annotation)
+.decl EnvironmentAnnotation(?api:symbol, ?role:symbol, ?annotation:Annotation)
 
-CONTRACT_OWNER_CHECK(EnvironmentAnnotation, ?annotation, (?owner, _, ?annotation))
+API_CHECK(EnvironmentAnnotation, ?annotation, (?api, _, ?annotation))
 
 // --------------------------------------------------------------------------
 // Chains

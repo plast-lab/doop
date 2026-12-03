@@ -17,11 +17,12 @@
 // Sections:
 //   1. Annotations
 //   2. Test classes and methods
-//   3. Contract interface
+//   3. Phase 2 (IoC outputs)
 // ==========================================================================
 
 
-Owner("junit").
+Api("junit").
+ApiFamily("junit", "junit").
 
 
 
@@ -57,6 +58,11 @@ JUnit_Annotation("class-lifecycle", "org.junit.jupiter.api.BeforeAll").
 JUnit_Annotation("class-lifecycle", "org.junit.jupiter.api.AfterAll").
 
 JUnit_Annotation("nested", "org.junit.jupiter.api.Nested").
+
+// Extension and runner annotations (published for test-integration frameworks such as spring.dl).
+JUnit_Annotation("extend-with", "org.junit.jupiter.api.extension.ExtendWith").
+JUnit_Annotation("extensions", "org.junit.jupiter.api.extension.Extensions").
+JUnit_Annotation("run-with", "org.junit.runner.RunWith").
 
 
 
@@ -112,7 +118,7 @@ JUnit_TestClass(?outer) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Contract interface
+// 3. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Projects test class creation, constructor invocation and test/lifecycle entry points.
 

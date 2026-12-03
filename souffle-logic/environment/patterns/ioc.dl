@@ -1,0 +1,407 @@
+// ==========================================================================
+// Inversion of Control pattern (Phase 1 inputs and Phase 2 outputs):
+//
+// Models how IoC containers and frameworks take control of object creation,
+// method invocation and dependency injection (Fowler's IoC / DI pattern),
+// split into the two phases real IoC containers run:
+//   1. Phase 1 (discovery inputs): InjectionPoint, LifecycleCallback and
+//      DelegatedClass, scoped by (?api, ?container). Written by APIs, read
+//      directly by each ?container.
+//   2. Phase 2 (resolution outputs): EnvironmentCreatedType, EntryPoint,
+//      InjectionTarget, InjectedField, InjectedParam, InjectedWith and
+//      HolderInjectedWith, together with their auto rules and checks.
+//      Read by analysis engines.
+//
+// Source is in patterns/registry.dl.
+// ==========================================================================
+
+// A field or a parameter the environment fills.
+// A parameter is its variable from FormalParam.
+.type Slot = Field | Var
+
+
+
+
+// ==========================================================================
+// 1. Phase 1 — Discovery inputs (internal to environment/):
+//
+// Program elements discovered by APIs for a specific IoC container (?container).
+// Portable standards project into every active container that Supports them;
+// extensions and containers write directly to their own ?container.
+// Rules writing here never read Phase 2 outputs, so containers can safely use
+// negation in Phase 2 without breaking stratification.
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// Relations
+// --------------------------------------------------------------------------
+
+// ?api marks this field or parameter to be injected by ?container.
+// Auto rules below turn it into InjectedField / InjectedParam on every
+// InjectionTarget of ?container.
+// Spring: @Autowired (direct to "spring")
+// Jakarta: @Inject, @Resource, @PersistenceContext (for any supporting container)
+.decl InjectionPoint(?api:symbol, ?container:symbol, ?slot:Slot)
+
+
+// ?api marks this method to be called as a lifecycle callback by ?container.
+// Auto rules below turn it into EntryPoint on every InjectionTarget of ?container.
+// Callbacks other frameworks call directly are their own EntryPoints instead (e.g. JPA @PrePersist).
+// Jakarta: @PostConstruct, @PreDestroy (for any supporting container)
+.decl LifecycleCallback(?api:symbol, ?container:symbol, ?method:Method)
+
+
+// ?api delegates creation and injection of this class to ?container
+// (the container marks it EnvironmentCreatedType and InjectionTarget and picks its
+// constructor). It neither registers the class in a Registry nor replaces the API's
+// own standalone creation: an API that also creates the class without DI writes
+// EnvironmentCreatedType itself (e.g. Hibernate creates entity listeners without a
+// bean container), and an API that also registers it writes RegistryEntry (e.g.
+// Spring Data registers *Impl fragments in Spring's registry).
+.decl DelegatedClass(?api:symbol, ?container:symbol, ?class:ClassType)
+
+
+
+// --------------------------------------------------------------------------
+// Checks
+// --------------------------------------------------------------------------
+
+API_CHECK(InjectionPoint, ?slot, (?api, _, ?slot))
+API_CHECK(LifecycleCallback, ?method, (?api, _, ?method))
+API_CHECK(DelegatedClass, ?class, (?api, _, ?class))
+
+EnvironmentWarning(?api, "InjectionPoint", ?slot, "Container name is empty") :-
+  InjectionPoint(?api, "", ?slot).
+
+EnvironmentWarning(?api, "LifecycleCallback", ?method, "Container name is empty") :-
+  LifecycleCallback(?api, "", ?method).
+
+EnvironmentWarning(?api, "DelegatedClass", ?class, "Container name is empty") :-
+  DelegatedClass(?api, "", ?class).
+
+EnvironmentWarning(?api, "InjectionPoint", ?slot, "Not a field or formal parameter") :-
+  InjectionPoint(?api, _, ?slot),
+  !isField(?slot),
+  !FormalParam(_, _, ?slot).
+
+EnvironmentWarning(?api, "LifecycleCallback", ?method, "Not a method") :-
+  LifecycleCallback(?api, _, ?method),
+  !isMethod(?method).
+
+EnvironmentWarning(?api, "DelegatedClass", ?class, "Not a class") :-
+  DelegatedClass(?api, _, ?class),
+  !isClassType(?class).
+
+
+
+
+// ==========================================================================
+// 2. Phase 2 — Creation (outputs):
+//
+// Classes and interfaces whose objects the environment creates instead of
+// the program (DI container, servlet container, test runner etc.).
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// Relation
+// --------------------------------------------------------------------------
+
+// A class or interface the environment creates objects of (no "new" in application code).
+// For an interface or an abstract class, the environment creates an object of a class
+// it generates at runtime, so the type stands for that class (e.g. a Spring Data
+// repository, a Spring bean with @Lookup methods).
+// The engine makes one mock object for it and uses that object whenever the
+// environment calls one of its methods or injects it somewhere.
+// Its methods without code (those of an interface) return a mock of their return type.
+// It doesn't say which constructor runs, which methods get called or where
+// the object gets injected (those are EntryPoint and InjectedWith).
+// It doesn't say either that the environment fills the object's fields (that's InjectionTarget).
+// Spring: @Component (and @Service, @Controller etc. via meta-annotations), Spring Data repositories
+// Jakarta: @Entity
+.decl EnvironmentCreatedType(?api:symbol, ?type:ReferenceType)
+
+
+
+// --------------------------------------------------------------------------
+// Tuples the pattern adds
+// --------------------------------------------------------------------------
+// Always true when another tuple exists, whatever the API, so API files don't
+// need to repeat or ever forget them. Each belongs to the acting API.
+
+// A class or interface given to a slot (directly or inside a holder) means
+// the mock object the engine made for it, so it must have one.
+EnvironmentCreatedType(?api, ?type) :-
+  InjectedWith(?api, _, _, ?type),
+  isClassOrInterfaceType(?type).
+
+EnvironmentCreatedType(?api, ?type) :-
+  HolderInjectedWith(?api, _, _, ?type),
+  isClassOrInterfaceType(?type).
+
+// A constructor only runs when an object of exactly its class is created
+// (with new or reflection), so if the environment calls it, it creates the object.
+EnvironmentCreatedType(?api, ?class) :-
+  EntryPoint(?api, ?ctor),
+  ConstructorOf(?ctor, ?class).
+
+
+
+// --------------------------------------------------------------------------
+// Checks
+// --------------------------------------------------------------------------
+
+API_CHECK(EnvironmentCreatedType, ?type, (?api, ?type))
+
+EnvironmentWarning(?api, "EnvironmentCreatedType", ?type, "Not a class or interface") :-
+  EnvironmentCreatedType(?api, ?type),
+  !isClassOrInterfaceType(?type).
+
+
+
+
+// ==========================================================================
+// 3. Phase 2 — Entry (outputs):
+//
+// Methods the environment calls although no code in the application calls them.
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// Relation
+// --------------------------------------------------------------------------
+
+// A method the environment calls, without a call to it in the application program.
+// Its `this` is every one of these that applies:
+//   - the mock object for its class, when the class is an EnvironmentCreatedType;
+//   - the objects the program creates of its class, when the environment injects into them
+//     (e.g. objects returned from Spring @Bean methods get their @PostConstruct called)
+//     or when nobody outside the program creates the class
+//     (e.g. a HandlerInterceptor the program creates with new and registers in code).
+// Its parameters get what InjectedWith says, or a mock of their type when
+// not known (e.g. a request body).
+// Spring: @GetMapping, @PostMapping, @Scheduled, @EventListener etc.
+// Jakarta: @GET, @POST, @PostConstruct etc.
+.decl EntryPoint(?api:symbol, ?method:Method)
+
+
+
+// --------------------------------------------------------------------------
+// Tuples the pattern adds
+// --------------------------------------------------------------------------
+
+// Only the caller of a method passes its arguments.
+// So if the environment fills a parameter, it also calls the method.
+EntryPoint(?api, ?method) :-
+  InjectedParam(?api, ?param),
+  FormalParam(_, ?method, ?param).
+
+// The environment calls a method to get what it puts into a slot (directly or inside a holder).
+EntryPoint(?api, ?method) :-
+  InjectedWith(?api, _, _, ?method),
+  isMethod(?method).
+
+EntryPoint(?api, ?method) :-
+  HolderInjectedWith(?api, _, _, ?method),
+  isMethod(?method).
+
+// Each container calls the lifecycle callbacks (e.g. @PostConstruct) scoped to it
+// on every class it injects into. MethodRunOn follows overrides so an override
+// without the annotation runs instead.
+EntryPoint(?container, ?run) :-
+  InjectionTarget(?container, ?class),
+  LifecycleCallback(_, ?container, ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+
+
+// --------------------------------------------------------------------------
+// Checks
+// --------------------------------------------------------------------------
+
+API_CHECK(EntryPoint, ?method, (?api, ?method))
+
+EnvironmentWarning(?api, "EntryPoint", ?method, "Not a method") :-
+  EntryPoint(?api, ?method),
+  !isMethod(?method).
+
+
+
+
+// ==========================================================================
+// 4. Phase 2 — Injection (outputs):
+//
+// Classes the environment injects into, the fields and parameters it fills
+// and what it fills them with.
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// Relations
+// --------------------------------------------------------------------------
+
+// A class whose objects get injected: the environment fills their injected fields and parameters.
+// Separate from EnvironmentCreatedType since an environment may inject into objects
+// it didn't create (e.g. Spring into test classes JUnit creates) and may create
+// objects it never injects into (e.g. JPA entities).
+// The engine fills the injected slots only in objects of these classes and
+// also in the ones the program creates (e.g. objects returned from Spring @Bean methods).
+// It doesn't mean the class is put into slots, that's InjectedWith.
+// It may be abstract when the environment subclasses it at runtime (e.g. a Spring bean
+// with @Lookup methods).
+// Spring: @Component classes, @SpringBootTest classes
+// Jakarta: JAX-RS resources and providers
+.decl InjectionTarget(?api:symbol, ?class:ClassType)
+
+
+// A field the environment fills, in the objects of the injection targets that have it.
+// Added by the auto rules from InjectionPoint, InjectedWith and HolderInjectedWith; written
+// directly for slots driven by one injector's own rules (e.g. Spring @Value, JAX-RS @Context).
+// Spring: @Value (direct); @Autowired (via InjectionPoint)
+// Jakarta: @Inject, @Resource (via InjectionPoint)
+.decl InjectedField(?api:symbol, ?field:Field)
+
+
+// A parameter the environment fills with one of its objects.
+// Added by the auto rules from InjectionPoint, InjectedWith and HolderInjectedWith; written
+// directly for slots driven by one injector's own rules (e.g. chosen constructor, @Bean, XML).
+// Spring: chosen constructor, @Bean methods (direct); @Autowired setters (via InjectionPoint)
+// Jakarta: @Inject constructors and methods (via InjectionPoint)
+.decl InjectedParam(?api:symbol, ?param:Var)
+
+
+// What the environment may put into a slot in the objects of a class it injects into,
+// after its own resolution logic (types, qualifiers, @Primary etc.).
+// The class is needed since a field declared once lives in the objects of every subclass
+// and may get something else in each (e.g. Spring uses generics as qualifiers,
+// so BaseService<R>.repo gets OwnerRepository in OwnerService and PetRepository in PetService).
+// Several tuples for one slot mean any of them.
+// Sources are defined by Source in patterns/registry.dl (class or interface, method, field).
+// A slot without tuples gets a mock of its type.
+.decl InjectedWith(?api:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+
+
+// What the environment puts inside a holder slot (collection, map, array or wrapper).
+// The holder's type is the slot's own type.
+// Separate from InjectedWith because:
+//   - InjectedWith assigns the source directly to the slot (slot = source), whereas
+//     HolderInjectedWith puts the source inside a holder (slot = Holder(source)),
+//     so a direct List bean and the elements inside a List can't be mixed up.
+//   - Several InjectedWith tuples mean "any one of them", while for collections, maps and arrays
+//     several HolderInjectedWith tuples are all in the holder together.
+// Spring: @Autowired List<Gateway>, Optional<Gateway>, ObjectProvider<Gateway>
+// Jakarta: @Inject Provider<Clock>
+.decl HolderInjectedWith(?api:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+
+
+
+// --------------------------------------------------------------------------
+// Tuples the pattern adds
+// --------------------------------------------------------------------------
+
+// A field or parameter with an InjectedWith or HolderInjectedWith tuple is injected.
+InjectedField(?api, ?slot) :-
+  ( InjectedWith(?api, _, ?slot, _)
+  ; HolderInjectedWith(?api, _, ?slot, _) ),
+  isField(?slot).
+
+InjectedParam(?api, ?slot) :-
+  ( InjectedWith(?api, _, ?slot, _)
+  ; HolderInjectedWith(?api, _, ?slot, _) ),
+  isVar(?slot).
+
+// Each container fills the injection points (e.g. @Inject) scoped to it on every
+// class it injects into.
+InjectedField(?container, ?field) :-
+  InjectionTarget(?container, ?class),
+  FieldOf(?field, ?class),
+  InjectionPoint(_, ?container, ?field).
+
+InjectedParam(?container, ?param) :-
+  InjectionTarget(?container, ?class),
+  ParamOf(?param, ?class),
+  InjectionPoint(_, ?container, ?param).
+
+// Constructor parameters only when the container also creates the object,
+// since it doesn't call the constructor of objects the program creates (e.g. Spring @Bean results).
+InjectedParam(?container, ?param) :-
+  InjectionTarget(?container, ?class),
+  EnvironmentCreatedType(?container, ?class),
+  ConstructorOf(?ctor, ?class),
+  FormalParam(_, ?ctor, ?param),
+  InjectionPoint(_, ?container, ?param).
+
+
+
+// --------------------------------------------------------------------------
+// Checks
+// --------------------------------------------------------------------------
+
+API_CHECK(InjectionTarget, ?class, (?api, ?class))
+API_CHECK(InjectedField, ?field, (?api, ?field))
+API_CHECK(InjectedParam, ?param, (?api, ?param))
+API_CHECK(InjectedWith, ?slot, (?api, _, ?slot, _))
+API_CHECK(HolderInjectedWith, ?slot, (?api, _, ?slot, _))
+
+EnvironmentWarning(?api, "InjectionTarget", ?class, "Not a class") :-
+  InjectionTarget(?api, ?class),
+  !isClassType(?class).
+
+EnvironmentWarning(?api, "InjectedField", ?field, "Not a field") :-
+  InjectedField(?api, ?field),
+  !isField(?field).
+
+EnvironmentWarning(?api, "InjectedParam", ?param, "Not a formal parameter") :-
+  InjectedParam(?api, ?param),
+  !FormalParam(_, _, ?param).
+
+EnvironmentWarning(?api, "InjectedWith", ?source, "Source is not a class, interface, method or field") :-
+  InjectedWith(?api, _, _, ?source),
+  !isSource(?source).
+
+EnvironmentWarning(?api, "HolderInjectedWith", ?source, "Source is not a class, interface, method or field") :-
+  HolderInjectedWith(?api, _, _, ?source),
+  !isSource(?source).
+
+// An object of the class or interface must fit the type of the slot.
+// Only class and interface sources, since a method may declare a wider return type
+// (e.g. Object) and still return the right object.
+// Types missing from the facts can also show up here.
+EnvironmentWarning(?api, "InjectedWith", ?source, "Class or interface does not fit the type of the slot") :-
+  InjectedWith(?api, _, ?slot, ?source),
+  isClassOrInterfaceType(?source),
+  SlotType(?slot, ?type),
+  !basic.SubtypeOf(?source, ?type).
+
+// A primitive slot (int, boolean...) can never be a holder.
+EnvironmentWarning(?api, "HolderInjectedWith", ?slot, "Holder slot is not a reference type") :-
+  HolderInjectedWith(?api, _, ?slot, _),
+  SlotType(?slot, ?type),
+  !isReferenceType(?type).
+
+// For array slots, a class or interface source must fit the array's component type.
+EnvironmentWarning(?api, "HolderInjectedWith", ?source, "Class or interface does not fit the array element type") :-
+  HolderInjectedWith(?api, _, ?slot, ?source),
+  isClassOrInterfaceType(?source),
+  SlotType(?slot, ?arrType),
+  ComponentType(?arrType, ?elemType),
+  !basic.SubtypeOf(?source, ?elemType).
+
+// An API says what goes into the slots only of the classes it injects into
+// (its own InjectionTarget), so it never decides for the objects of another API.
+// Static fields belong to no object, so a file may fill one without injecting into
+// objects of its class (e.g. Guice requestStaticInjection).
+EnvironmentWarning(?api, "InjectedWith", ?class, "Class is not one this api injects into") :-
+  InjectedWith(?api, ?class, ?slot, _),
+  !InjectionTarget(?api, ?class),
+  !Field_Modifier("static", ?slot).
+
+EnvironmentWarning(?api, "InjectedWith", ?slot, "Slot is not in the class") :-
+  InjectedWith(?api, ?class, ?slot, _),
+  !SlotOf(?slot, ?class).
+
+EnvironmentWarning(?api, "HolderInjectedWith", ?class, "Class is not one this api injects into") :-
+  HolderInjectedWith(?api, ?class, ?slot, _),
+  !InjectionTarget(?api, ?class),
+  !Field_Modifier("static", ?slot).
+
+EnvironmentWarning(?api, "HolderInjectedWith", ?slot, "Slot is not in the class") :-
+  HolderInjectedWith(?api, ?class, ?slot, _),
+  !SlotOf(?slot, ?class).

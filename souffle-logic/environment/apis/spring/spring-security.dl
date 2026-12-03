@@ -11,12 +11,13 @@
 //
 // Sections:
 //   1. Security API interfaces and template classes
-//   2. Contract interface
+//   2. Phase 2 (IoC outputs)
 //   3. Taint sources, transfers, sanitizer and sinks
 // ==========================================================================
 
 
-Owner("spring-security").
+Api("spring-security").
+ApiFamily("spring-security", "spring").
 
 
 
@@ -73,7 +74,7 @@ SpringSecurity_TemplateHook("org.springframework.security.config.annotation.meth
 
 
 // --------------------------------------------------------------------------
-// 2. Contract interface
+// 2. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Marks security callback methods on concrete application implementations as
 // entry points. Components registered as beans are created by spring.dl;

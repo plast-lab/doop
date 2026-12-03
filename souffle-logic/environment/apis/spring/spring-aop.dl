@@ -8,7 +8,8 @@
 // ==========================================================================
 
 
-Owner("spring-aop").
+Api("spring-aop").
+ApiFamily("spring-aop", "spring").
 
 
 
@@ -33,7 +34,7 @@ SpringAop_Annotation("advice", "org.aspectj.lang.annotation.AfterThrowing").
 
 
 // --------------------------------------------------------------------------
-// 2. Contract interface
+// 2. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
 // Marks instance and static advice methods on concrete application @Aspect classes
 // as entry points. AbstractAspectJAdvisorFactory.isAspect uses AnnotationUtils.findAnnotation,

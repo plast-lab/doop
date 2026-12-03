@@ -9,12 +9,13 @@
 //   1. Annotations and framework types
 //   2. Repository interfaces and bean names
 //   3. Custom repository fragments
-//   4. Handoffs and contract interface
+//   4. Phase 1 and Phase 2 (Registry and IoC)
 //   5. Taint sinks
 // ==========================================================================
 
 
-Owner("spring-data").
+Api("spring-data").
+ApiFamily("spring-data", "spring").
 
 
 
@@ -23,7 +24,7 @@ Owner("spring-data").
 // 1. Annotations and framework types
 // --------------------------------------------------------------------------
 // Static lookup tables for Spring Data repository markers. The naming annotations
-// (@Component, @Named, @ManagedBean) are read from EnvironmentAnnotation under their owners.
+// (@Component, @Named, @ManagedBean) are read from EnvironmentAnnotation under their APIs.
 
 .decl SpringData_Annotation(?role:symbol, ?annotation:Annotation)
 EnvironmentAnnotation("spring-data", ?role, ?annotation) :-
@@ -187,22 +188,22 @@ SpringData_ImplName(?impl, cat(?repoName, ?postfix)) :-
 
 
 // --------------------------------------------------------------------------
-// 4. Handoffs and contract interface
+// 4. Phase 1 and Phase 2 (Registry and IoC)
 // --------------------------------------------------------------------------
-// Publishes repository proxies (created and offered), requests Spring to create
-// and inject fragment implementations (also offered as beans) and marks fragment
-// interface methods as entry points.
+// Registers repository proxies (created and registered), delegates custom
+// fragment implementations to Spring (also registered as beans) and marks
+// fragment interface methods as entry points.
 
-// Proxied repository interfaces are created by Spring Data and offered as beans.
+// Proxied repository interfaces are created by Spring Data and registered in Spring's registry.
 EnvironmentCreatedType("spring-data", ?iface) :- SpringData_Repository(?iface).
-Injectable("spring-data", ?iface) :- SpringData_Repository(?iface).
-NamedInjectable("spring-data", ?iface, ?name) :- SpringData_RepoName(?iface, ?name).
+RegistryEntry("spring-data", "spring", ?iface) :- SpringData_Repository(?iface).
+RegistryEntryName("spring-data", "spring", ?iface, ?name) :- SpringData_RepoName(?iface, ?name).
 
 // Custom fragment implementations are registered as ordinary bean definitions
 // (RepositoryBeanDefinitionBuilder.potentiallyRegisterFragmentImplementation).
-ManagedClass("spring-data", ?impl) :- SpringData_FragmentImpl(_, ?impl).
-Injectable("spring-data", ?impl) :- SpringData_FragmentImpl(_, ?impl).
-NamedInjectable("spring-data", ?impl, ?name) :- SpringData_ImplName(?impl, ?name).
+DelegatedClass("spring-data", "spring", ?impl) :- SpringData_FragmentImpl(_, ?impl).
+RegistryEntry("spring-data", "spring", ?impl) :- SpringData_FragmentImpl(_, ?impl).
+RegistryEntryName("spring-data", "spring", ?impl, ?name) :- SpringData_ImplName(?impl, ?name).
 
 // Fragment interface methods (including inherited superinterface methods) are invoked
 // through the repository proxy.
