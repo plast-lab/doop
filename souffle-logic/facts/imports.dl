@@ -1107,7 +1107,6 @@ isAnnotation(?annotation) :- isReferenceType(?annotation), Param_Annotation(_, _
 // Annotation elements
 .input AnnotationElement(filename="AnnotationElement.facts")
 .input AnnotationValue(filename="AnnotationValue.facts")
-.input JackeeAnnotationValue(filename="JackeeAnnotationValue.facts")
 
 // Parameter names
 .input Param_Name(filename="Param-Name.facts")

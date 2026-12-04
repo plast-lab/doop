@@ -51,7 +51,7 @@ PrimaryKey(?bean) :-
 
 BeanQualifier(?bean, ?q) :-
   BeanMethodKey(?method, ?bean),
-  JackeeAnnotationValue("method", ?method, "org.springframework.beans.factory.annotation.Qualifier", "value", 0, ?q, _).
+  AnnotationValue("method", ?method, "org.springframework.beans.factory.annotation.Qualifier", "value", -1, "string", ?q, _).
 BeanQualifier(?bean, cat("@", ?ann)) :-
   BeanMethodKey(?method, ?bean),
   Method_Annotation(?method, ?ann),

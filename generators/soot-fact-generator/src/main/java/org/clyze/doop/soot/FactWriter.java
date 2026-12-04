@@ -126,7 +126,6 @@ import soot.util.backend.ASMBackendUtils;
 import static org.clyze.doop.common.JavaRepresentation.methodHandleConstant;
 import static org.clyze.doop.common.PredicateFile.ANDROID_ENTRY_POINT;
 import static org.clyze.doop.common.PredicateFile.ANNOTATION_VALUE;
-import static org.clyze.doop.common.PredicateFile.JACKEE_ANNOTATION_VALUE;
 import static org.clyze.doop.common.PredicateFile.APP_CLASS;
 import static org.clyze.doop.common.PredicateFile.ARRAY_ALLOC;
 import static org.clyze.doop.common.PredicateFile.ARRAY_ALLOC_CONST_SIZE;
@@ -244,7 +243,6 @@ class FactWriter extends JavaFactWriter {
             for (AnnotationTag aTag : vTag.getAnnotations()) {
                 writeMethodAnnotation(methodId, getAnnotationType(aTag));
                 writeAnnotationElements("method", methodId, null, aTag.getElems());
-                writeAnnotationValues("method", methodId, getAnnotationType(aTag), aTag.getElems());
             }
         }
         if (m.getTag("VisibilityParameterAnnotationTag") != null) {
@@ -258,7 +256,6 @@ class FactWriter extends JavaFactWriter {
                         _db.add(PARAM_ANNOTATION, methodId, paramIdx, getAnnotationType(aTag));
                         String paramId = methodId + "::parameter#" + paramIdx;
                         writeAnnotationElements("param", paramId, null, aTag.getElems());
-                        writeAnnotationValues("param", paramId, getAnnotationType(aTag), aTag.getElems());
                     }
 
         }
@@ -466,7 +463,6 @@ class FactWriter extends JavaFactWriter {
             for (AnnotationTag aTag : vTag.getAnnotations()) {
                 _db.add(TYPE_ANNOTATION, classStr, getAnnotationType(aTag));
                 writeAnnotationElements("type", classStr, null, aTag.getElems());
-                writeAnnotationValues("type", classStr, getAnnotationType(aTag), aTag.getElems());
             }
         }
         for (AnnotationTag aTag : runtimeAnnotations(c))
@@ -536,78 +532,6 @@ class FactWriter extends JavaFactWriter {
         int id = 0;
         for (AnnotationElem ae : elements)
             writeAnnotationElement(targetType, target, parentId, parentId + "." + (id++), ae);
-    }
-
-    /**
-     * Write the values of an annotation's elements as AnnotationValue facts: one
-     * per scalar element (index 0) and one per item of an array element (index
-     * 0, 1, ...), each with the annotation type and the element name, so a rule
-     * can ask for exactly @A(x = ...) on a target. The value's type column is
-     * java.lang.String, java.lang.Class, a primitive type, the enum type (the value
-     * is the constant's name) or the annotation type of a nested annotation. A
-     * nested annotation's value is an id, "target@Annotation.element[index]", under
-     * which its own elements are written with kind "annotation".
-     *
-     * @param kind        the kind of the annotated construct ("type", "method", "field", "param", "annotation")
-     * @param target      the annotated construct
-     * @param annotation  the annotation type
-     * @param elements    the annotation's elements
-     */
-    private void writeAnnotationValues(String kind, String target, String annotation, Iterable<AnnotationElem> elements) {
-        for (AnnotationElem ae : elements) {
-            String element = ae.getName();
-            if (ae instanceof AnnotationArrayElem) {
-                int index = 0;
-                for (AnnotationElem item : ((AnnotationArrayElem) ae).getValues())
-                    writeAnnotationValue(kind, target, annotation, element, index++, item);
-            } else
-                writeAnnotationValue(kind, target, annotation, element, 0, ae);
-        }
-    }
-
-    private void writeAnnotationValue(String kind, String target, String annotation, String element, int index, AnnotationElem ae) {
-        String value, type;
-        if (ae instanceof AnnotationStringElem) {
-            value = ((AnnotationStringElem) ae).getValue();
-            type = "java.lang.String";
-        } else if (ae instanceof AnnotationClassElem) {
-            value = TypeUtils.raiseTypeId(((AnnotationClassElem) ae).getDesc());
-            type = "java.lang.Class";
-        } else if (ae instanceof AnnotationEnumElem) {
-            AnnotationEnumElem enumElem = (AnnotationEnumElem) ae;
-            value = enumElem.getConstantName();
-            type = TypeUtils.raiseTypeId(enumElem.getTypeName());
-        } else if (ae instanceof AnnotationBooleanElem) {
-            value = String.valueOf(((AnnotationBooleanElem) ae).getValue());
-            type = "boolean";
-        } else if (ae instanceof AnnotationIntElem) {
-            AnnotationIntElem aie = (AnnotationIntElem) ae;
-            switch (aie.getKind()) {
-                case 'Z': value = String.valueOf(aie.getValue() != 0); type = "boolean"; break;
-                case 'C': value = String.valueOf((char) aie.getValue()); type = "char"; break;
-                case 'B': value = str(aie.getValue()); type = "byte"; break;
-                case 'S': value = str(aie.getValue()); type = "short"; break;
-                default:  value = str(aie.getValue()); type = "int";
-            }
-        } else if (ae instanceof AnnotationLongElem) {
-            value = String.valueOf(((AnnotationLongElem) ae).getValue());
-            type = "long";
-        } else if (ae instanceof AnnotationFloatElem) {
-            value = String.valueOf(((AnnotationFloatElem) ae).getValue());
-            type = "float";
-        } else if (ae instanceof AnnotationDoubleElem) {
-            value = String.valueOf(((AnnotationDoubleElem) ae).getValue());
-            type = "double";
-        } else if (ae instanceof AnnotationAnnotationElem) {
-            AnnotationTag nested = ((AnnotationAnnotationElem) ae).getValue();
-            type = getAnnotationType(nested);
-            value = target + "@" + annotation + "." + element + "[" + index + "]";
-            writeAnnotationValues("annotation", value, type, nested.getElems());
-        } else {
-            System.err.println("WARNING: unknown annotation element, type: '" + ae.getClass() + "', name: '" + element + "'");
-            return;
-        }
-        _db.add(JACKEE_ANNOTATION_VALUE, kind, target, annotation, element, str(index), value, type);
     }
 
     void writeDirectSuperclass(SootClass sub, SootClass sup) {
@@ -976,7 +900,6 @@ class FactWriter extends JavaFactWriter {
             for (AnnotationTag aTag : vTag.getAnnotations()) {
                 _db.add(FIELD_ANNOTATION, fieldId, getAnnotationType(aTag));
                 writeAnnotationElements("field", fieldId, null, aTag.getElems());
-                writeAnnotationValues("field", fieldId, getAnnotationType(aTag), aTag.getElems());
             }
         }
         // writeField() also runs for every field access; write these once per field.

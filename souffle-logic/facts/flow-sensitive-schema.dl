@@ -515,13 +515,6 @@
 .decl Field_Annotation(?fld:Field, ?annotation:Annotation)
 .decl Param_Annotation(?method:Method, ?index:number, ?annotation:Annotation)
 .decl AnnotationElement(?annotationKind:symbol, ?element:symbol, ?parentId:symbol, ?id:symbol, ?name:symbol, ?value1:symbol, ?value2:symbol)
-// The values of annotation elements: @annotation(element = value) on target (of kind
-// type, method, field, param, or annotation for a nested one). An array element has
-// one row per item, at its index; a scalar has index 0. ?valueType is
-// java.lang.String, java.lang.Class, a primitive type, the enum type (the value is
-// the constant's name) or, for a nested annotation, its type (the value is the id
-// that its own elements are written under).
-.decl JackeeAnnotationValue(?kind:symbol, ?target:symbol, ?annotation:symbol, ?element:symbol, ?index:number, ?value:symbol, ?valueType:symbol)
 
 // One value of an element of a runtime-visible annotation, with the annotation it belongs to.
 // ?kind: "type", "method", "field", "param" (?annotated is "<method>::parameter#i")

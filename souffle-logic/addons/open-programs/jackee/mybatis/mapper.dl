@@ -43,18 +43,18 @@
 MapperScanSite("type", ?class, ?class) :-
   Type_Annotation(?class, MAPPER_SCAN).
 MapperScanSite("annotation", ?id, ?class) :-
-  JackeeAnnotationValue("type", ?class, "org.mybatis.spring.annotation.MapperScans", "value", _, ?id, MAPPER_SCAN).
+  AnnotationValue("type", ?class, "org.mybatis.spring.annotation.MapperScans", "value", _, "annotation", ?id, MAPPER_SCAN).
 
 // The packages given: value/basePackages, and the packages of basePackageClasses.
 .decl MapperScanGivenPackage(?kind:symbol, ?id:symbol, ?pkg:symbol)
 MapperScanGivenPackage(?kind, ?id, ?pkg) :-
   MapperScanSite(?kind, ?id, _),
-  ( JackeeAnnotationValue(?kind, ?id, MAPPER_SCAN, "value", _, ?pkg, "java.lang.String")
-  ; JackeeAnnotationValue(?kind, ?id, MAPPER_SCAN, "basePackages", _, ?pkg, "java.lang.String") ),
+  ( AnnotationValue(?kind, ?id, MAPPER_SCAN, "value", _, "string", ?pkg, _)
+  ; AnnotationValue(?kind, ?id, MAPPER_SCAN, "basePackages", _, "string", ?pkg, _) ),
   ?pkg != "".
 MapperScanGivenPackage(?kind, ?id, ?pkg) :-
   MapperScanSite(?kind, ?id, _),
-  JackeeAnnotationValue(?kind, ?id, MAPPER_SCAN, "basePackageClasses", _, ?marker, "java.lang.Class"),
+  AnnotationValue(?kind, ?id, MAPPER_SCAN, "basePackageClasses", _, "class", ?marker, _),
   mainAnalysis.LastDot(?marker, ?pos),
   ?pkg = substr(?marker, 0, ?pos).
 
@@ -74,12 +74,12 @@ MapperScanPackage(?kind, ?id, ?pkg) :-
 .decl MapperScanAnnotationFilter(?kind:symbol, ?id:symbol, ?annotation:symbol)
 MapperScanAnnotationFilter(?kind, ?id, ?annotation) :-
   MapperScanSite(?kind, ?id, _),
-  JackeeAnnotationValue(?kind, ?id, MAPPER_SCAN, "annotationClass", _, ?annotation, "java.lang.Class"),
+  AnnotationValue(?kind, ?id, MAPPER_SCAN, "annotationClass", _, "class", ?annotation, _),
   ?annotation != "java.lang.annotation.Annotation".
 .decl MapperScanMarkerFilter(?kind:symbol, ?id:symbol, ?marker:symbol)
 MapperScanMarkerFilter(?kind, ?id, ?marker) :-
   MapperScanSite(?kind, ?id, _),
-  JackeeAnnotationValue(?kind, ?id, MAPPER_SCAN, "markerInterface", _, ?marker, "java.lang.Class"),
+  AnnotationValue(?kind, ?id, MAPPER_SCAN, "markerInterface", _, "class", ?marker, _),
   ?marker != "java.lang.Class".
 .decl MapperScanFiltered(?kind:symbol, ?id:symbol)
 MapperScanFiltered(?kind, ?id) :- MapperScanAnnotationFilter(?kind, ?id, _).
@@ -281,7 +281,7 @@ MapperAnnotatedParam(?method, ?name, ?i) :-
   MapperStatement(_, ?method),
   FormalParam(?i, ?method, _),
   ?target = cat(?method, cat("::parameter#", to_string(?i))),
-  JackeeAnnotationValue("param", ?target, "org.apache.ibatis.annotations.Param", "value", 0, ?name, _).
+  AnnotationValue("param", ?target, "org.apache.ibatis.annotations.Param", "value", -1, "string", ?name, _).
 .decl MapperParamMap(?method:Method)
 MapperParamMap(?method) :- MapperAnnotatedParam(?method, _, _).
 MapperParamMap(?method) :- MapperStatement(_, ?method), Method_Arity(?method, ?n), ?n > 1.

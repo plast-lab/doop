@@ -30,8 +30,8 @@ ConfigurationPropertiesClass(?class) :-
 .decl ConfigurationPropertiesPrefix(?class:ClassType, ?prefix:symbol)
 ConfigurationPropertiesPrefix(?class, ?prefix) :-
   ConfigurationPropertiesClass(?class),
-  ( JackeeAnnotationValue("type", ?class, CP, "prefix", 0, ?prefix, "java.lang.String")
-  ; JackeeAnnotationValue("type", ?class, CP, "value", 0, ?prefix, "java.lang.String") ),
+  ( AnnotationValue("type", ?class, CP, "prefix", -1, "string", ?prefix, _)
+  ; AnnotationValue("type", ?class, CP, "value", -1, "string", ?prefix, _) ),
   ?prefix != "".
 .decl ConfigurationPropertiesHasPrefix(?class:ClassType)
 ConfigurationPropertiesHasPrefix(?class) :- ConfigurationPropertiesPrefix(?class, _).
@@ -49,7 +49,7 @@ ConfigurationPropertiesBeanName(?class, ?class) :-
 EnabledConfigurationProperties(?config, ?class) :-
   Type_Annotation(?config, ENABLE_CP),
   !ProfileInactive(?config),
-  JackeeAnnotationValue("type", ?config, ENABLE_CP, "value", _, ?class, "java.lang.Class"),
+  AnnotationValue("type", ?config, ENABLE_CP, "value", _, "class", ?class, _),
   ConcreteClassType(?class).
 
 // @ConfigurationPropertiesScan: value/basePackages, the packages of
@@ -57,12 +57,12 @@ EnabledConfigurationProperties(?config, ?class) :-
 .decl PropertiesScanGivenPackage(?config:Type, ?pkg:symbol)
 PropertiesScanGivenPackage(?config, ?pkg) :-
   Type_Annotation(?config, CP_SCAN),
-  ( JackeeAnnotationValue("type", ?config, CP_SCAN, "value", _, ?pkg, "java.lang.String")
-  ; JackeeAnnotationValue("type", ?config, CP_SCAN, "basePackages", _, ?pkg, "java.lang.String") ),
+  ( AnnotationValue("type", ?config, CP_SCAN, "value", _, "string", ?pkg, _)
+  ; AnnotationValue("type", ?config, CP_SCAN, "basePackages", _, "string", ?pkg, _) ),
   ?pkg != "".
 PropertiesScanGivenPackage(?config, ?pkg) :-
   Type_Annotation(?config, CP_SCAN),
-  JackeeAnnotationValue("type", ?config, CP_SCAN, "basePackageClasses", _, ?marker, "java.lang.Class"),
+  AnnotationValue("type", ?config, CP_SCAN, "basePackageClasses", _, "class", ?marker, _),
   mainAnalysis.LastDot(?marker, ?pos),
   ?pkg = substr(?marker, 0, ?pos).
 .decl PropertiesScanHasPackage(?config:Type)
