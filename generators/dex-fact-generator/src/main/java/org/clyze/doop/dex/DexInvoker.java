@@ -44,7 +44,7 @@ public class DexInvoker {
 
         BasicJavaSupport java = new BasicJavaSupport(dexParams, new ArtifactScanner());
 
-        try (Database db = new Database(outDir)) {
+        try (Database db = dexParams.newDatabase(true)) {
             Set<String> tmpDirs = new HashSet<>();
             java.preprocessInputs(db, tmpDirs);
 

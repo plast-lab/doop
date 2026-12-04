@@ -1,0 +1,13 @@
+<!-- slf4j logging in the Doop JVM (e.g. jphantom): logback defaults (console,
+     DEBUG), except Parquet (Parquet facts), whose DEBUG output logs every row. -->
+<configuration>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <logger name="org.apache.parquet" level="WARN"/>
+  <root level="DEBUG">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>

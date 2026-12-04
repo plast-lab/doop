@@ -26,6 +26,12 @@ class SouffleOptions {
     String maxMemory
     /** Number of jobs to use. */
     int jobs
+    /** Read the input facts as Parquet (R.parquet) instead of R.facts. */
+    boolean parquetFacts
+    /** Write the analysis outputs as Parquet (R.parquet) instead of CSV. */
+    boolean parquetOutputs
+    /** Compression of Parquet outputs (none, snappy, zstd). */
+    String outputCompression
 
     SouffleOptions() {}
 
@@ -40,5 +46,8 @@ class SouffleOptions {
         this.useFunctors = options.SOUFFLE_USE_FUNCTORS?.value as boolean
         this.maxMemory = options.MAX_MEMORY?.value as String
         this.jobs = options.SOUFFLE_JOBS?.value as int
+        this.parquetFacts = options.FACTS_FORMAT?.value == DoopAnalysisFamily.FACTS_FORMAT_PARQUET
+        this.parquetOutputs = options.SOUFFLE_OUTPUT_FORMAT?.value == DoopAnalysisFamily.FACTS_FORMAT_PARQUET
+        this.outputCompression = (options.SOUFFLE_OUTPUT_COMPRESSION?.value as String) ?: 'zstd'
     }
 }

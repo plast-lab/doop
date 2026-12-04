@@ -207,6 +207,32 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		}
 	}
 
+	/**
+	 * Parquet facts and outputs are read and written by Souffle, Doop's fact
+	 * generators and Doop's own fact writers; the features below read or write
+	 * .facts or .csv files directly and are not supported with them.
+	 */
+	static void checkParquetOptions(Map<String, AnalysisOption<?>> options) {
+		String parquet = DoopAnalysisFamily.FACTS_FORMAT_PARQUET
+		if (options.FACTS_FORMAT.value == parquet) {
+			for (AnalysisOption opt : [options.X_LB3, options.PYTHON, options.UNIQUE_FACTS, options.VIA_DDLOG,
+									   options.USER_DEFINED_PARTITIONS, options.GENERATE_TAC, options.X_SYMLINK_INPUT_FACTS]) {
+				if (opt.value)
+					throw new RuntimeException("ERROR: Option --${opt.name} is not supported with --${options.FACTS_FORMAT.name} ${parquet}.")
+			}
+		} else if (options.FACTS_COMPRESSION.value)
+			log.warn "WARNING: Option --${options.FACTS_COMPRESSION.name} has no effect without --${options.FACTS_FORMAT.name} ${parquet}."
+		if (options.SOUFFLE_OUTPUT_FORMAT.value == parquet) {
+			for (AnalysisOption opt : [options.X_LB3, options.PYTHON, options.VIA_DDLOG, options.USER_DEFINED_PARTITIONS,
+									   options.GENERATE_OPTIMIZATION_DIRECTIVES, options.SARIF]) {
+				if (opt.value)
+					throw new RuntimeException("ERROR: Option --${opt.name} is not supported with --${options.SOUFFLE_OUTPUT_FORMAT.name} ${parquet}.")
+			}
+			if (options.ANALYSIS.value == 'xtractor')
+				throw new RuntimeException("ERROR: Analysis xtractor is not supported with --${options.SOUFFLE_OUTPUT_FORMAT.name} ${parquet}.")
+		}
+	}
+
 	// Throw an error when two incompatible options are set.
 	static void throwIfBothSet(AnalysisOption opt1, AnalysisOption opt2) {
 		if (opt1?.value && opt2?.value)
@@ -467,6 +493,8 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		}
 
 		throwIfBothSet(options.SOUFFLE_PROVENANCE, options.SOUFFLE_LIVE_PROFILE)
+
+		checkParquetOptions(options)
 
 		if (options.INFORMATION_FLOW.value == 'android' && !options.ANDROID.value) {
 			log.warn "WARNING: This information flow setting should run in Android mode."

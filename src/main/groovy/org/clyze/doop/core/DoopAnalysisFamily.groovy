@@ -44,6 +44,9 @@ class DoopAnalysisFamily implements AnalysisFamily {
 	static final String STATS_DEFAULT = 'default'
 	static final String STATS_FULL = 'full'
 
+	static final String FACTS_FORMAT_CSV = "csv"
+	static final String FACTS_FORMAT_PARQUET = "parquet"
+	static final Set<String> PARQUET_CODECS = ["none", "snappy", "zstd"] as Set<String>
 	static final String SOUFFLE_COMPILED = 'compiled'
 	static final String SOUFFLE_INTERPRETED = 'interpreted'
 	static final String SOUFFLE_TRANSLATED = 'translated'
@@ -789,6 +792,22 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					value: SOUFFLE_COMPILED,
 					argName: "MODE"
 			),
+			new AnalysisOption<String>(
+					id: "SOUFFLE_OUTPUT_FORMAT",
+					name: "souffle-output-format",
+					group: GROUP_ENGINE,
+					description: "Format of the analysis outputs in the database directory: csv (the default) or parquet (R.parquet, via IO=parquet; needs a Souffle built with Parquet support). The relations Doop reads after the analysis (Stats_Metrics, Stats_Metrics_Float, Sanity) stay CSV.",
+					argName: "FORMAT",
+					validValues: [FACTS_FORMAT_CSV, FACTS_FORMAT_PARQUET] as Set<String>
+			),
+			new AnalysisOption<String>(
+					id: "SOUFFLE_OUTPUT_COMPRESSION",
+					name: "souffle-output-compression",
+					group: GROUP_ENGINE,
+					description: "Compression of Parquet analysis outputs (--souffle-output-format parquet): none, snappy or zstd (default).",
+					argName: "CODEC",
+					validValues: PARQUET_CODECS
+			),
 			new BooleanAnalysisOption(
 					id: "SOUFFLE_USE_FUNCTORS",
 					name: "souffle-use-functors",
@@ -1157,6 +1176,24 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					description: "Produce facts only for a subset of the given classes.",
 					argName: "SUBSET",
 					validValues: Parameters.FactsSubSet.valueSet(),
+					forCacheID: true
+			),
+			new AnalysisOption<String>(
+					id: "FACTS_FORMAT",
+					name: "facts-format",
+					group: GROUP_FACTS,
+					description: "Format of the generated facts: csv (R.facts, tab-separated, the default) or parquet (R.parquet, read by Souffle with IO=parquet; needs a Souffle built with Parquet support).",
+					argName: "FORMAT",
+					validValues: [FACTS_FORMAT_CSV, FACTS_FORMAT_PARQUET] as Set<String>,
+					forCacheID: true
+			),
+			new AnalysisOption<String>(
+					id: "FACTS_COMPRESSION",
+					name: "facts-compression",
+					group: GROUP_FACTS,
+					description: "Compression of Parquet facts (--facts-format parquet): none, snappy (default) or zstd.",
+					argName: "CODEC",
+					validValues: PARQUET_CODECS,
 					forCacheID: true
 			),
 			new BooleanAnalysisOption(

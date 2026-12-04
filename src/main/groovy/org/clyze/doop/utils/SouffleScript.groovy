@@ -47,11 +47,21 @@ class SouffleScript {
 	}
 
 	void setScriptFileViaCPP(File input, File outDir) {
+		setScriptFileViaCPP(input, outDir, null)
+	}
+
+	void setScriptFileViaCPP(File input, File outDir, SouffleOptions options) {
 		File output = File.createTempFile("gen_", ".dl", outDir)
 		// output.deleteOnExit()
 		CPreprocessor cpp = new CPreprocessor(executor)
 		cpp.disableLineMarkers().enableLogOutput()
 		cpp.preprocessIfExists(output.canonicalPath, input.canonicalPath)
+		if (options != null && (options.parquetFacts || options.parquetOutputs)) {
+			String text = output.getText('UTF-8')
+			String rewritten = SouffleIODirectives.rewrite(text, options.parquetFacts,
+					options.parquetOutputs, options.outputCompression)
+			output.setText(rewritten, 'UTF-8')
+		}
 		this.scriptFile = output
 	}
 
@@ -74,7 +84,7 @@ class SouffleScript {
 	File compile(File origScriptFile, File factsDir, File outDir,
                  SouffleOptions options) {
 
-		setScriptFileViaCPP(origScriptFile, outDir)
+		setScriptFileViaCPP(origScriptFile, outDir, options)
 
 		if (options.useFunctors) {
 			detectFunctors(outDir)
@@ -229,7 +239,7 @@ class SouffleScript {
     def interpretScript(File origScriptFile, File outDir, File factsDir,
                         SouffleOptions options) {
 
-		setScriptFileViaCPP(origScriptFile, outDir)
+		setScriptFileViaCPP(origScriptFile, outDir, options)
 
 	    def db = new File(outDir, "database")
 

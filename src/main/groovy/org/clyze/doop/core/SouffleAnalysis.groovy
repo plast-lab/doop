@@ -9,6 +9,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import org.clyze.doop.common.DoopErrorCodeException
+import org.clyze.doop.common.ParquetFacts
 import org.clyze.doop.jimple.JimpleProcessor
 import org.clyze.doop.soot.DoopConventions
 import org.clyze.doop.utils.ConfigurationGenerator
@@ -254,6 +255,12 @@ class SouffleAnalysis extends DoopAnalysis {
 	void processRelation(String query, Closure outputLineProcessor) {
 		query = query.replaceAll(":", "_")
 		def file = new File(this.outDir, "database/${query}.csv")
+		File parquet = new File(this.outDir, "database/${query}${ParquetFacts.EXT}")
+		if (!file.exists() && parquet.exists()) {
+			// --souffle-output-format parquet: the same lines as the CSV output.
+			ParquetFacts.forEachRow(parquet, { String[] row -> outputLineProcessor.call(row.join('\t')) } as java.util.function.Consumer<String[]>)
+			return
+		}
 		if (!file.exists()) throw new FileNotFoundException(file.canonicalPath)
 		file.eachLine { outputLineProcessor.call(it) }
 	}

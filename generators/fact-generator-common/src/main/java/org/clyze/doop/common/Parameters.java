@@ -45,6 +45,10 @@ public class Parameters {
     // reflectively, so unreferenced library classes still matter).
     public boolean _fullFacts = false;
     private boolean _noFacts = false;
+    // Facts file format: "csv" (R.facts) or "parquet" (R.parquet), and the
+    // Parquet page compression (none, snappy, zstd).
+    public String _factsFormat = ParquetFacts.FORMAT_CSV;
+    public String _factsCompression = "snappy";
     private boolean _decodeApk = false;
     public boolean _extractMoreStrings = false;
     // Enable this by default
@@ -59,6 +63,16 @@ public class Parameters {
         public static Set<String> valueSet() {
             return Arrays.stream(values()).map(Enum::name).collect(Collectors.toSet());
         }
+    }
+
+    /**
+     * A database for writing the facts, in the facts format of these parameters.
+     *
+     * @param initWriters   if false, no facts can be written (dummy database)
+     */
+    public Database newDatabase(boolean initWriters) throws java.io.IOException {
+        int threads = _cores != null ? _cores : Runtime.getRuntime().availableProcessors();
+        return new Database(getOutputDir(), initWriters, _factsFormat, _factsCompression, threads);
     }
 
     public Parameters() {
@@ -207,6 +221,17 @@ public class Parameters {
             break;
         case "--full-facts":
             _fullFacts = true;
+            break;
+        case "--facts-format":
+            i = shift(args, i);
+            if (!ParquetFacts.FORMAT_CSV.equals(args[i]) && !ParquetFacts.FORMAT_PARQUET.equals(args[i]))
+                throw DoopErrorCodeException.error32("Bad facts format (csv, parquet): " + args[i]);
+            _factsFormat = args[i];
+            break;
+        case "--facts-compression":
+            i = shift(args, i);
+            ParquetFacts.codec(args[i]);
+            _factsCompression = args[i];
             break;
         case "--facts-subset":
             i = shift(args, i);

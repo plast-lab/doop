@@ -110,7 +110,7 @@ public class Main {
         }
 
         boolean writeFacts = !sootParameters.noFacts();
-        try (Database db = new Database(outDir, writeFacts)) {
+        try (Database db = sootParameters.newDatabase(writeFacts)) {
             java.preprocessInputs(db, tmpDirs);
 
             AtomicInteger errors = new AtomicInteger(0);

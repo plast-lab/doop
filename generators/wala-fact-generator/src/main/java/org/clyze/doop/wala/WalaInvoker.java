@@ -91,7 +91,7 @@ class WalaInvoker {
         String outputDir = walaParameters.getOutputDir();
 
         Set<String> tmpDirs = new HashSet<>();
-        try (Database db = new Database(outputDir)) {
+        try (Database db = walaParameters.newDatabase(true)) {
             WalaRepresentation rep = new WalaRepresentation();
             WalaFactWriter walaFactWriter = new WalaFactWriter(db, walaParameters, rep);
 

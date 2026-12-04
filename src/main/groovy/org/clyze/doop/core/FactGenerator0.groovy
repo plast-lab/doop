@@ -9,6 +9,7 @@ import org.apache.commons.io.FileUtils
 import org.clyze.doop.common.CHA
 import org.clyze.doop.common.Database
 import org.clyze.doop.common.FieldInfo
+import org.clyze.doop.common.ParquetFacts
 import org.clyze.doop.common.PredicateFile
 import org.clyze.utils.Helper
 import static org.clyze.doop.core.FactGenerator0.PredicateFile0.*
@@ -308,6 +309,7 @@ class FactGenerator0 {
         // a hard link into the reused directory, which must not be modified.
         File out = factsFile(TAINT_SPEC_ENTRY.name)
         out.delete()
+        ParquetFacts.deleteParquet(factsDir, TAINT_SPEC_ENTRY.name)
         out.withWriter { w ->
             spec.eachLine { String line, int lineNo ->
                 String trimmed = line.trim()

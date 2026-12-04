@@ -11,6 +11,9 @@ repositories {
 }
 
 String asmVersion = '9.11.1'
+String parquetVersion = '1.18.2'
+String aircompressorVersion = '2.0.3'
+String hadoopApiVersion = '3.4.2'
 
 // WARNING: dependencies below should be minimal, since every
 // dependency will be included as-is *in each* fact generator "fat" JAR.
@@ -29,7 +32,22 @@ dependencies {
     implementation 'com.android.tools.smali:smali-dexlib2:3.0.9'            // Dexlib2: library for reading/modifying/writing Android dex files
     implementation "net.dongliu:apk-parser:2.6.10"                          // needed for reading binary XML entries from APK inputs
     implementation "org.antlr:antlr4-runtime:${antlrVersion}"
-    implementation "org.apache.commons:commons-collections4:4.5.0"    
+    implementation "org.apache.commons:commons-collections4:4.5.0"
+    // Parquet facts (--facts-format parquet): Parquet's Java core without
+    // Hadoop. Hadoop is only needed to compile against overloaded Parquet
+    // methods and is never loaded; Snappy/Zstd come from aircompressor (pure
+    // Java) instead of the native snappy-java/zstd-jni.
+    implementation("org.apache.parquet:parquet-hadoop:${parquetVersion}") {
+        exclude group: "org.xerial.snappy", module: "snappy-java"
+        exclude group: "com.github.luben", module: "zstd-jni"
+        exclude group: "commons-pool", module: "commons-pool"
+        exclude group: "javax.annotation", module: "javax.annotation-api"
+    }
+    // A runtime dependency of parquet-hadoop, listed so that the fat JARs
+    // (built from the compile classpath) include it.
+    implementation "org.apache.parquet:parquet-jackson:${parquetVersion}"
+    implementation "io.airlift:aircompressor:${aircompressorVersion}"
+    compileOnly("org.apache.hadoop:hadoop-client-api:${hadoopApiVersion}") { transitive = false }
 }
 
 compileJava {
@@ -46,6 +64,7 @@ shadowJar {
         exclude(dependency('com.google.code.gson:gson'))
         exclude(dependency('org.apache.ivy:ivy'))
         exclude(dependency('org.codehaus.groovy:groovy-all'))
+        exclude(dependency('org.apache.hadoop:hadoop-client-api'))
     }
     relocate 'org.jf', 'org.clyze.doop.common.org.jf'
 }

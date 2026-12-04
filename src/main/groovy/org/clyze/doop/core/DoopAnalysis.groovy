@@ -8,6 +8,7 @@ import org.clyze.analysis.Analysis
 import org.clyze.analysis.AnalysisOption
 import org.clyze.doop.common.CHA
 import org.clyze.doop.common.DoopErrorCodeException
+import org.clyze.doop.common.ParquetFacts
 import org.clyze.doop.util.ClassPathHelper
 import org.clyze.doop.util.Resource
 import org.clyze.doop.utils.CPreprocessor
@@ -336,6 +337,9 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
                     runHeapDL(options.HEAPDLS.value.collect { File f -> f.canonicalPath })
                 }
 
+                // The cache keeps complete facts: .parquet files only.
+                finishParquetFacts()
+
                 if (options.DONT_CACHE_FACTS.value)
                     log.info "Facts will not be cached."
                 else {
@@ -366,22 +370,46 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
         if (options.SPECIAL_CONTEXT_SENSITIVITY_METHODS.value) {
             File origSpecialCSMethodsFile = new File(options.SPECIAL_CONTEXT_SENSITIVITY_METHODS.value.toString())
             File destSpecialCSMethodsFile = new File(factsDir, "SpecialContextSensitivityMethod.facts")
+            ParquetFacts.deleteParquet(factsDir, "SpecialContextSensitivityMethod")
             Files.copy(origSpecialCSMethodsFile.toPath(), destSpecialCSMethodsFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
 
         if (options.X_ZIPPER.value) {
             File origZipperFile = new File(options.X_ZIPPER.value.toString())
             File destZipperFile = new File(factsDir, "ZipperPrecisionCriticalMethod.facts")
+            ParquetFacts.deleteParquet(factsDir, "ZipperPrecisionCriticalMethod")
             Files.copy(origZipperFile.toPath(), destZipperFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
 
         if (options.USER_DEFINED_PARTITIONS.value) {
             File origPartitionsFile = new File(options.USER_DEFINED_PARTITIONS.value.toString())
             File destPartitionsFile = new File(factsDir, "TypeToPartition.facts")
+            ParquetFacts.deleteParquet(factsDir, "TypeToPartition")
             Files.copy(origPartitionsFile.toPath(), destPartitionsFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
 
         writeNameRanks()
+        finishParquetFacts()
+    }
+
+    /** True if the facts are written as Parquet (--facts-format parquet). */
+    protected boolean isParquetFacts() {
+        return options.FACTS_FORMAT.value == DoopAnalysisFamily.FACTS_FORMAT_PARQUET
+    }
+
+    /**
+     * With Parquet facts, moves the rows of every .facts file of the facts
+     * directory (facts Doop writes itself, before and after the front end)
+     * into the .parquet file of the same name, which Souffle reads.
+     */
+    protected void finishParquetFacts() {
+        if (!parquetFacts)
+            return
+        int n = 0
+        def timing = Helper.timing {
+            n = ParquetFacts.finishDir(factsDir, ParquetFacts.codec(options.FACTS_COMPRESSION.value as String))
+        }
+        log.info "Time to complete Parquet facts (${n} .facts file(s) moved into .parquet): $timing"
     }
 
     /**
@@ -402,6 +430,10 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             ranks.each { String rank, List<String> sources ->
                 SortedSet<String> names = new TreeSet<>()
                 sources.each { String src ->
+                    if (parquetFacts) {
+                        ParquetFacts.forEachFact(factsDir, src, { String[] row -> names << row[0] } as java.util.function.Consumer<String[]>)
+                        return
+                    }
                     File f = new File(factsDir, "${src}.facts")
                     if (f.exists())
                         f.eachLine { String line ->
@@ -411,6 +443,16 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
                 }
                 File out = new File(factsDir, "${rank}.facts")
                 Files.deleteIfExists(out.toPath())   // may be a symbolic link into the facts cache
+                ParquetFacts.deleteParquet(factsDir, rank)
+                if (parquetFacts) {
+                    File pq = new File(factsDir, rank + ParquetFacts.EXT)
+                    def codec = ParquetFacts.codec(options.FACTS_COMPRESSION.value as String)
+                    new ParquetFacts.Writer(pq, ParquetFacts.schema(rank), codec).withCloseable { ParquetFacts.Writer w ->
+                        int i = 0
+                        names.each { String n -> w.write([n, Integer.toString(i++)] as String[]) }
+                    }
+                    return
+                }
                 out.withWriter { BufferedWriter w ->
                     int i = 0
                     names.each { String n -> w.write(n); w.write('\t'); w.write(Integer.toString(i++)); w.newLine() }
@@ -464,6 +506,12 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
 
         if (options.FULL_FACTS.value) {
             params += ["--full-facts"]
+        }
+
+        if (parquetFacts) {
+            params += ["--facts-format", DoopAnalysisFamily.FACTS_FORMAT_PARQUET]
+            if (options.FACTS_COMPRESSION.value)
+                params += ["--facts-compression", options.FACTS_COMPRESSION.value as String]
         }
 
 
