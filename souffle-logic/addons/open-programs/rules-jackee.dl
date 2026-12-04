@@ -19,6 +19,9 @@
 #endif
 #include "jackee/core/annotations.dl"
 #include "jackee/core/names.dl"
+// Types core/members.dl uses; in the new build they come from core/ioc.dl and core/registry.dl.
+.type Slot = Field | Var
+.type Source = Type | Method | Field
 #include "jackee/core/members.dl"
 #include "jackee/core/constructors.dl"
 #include "jackee/core/common-helpers.dl"
