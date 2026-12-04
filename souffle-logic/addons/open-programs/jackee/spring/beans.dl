@@ -155,6 +155,7 @@ Spring_InstantiableClass(?class) :- AbstractClassType(?class), Spring_HasLookupM
 .decl Spring_ScannedBean(?class:ClassType)
 Spring_ScannedBean(?class) :-
   ApplicationClass(?class),
+  Spring_InScanScope(?class),        // spring/component-scan.dl
   Spring_InstantiableClass(?class),
   ( Spring_Annotation("component", ?ann)
   ; EnvironmentAnnotation("jakarta-inject", "named", ?ann)

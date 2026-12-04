@@ -1,37 +1,87 @@
 // ==========================================================================
-// jackee component: component-scan.dl
-// @ComponentScan model: ScanRoot + ComponentScanned.
-// Depends on: framework-beans
+// spring/component-scan.dl: which packages Spring scans for components
+// (ComponentScanAnnotationParser, ClassPathBeanDefinitionScanner).
+//   @ComponentScan on a configuration class: value / basePackages (strings), basePackageClasses
+//     (their packages), else the class's own package;
+//   @SpringBootApplication: scanBasePackages / scanBasePackageClasses, else its own package;
+//   XML <context:component-scan base-package="a, b">.
+// A scanned component is a bean only under one of these roots. When the program declares no
+// scanning at all (it scans programmatically or not at all), every component stays a candidate.
 // ==========================================================================
-// ==========================================================================
-// @ComponentScan modelling (diagnostic first -- no gating yet).
-// A @Component is a bean only if it is actually scanned: under a @ComponentScan
-// basePackage (or the config class's own package) and not filtered out. We extract
-// scan roots heuristically (annotation values that look like packages, not class names
-// or classpath: resources -- the AnnotationElement facts flatten all annotations'
-// values together, so this is a heuristic) and report which application stereotype
-// classes fall outside every scan root, i.e. what gating would exclude. Examine that
-// set before trusting it: excluding a real bean would unmock it.
-// ==========================================================================
-.decl ComponentScanConfig(?class:ClassType)
-ComponentScanConfig(?class) :- Type_Annotation(?class, "org.springframework.context.annotation.ComponentScan").
-ComponentScanConfig(?class) :- Type_Annotation(?class, "org.springframework.boot.autoconfigure.SpringBootApplication").
+#define SPRING_COMPONENT_SCAN "org.springframework.context.annotation.ComponentScan"
+#define SPRING_BOOT_APP "org.springframework.boot.autoconfigure.SpringBootApplication"
 
-.decl ScanRoot(?pkg:symbol)
-ScanRoot(?pkg) :-
-  ComponentScanConfig(?class),
-  AnnotationElement("type", ?class, _, _, "-", ?pkg, _),
-  !isType(?pkg),
-  !match("classpath:.*", ?pkg),
-  match("[a-z][a-zA-Z0-9]*([.][a-z][a-zA-Z0-9]*)+", ?pkg).
+.decl Spring_ScanConfigClass(?class:ClassType, ?ann:symbol)
+Spring_ScanConfigClass(?class, ?ann) :-
+  ( ?ann = SPRING_COMPONENT_SCAN ; ?ann = SPRING_BOOT_APP ),
+  Type_Annotation(?class, ?ann), isClassType(?class).
 
-.decl ComponentScanned(?class:ClassType)
-ComponentScanned(?class) :-
-  StereotypeAnnotatedClass(?class),
-  ScanRoot(?pkg),
-  ?plen = strlen(?pkg),
-  substr(?class, 0, ?plen) = ?pkg,
-  substr(?class, ?plen, 1) = ".".
+.decl _Spring_PackageOf(?class:ReferenceType, ?pkg:symbol)
+_Spring_PackageOf(?class, substr(?class, 0, strlen(?class) - strlen(?simple) - 1)) :-
+  Spring_ScanConfigClass(?class, _),
+  TypeNameWithoutPackage(?class, ?simple), strlen(?class) > strlen(?simple).
+_Spring_PackageOf(?class, substr(?class, 0, strlen(?class) - strlen(?simple) - 1)) :-
+  ( TypeAnnotationValue(_, SPRING_COMPONENT_SCAN, "basePackageClasses", _, "class", ?class, _)
+  ; TypeAnnotationValue(_, SPRING_BOOT_APP, "scanBasePackageClasses", _, "class", ?class, _) ),
+  TypeNameWithoutPackage(?class, ?simple), strlen(?class) > strlen(?simple).
 
-.decl AnyScanRoot()
-AnyScanRoot() :- ScanRoot(_).
+.decl Spring_ScanRoot(?pkg:symbol)
+Spring_ScanRoot(?pkg) :-
+  Spring_ScanConfigClass(?c, SPRING_COMPONENT_SCAN),
+  ( TypeAnnotationValue(?c, SPRING_COMPONENT_SCAN, "value", _, "string", ?pkg, _)
+  ; TypeAnnotationValue(?c, SPRING_COMPONENT_SCAN, "basePackages", _, "string", ?pkg, _) ).
+Spring_ScanRoot(?pkg) :-
+  Spring_ScanConfigClass(?c, SPRING_COMPONENT_SCAN),
+  TypeAnnotationValue(?c, SPRING_COMPONENT_SCAN, "basePackageClasses", _, "class", ?k, _),
+  _Spring_PackageOf(?k, ?pkg).
+Spring_ScanRoot(?pkg) :-
+  Spring_ScanConfigClass(?c, SPRING_BOOT_APP),
+  TypeAnnotationValue(?c, SPRING_BOOT_APP, "scanBasePackages", _, "string", ?pkg, _).
+Spring_ScanRoot(?pkg) :-
+  Spring_ScanConfigClass(?c, SPRING_BOOT_APP),
+  TypeAnnotationValue(?c, SPRING_BOOT_APP, "scanBasePackageClasses", _, "class", ?k, _),
+  _Spring_PackageOf(?k, ?pkg).
+// No explicit package: the configuration class's own package.
+.decl _Spring_HasExplicitScanRoot(?class:ClassType)
+_Spring_HasExplicitScanRoot(?c) :-
+  Spring_ScanConfigClass(?c, ?ann),
+  TypeAnnotationValue(?c, ?ann, ?e, _, _, _, _),
+  ( ?e = "value" ; ?e = "basePackages" ; ?e = "basePackageClasses" ; ?e = "scanBasePackages" ; ?e = "scanBasePackageClasses" ).
+Spring_ScanRoot(?pkg) :-
+  Spring_ScanConfigClass(?c, _), !_Spring_HasExplicitScanRoot(?c), _Spring_PackageOf(?c, ?pkg).
+// XML: <context:component-scan base-package="a, b; c">.
+.decl _Spring_XmlScanList(?list:symbol)
+_Spring_XmlScanList(?list) :-
+  XMLNode(?file, ?node, _, _, "component-scan", _),
+  XMLNodeAttribute(?file, ?node, _, _, "base-package", ?list).
+.decl _Spring_XmlScanScan(?list:symbol, ?start:number, ?i:number)
+_Spring_XmlScanScan(?v, 0, 0) :- _Spring_XmlScanList(?v).
+_Spring_XmlScanScan(?v, ?s, ?i + 1) :- _Spring_XmlScanScan(?v, ?s, ?i), ?i < strlen(?v), !_Spring_IsSep(substr(?v, ?i, 1)).
+_Spring_XmlScanScan(?v, ?i + 1, ?i + 1) :- _Spring_XmlScanScan(?v, _, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)).
+.decl _Spring_IsSep(?c:symbol)
+_Spring_IsSep(",").
+_Spring_IsSep(";").
+_Spring_IsSep(" ").
+_Spring_IsSep("\t").
+_Spring_IsSep("\n").
+Spring_ScanRoot(substr(?v, ?s, ?i - ?s)) :- _Spring_XmlScanScan(?v, ?s, ?i), ?i = strlen(?v), ?i > ?s.
+Spring_ScanRoot(substr(?v, ?s, ?i - ?s)) :-
+  _Spring_XmlScanScan(?v, ?s, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)), ?i > ?s.
+
+.decl _Spring_AnyScanRoot()
+_Spring_AnyScanRoot() :- Spring_ScanRoot(_).
+
+// A class under a scan root (the root package or a sub-package).
+.decl Spring_UnderScanRoot(?class:ClassType)
+Spring_UnderScanRoot(?class) :-
+  ApplicationClass(?class), isClassType(?class),
+  Spring_ScanRoot(?pkg), ?pkg != "",
+  strlen(?class) > strlen(?pkg),
+  substr(?class, 0, strlen(?pkg)) = ?pkg,
+  substr(?class, strlen(?pkg), 1) = ".".
+Spring_UnderScanRoot(?class) :- ApplicationClass(?class), isClassType(?class), Spring_ScanRoot("").
+
+// Scanned: under a root, or anywhere when the program declares no scanning.
+.decl Spring_InScanScope(?class:ClassType)
+Spring_InScanScope(?class) :- Spring_UnderScanRoot(?class).
+Spring_InScanScope(?class) :- ApplicationClass(?class), isClassType(?class), !_Spring_AnyScanRoot().
