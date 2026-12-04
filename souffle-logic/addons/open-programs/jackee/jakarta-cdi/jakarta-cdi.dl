@@ -158,7 +158,45 @@ JakartaCdi_BeansXmlNamespace("https://jakarta.ee/xml/ns/jakartaee").
 JakartaCdi_BeansXmlRoot(?file, ?root) :-
   XMLNode(?file, ?root, "-1", ?ns, "beans", _),
   JakartaCdi_BeansXmlNamespace(?ns),
-  match(".*(meta-inf|web-inf)_beans\\.xml$", ?file).
+  match(".*(meta-inf|web-inf)[_/]beans\\.xml$", ?file).
+
+// The bean archive a beans.xml file belongs to (CDI 4.0 sec. 12.1: discovery is per archive).
+// Doop names an XML file inside an artifact "ARTIFACT!path" (lowercased path), so the archive is
+// the artifact before "!"; it holds the classes _ClassArtifact puts in that artifact.
+// A file name without "!" (no known artifact) applies to every application class.
+.decl JakartaCdi_BeansXmlArchive(?file:symbol, ?archive:symbol)
+JakartaCdi_BeansXmlArchive(?file, substr(?file, 0, ?bang)) :-
+  JakartaCdi_BeansXmlRoot(?file, _),
+  contains("!", ?file),
+  _JakartaCdi_FirstBang(?file, ?bang).
+.decl _JakartaCdi_FirstBang(?file:symbol, ?pos:number)
+_JakartaCdi_FirstBang(?file, ?pos) :-
+  JakartaCdi_BeansXmlRoot(?file, _),
+  ?pos = min ?i : { _JakartaCdi_BangAt(?file, ?i) }.
+.decl _JakartaCdi_BangAt(?file:symbol, ?i:number)
+_JakartaCdi_BangAt(?file, ?i) :-
+  JakartaCdi_BeansXmlRoot(?file, _),
+  ?i = range(0, strlen(?file)),
+  substr(?file, ?i, 1) = "!".
+
+// The classes a beans.xml file governs: those of its archive, or all application classes when
+// its archive is unknown.
+.decl JakartaCdi_XmlGoverns(?file:symbol, ?class:ClassType)
+JakartaCdi_XmlGoverns(?file, ?class) :-
+  JakartaCdi_BeansXmlArchive(?file, ?archive),
+  _ClassArtifact(?archive, ?class, _, _),
+  ApplicationClass(?class).
+JakartaCdi_XmlGoverns(?file, ?class) :-
+  JakartaCdi_BeansXmlRoot(?file, _),
+  !JakartaCdi_BeansXmlArchive(?file, _),
+  ApplicationClass(?class).
+
+// An archive whose beans.xml says bean-discovery-mode="none" is not a bean archive.
+.decl JakartaCdi_NoneModeClass(?class:ClassType)
+JakartaCdi_NoneModeClass(?class) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNodeAttribute(?file, ?root, _, "bean-discovery-mode", _, "none"),
+  JakartaCdi_XmlGoverns(?file, ?class).
 
 .decl JakartaCdi_XmlHasExplicitDiscoveryMode(?file:symbol)
 JakartaCdi_XmlHasExplicitDiscoveryMode(?file) :-
@@ -355,14 +393,17 @@ JakartaCdi_HasAnyScope(?class) :-
 .decl JakartaCdi_ManagedBean(?class:ClassType)
 JakartaCdi_ManagedBean(?class) :-
   JakartaCdi_EligibleClass(?class),
-  JakartaCdi_HasBeanDefiningAnnotation(?class).
+  JakartaCdi_HasBeanDefiningAnnotation(?class),
+  !JakartaCdi_NoneModeClass(?class).
 JakartaCdi_ManagedBean(?class) :-
   JakartaCdi_XmlAllModeFile(?file),
   !JakartaCdi_XmlTrimFile(?file),
+  JakartaCdi_XmlGoverns(?file, ?class),
   JakartaCdi_EligibleClass(?class).
 JakartaCdi_ManagedBean(?class) :-
   JakartaCdi_XmlAllModeFile(?file),
   JakartaCdi_XmlTrimFile(?file),
+  JakartaCdi_XmlGoverns(?file, ?class),
   JakartaCdi_EligibleClass(?class),
   JakartaCdi_HasAnyScope(?class).
 
