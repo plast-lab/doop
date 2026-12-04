@@ -1,0 +1,290 @@
+// ==========================================================================
+// jackee/engine/engine.dl: the only place that turns the vocabulary (core/registry.dl,
+// core/ioc.dl) into points-to facts (notes/jackee-design.md, section 4).
+//
+//   bean objects     one per (container, bean): a class bean's object (canonical
+//                    "C::MockObject" in one container, "<<container C>>" in the others),
+//                    an XML element's own object, what a @Bean/producer method returns
+//   targets          the objects of injection targets (C2): only container-made objects
+//   wiring           InjectedWith -> fields of target objects / parameters;
+//                    HolderInjectedWith -> a holder object per slot with the beans inside
+//   entry points     reachable; `this` = their receivers' objects (EntryPointReceiver);
+//                    arguments from their callers (C5), mocks where the caller is outside
+//
+// Marks for the mocking core (PreciselyMocked*, NoMockSeed*) come from the vocabulary only,
+// which is static, so they stratify (mocking-core.dl, section 4).
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// 1. Bean objects
+// --------------------------------------------------------------------------
+
+// A container's class bean: a bean whose id is its class, or a target class no registry holds
+// (a test class, a class a container creates for another API).
+.decl _E_ClassBean(?container:symbol, ?bean:symbol, ?class:ClassType)
+_E_ClassBean(?c, ?b, ?class) :-
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?class), ?b = ?class, isClassType(?class).
+_E_ClassBean(?c, ?class, ?class) :-
+  InjectionTarget(?api, ?class, ?class), RunsIn(?api, ?c), EnvironmentCreatedType(_, ?class).
+
+.decl _E_ClassBeanIn(?container:symbol, ?class:ClassType)
+_E_ClassBeanIn(?c, ?class) :- _E_ClassBean(?c, _, ?class).
+
+// The canonical object belongs to Spring when Spring has the class, else to the only container
+// that has it; other containers have their own object of the class (contract C1).
+.decl EngineBeanObject(?container:symbol, ?bean:symbol, ?value:Value)
+EngineBeanObject(?c, ?b, cat(?class, "::MockObject")) :-
+  _E_ClassBean(?c, ?b, ?class),
+  ( ?c = "spring" ; !_E_ClassBeanIn("spring", ?class) ).
+EngineBeanObject(?c, ?b, cat("<<", ?c, " ", ?class, ">>")) :-
+  _E_ClassBean(?c, ?b, ?class),
+  ?c != "spring", _E_ClassBeanIn("spring", ?class).
+
+// A bean whose source is a class but whose id is its own (an XML <bean> element): its own object.
+EngineBeanObject(?c, ?b, ?b) :-
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?class), ?b != ?class, isClassType(?class).
+
+// A bean whose source is an interface (a repository, a client the container generates): an
+// object of the interface, whose methods without code the framework models answer.
+EngineBeanObject(?c, ?b, cat(?iface, "::MockObject")) :-
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?iface), isInterfaceType(?iface).
+
+// Minting: the containers create these objects.
+.decl _E_MintedObject(?value:Value, ?type:Type)
+_E_MintedObject(?v, ?class) :- EngineBeanObject(_, ?b, ?v), BeanSource(?b, ?class), isClassOrInterfaceType(?class).
+_E_MintedObject(?v, ?class) :- EngineBeanObject(_, ?class, ?v), _E_ClassBean(_, ?class, ?class).
+MockObject(?v, ?type),
+mainAnalysis_MockValueConsMacro(?v, ?type) :- _E_MintedObject(?v, ?type).
+
+// A class represented by per-element objects only (all its beans are XML elements): no per-class
+// mock (mocking-core RefinedClass), so its elements' fields stay apart.
+.decl _E_HasElementBean(?class:ClassType)
+_E_HasElementBean(?class) :- RegistryEntry(_, _, ?b), BeanSource(?b, ?class), ?b != ?class, isClassType(?class).
+.decl _E_HasClassBean(?class:ClassType)
+_E_HasClassBean(?class) :- RegistryEntry(_, _, ?class), isClassType(?class).
+RefinedClass(?class) :- _E_HasElementBean(?class), !_E_HasClassBean(?class).
+MockObjectForType(?v, ?super) :-
+  RegistryEntry(_, _, ?b), BeanSource(?b, ?class), ?b != ?class, isClassType(?class), RefinedClass(?class),
+  EngineBeanObject(_, ?b, ?v), basic.SubtypeOf(?class, ?super).
+
+// A bean whose source is a method (@Bean, producer, FactoryBean.getObject): what it returns.
+EngineBeanObject(?c, ?b, ?v) :-
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?method), isMethod(?method),
+  ReturnVar(?ret, ?method),
+  mainAnalysis.VarPointsTo(_, ?v, _, ?ret).
+
+// A bean whose source is a field (CDI producer field): its value.
+EngineBeanObject(?c, ?b, ?v) :-
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?field), isField(?field),
+  ( mainAnalysis.InstanceFieldPointsTo(_, ?v, ?field, _, _) ; mainAnalysis.StaticFieldPointsTo(_, ?v, ?field) ).
+
+// A source a container puts into slots without a registry entry (an object it supplies itself).
+EngineBeanObject(?c, ?b, cat(?class, "::MockObject")) :-
+  ( InjectedWith(?api, _, _, ?b) ; HolderInjectedWith(?api, _, _, ?b) ), RunsIn(?api, ?c),
+  InjectedBeanSource(?b, ?class), ?b = ?class, isClassOrInterfaceType(?class), !_HasBeanSource(?b).
+_E_MintedObject(?v, ?class) :-
+  ( InjectedWith(?api, _, _, ?b) ; HolderInjectedWith(?api, _, _, ?b) ), RunsIn(?api, ?c),
+  InjectedBeanSource(?b, ?class), ?b = ?class, isClassOrInterfaceType(?class), !_HasBeanSource(?b),
+  EngineBeanObject(?c, ?b, ?v).
+
+// A bean a BeanPostProcessor-like callback replaces (C5): also what the callback returns.
+EngineBeanObject(?c, ?b, ?v) :-
+  CallbackResultReplaces(?api, ?method, ?index),
+  CallbackArgumentBean(?api, ?method, ?index, ?b),
+  RunsIn(?api, ?c),
+  ReturnVar(?ret, ?method),
+  mainAnalysis.VarPointsTo(_, ?v, _, ?ret).
+
+// --------------------------------------------------------------------------
+// 2. Target objects (C2)
+// --------------------------------------------------------------------------
+
+// The objects of an injection target: those of the bean, of the target's class.
+.decl EngineTargetObject(?api:symbol, ?target:symbol, ?value:Value)
+EngineTargetObject(?api, ?t, ?v) :-
+  InjectionTarget(?api, ?t, ?class), RunsIn(?api, ?c),
+  EngineBeanObject(?c, ?t, ?v),
+  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?class).
+
+// --------------------------------------------------------------------------
+// 3. Wiring
+// --------------------------------------------------------------------------
+
+// The objects of a bean, put into a slot: only those that fit the slot's type.
+.decl _E_SlotValue(?api:symbol, ?target:symbol, ?slot:Slot, ?value:Value)
+_E_SlotValue(?api, ?t, ?slot, ?v) :-
+  InjectedWith(?api, ?t, ?slot, ?b), RunsIn(?api, ?c),
+  EngineBeanObject(?c, ?b, ?v),
+  SlotType(?slot, ?st), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?st).
+
+mainAnalysis.InstanceFieldPointsTo(?h, ?v, ?field, ?h, ?base) :-
+  _E_SlotValue(?api, ?t, ?field, ?v), isField(?field), !Field_Modifier("static", ?field),
+  EngineTargetObject(?api, ?t, ?base),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.StaticFieldPointsTo(?h, ?v, ?field) :-
+  _E_SlotValue(_, _, ?field, ?v), isField(?field), Field_Modifier("static", ?field),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?param) :-
+  _E_SlotValue(_, _, ?param, ?v), isVar(?param),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+
+// Holders (HolderInjectedWith): one holder object per slot, by the slot's declared type.
+.decl _E_HolderKind(?slot:Slot, ?kind:symbol, ?class:Type)
+_E_HolderKind(?slot, "list", "java.util.ArrayList") :-
+  HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, ?t),
+  ( ?t = "java.util.List" ; ?t = "java.util.Collection" ; ?t = "java.lang.Iterable"
+  ; ?t = "java.util.Set" ; ?t = "java.util.SortedSet" ; ?t = "java.util.NavigableSet" ).
+_E_HolderKind(?slot, "map", "java.util.LinkedHashMap") :-
+  HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, ?t),
+  ( ?t = "java.util.Map" ; ?t = "java.util.SortedMap" ; ?t = "java.util.NavigableMap" ).
+_E_HolderKind(?slot, "optional", "java.util.Optional") :-
+  HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, "java.util.Optional").
+_E_HolderKind(?slot, "provider", ?t) :-
+  HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, ?t),
+  ( ?t = "org.springframework.beans.factory.ObjectProvider" ; ?t = "org.springframework.beans.factory.ObjectFactory"
+  ; ?t = "jakarta.inject.Provider" ; ?t = "javax.inject.Provider"
+  ; ?t = "jakarta.enterprise.inject.Instance" ; ?t = "javax.enterprise.inject.Instance"
+  ; ?t = "io.quarkus.arc.InjectableInstance" ).
+_E_HolderKind(?slot, "array", ?t) :-
+  HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, ?t), isArrayType(?t).
+
+.decl EngineHolder(?slot:Slot, ?kind:symbol, ?value:Value, ?class:Type)
+EngineHolder(?slot, ?kind, cat("<<injected ", ?slot, ">>"), ?class) :- _E_HolderKind(?slot, ?kind, ?class).
+MockObject(?v, ?class),
+mainAnalysis_MockValueConsMacro(?v, ?class) :- EngineHolder(_, _, ?v, ?class).
+
+// The holder goes into the slot of the target's objects (or the parameter).
+mainAnalysis.InstanceFieldPointsTo(?h, ?hv, ?field, ?h, ?base) :-
+  HolderInjectedWith(?api, ?t, ?field, _), isField(?field), !Field_Modifier("static", ?field),
+  EngineHolder(?field, _, ?hv, _),
+  EngineTargetObject(?api, ?t, ?base),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.VarPointsTo(?h, ?hv, ?ctx, ?param) :-
+  HolderInjectedWith(_, _, ?param, _), isVar(?param),
+  EngineHolder(?param, _, ?hv, _),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+
+// What a holder holds: the objects of its beans.
+.decl _E_HolderContent(?slot:Slot, ?value:Value)
+_E_HolderContent(?slot, ?v) :-
+  HolderInjectedWith(?api, _, ?slot, ?b), RunsIn(?api, ?c), EngineBeanObject(?c, ?b, ?v).
+
+// List/Set: an ArrayList whose elementData holds them.
+mainAnalysis_MockValueConsMacro(?arr, "java.lang.Object[]"),
+mainAnalysis.InstanceFieldPointsTo(?h, ?arr, ?f, ?h, ?hv) :-
+  EngineHolder(_, "list", ?hv, _),
+  Field_DeclaringType(?f, "java.util.ArrayList"), Field_SimpleName(?f, "elementData"),
+  ?arr = cat(?hv, " elementData"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?arr) :-
+  EngineHolder(?slot, "list", ?hv, _), _E_HolderContent(?slot, ?v),
+  ?arr = cat(?hv, " elementData"),
+  mainAnalysis.isImmutableHContext(?h).
+// Map<String, T>: a LinkedHashMap whose table holds one entry per bean object.
+mainAnalysis_MockValueConsMacro(?arr, "java.util.HashMap$Node[]"),
+mainAnalysis.InstanceFieldPointsTo(?h, ?arr, ?f, ?h, ?hv) :-
+  EngineHolder(_, "map", ?hv, _),
+  Field_DeclaringType(?f, "java.util.HashMap"), Field_SimpleName(?f, "table"),
+  ?arr = cat(?hv, " table"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?node, "java.util.LinkedHashMap$Entry"),
+mainAnalysis.ArrayIndexPointsTo(?h, ?node, ?h, ?arr) :-
+  EngineHolder(?slot, "map", ?hv, _), _E_HolderContent(?slot, ?v),
+  ?arr = cat(?hv, " table"), ?node = cat(?hv, " entry ", ?v),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.InstanceFieldPointsTo(?h, ?v, ?f, ?h, ?node) :-
+  EngineHolder(?slot, "map", ?hv, _), _E_HolderContent(?slot, ?v),
+  ?node = cat(?hv, " entry ", ?v),
+  Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+// Optional: its value.
+mainAnalysis.InstanceFieldPointsTo(?h, ?v, ?f, ?h, ?hv) :-
+  EngineHolder(?slot, "optional", ?hv, _), _E_HolderContent(?slot, ?v),
+  Field_DeclaringType(?f, "java.util.Optional"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+// Arrays: their elements.
+mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?hv) :-
+  EngineHolder(?slot, "array", ?hv, _), _E_HolderContent(?slot, ?v),
+  mainAnalysis.isImmutableHContext(?h).
+// Providers (an interface object, no code): get()/getObject()/getIfAvailable()/getIfUnique()
+// and iteration return what they hold.
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  EngineHolder(?slot, "provider", ?hv, _),
+  mainAnalysis.VarPointsTo(_, ?hv, ?ctx, ?base),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  VirtualMethodInvocation_SimpleName(?invo, ?n),
+  ( ?n = "get" ; ?n = "getObject" ; ?n = "getIfAvailable" ; ?n = "getIfUnique" ),
+  AssignReturnValue(?invo, ?ret),
+  _E_HolderContent(?slot, ?v),
+  mainAnalysis.isImmutableHContext(?h).
+
+// --------------------------------------------------------------------------
+// 4. Entry points, receivers and callback arguments
+// --------------------------------------------------------------------------
+
+// Reachable: application methods the environment calls, and the methods whose results are
+// beans (library @Bean methods and FactoryBean products included).
+mainAnalysis.EntryPointMethod(?m) :- EntryPoint(_, ?m), ApplicationMethod(?m), !Method_Modifier("abstract", ?m).
+mainAnalysis.EntryPointMethod(?m) :-
+  EntryPoint(_, ?m), RegistryEntry(_, _, ?b), BeanSource(?b, ?m), !Method_Modifier("abstract", ?m).
+
+// `this`: the receivers' objects of the method's class (C2).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  EntryPointReceiver(?api, ?m, ?t),
+  ThisVar(?m, ?this),
+  RunsIn(?api, ?c), EngineBeanObject(?c, ?t, ?v),
+  Method_DeclaringType(?m, ?decl), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?decl),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+.decl _E_HasReceiver(?m:Method)
+_E_HasReceiver(?m) :- EntryPointReceiver(_, ?m, _).
+PreciselyMockedVar(?this) :- _E_HasReceiver(?m), ThisVar(?m, ?this).
+NoMockSeedVar(?this) :- _E_HasReceiver(?m), ThisVar(?m, ?this).
+
+// Arguments the framework passes: a bean's objects (C5).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  CallbackArgumentBean(?api, ?m, ?i, ?b), FormalParam(?i, ?m, ?p),
+  RunsIn(?api, ?c), EngineBeanObject(?c, ?b, ?v),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+PreciselyMockedVar(?p) :- CallbackArgumentBean(_, ?m, ?i, _), FormalParam(?i, ?m, ?p).
+NoMockSeedVar(?p) :- CallbackArgumentBean(_, ?m, ?i, _), FormalParam(?i, ?m, ?p).
+
+// Arguments the program passes through a framework call (published events), of the parameter's type.
+.decl _E_CallArgument(?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number, ?value:Value)
+_E_CallArgument(?ct, ?cn, ?ai, ?v) :-
+  CallbackArgumentFromCall(_, _, _, ?ct, ?cn, ?ai),
+  MethodInvocation_Method(?invo, ?callee), Method_SimpleName(?callee, ?cn),
+  Method_DeclaringType(?callee, ?decl), basic.SubtypeOf(?decl, ?ct),
+  ActualParam(?ai, ?invo, ?arg),
+  mainAnalysis.VarPointsTo(_, ?v, _, ?arg).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  CallbackArgumentFromCall(_, ?m, ?i, ?ct, ?cn, ?ai), FormalParam(?i, ?m, ?p),
+  _E_CallArgument(?ct, ?cn, ?ai, ?v),
+  Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// Only an application parameter type is fully determined by the program's calls; a framework
+// type (ContextRefreshedEvent) is also made by the framework itself, so it keeps its mock.
+PreciselyMockedVar(?p) :-
+  CallbackArgumentFromCall(_, ?m, ?i, _, _, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
+
+// A method the container generates returns a bean's objects at its call sites (@Lookup).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  GeneratedMethodReturns(?api, ?m, ?b),
+  MethodInvocation_Method(?invo, ?m),
+  AssignReturnValue(?invo, ?ret),
+  Instruction_Method(?invo, ?caller), mainAnalysis.Reachable(?caller),
+  RunsIn(?api, ?c), EngineBeanObject(?c, ?b, ?v),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+
+// --------------------------------------------------------------------------
+// 5. Marks for the mocking core (static)
+// --------------------------------------------------------------------------
+PreciselyMockedField(?f) :- ( InjectedWith(_, _, ?f, _) ; HolderInjectedWith(_, _, ?f, _) ), isField(?f).
+NoMockSeedField(?f) :- ( InjectedWith(_, _, ?f, _) ; HolderInjectedWith(_, _, ?f, _) ), isField(?f).
+PreciselyMockedVar(?p) :- ( InjectedWith(_, _, ?p, _) ; HolderInjectedWith(_, _, ?p, _) ), isVar(?p).
+NoMockSeedVar(?p) :- ( InjectedWith(_, _, ?p, _) ; HolderInjectedWith(_, _, ?p, _) ), isVar(?p).
+
+// --------------------------------------------------------------------------
+// 6. Diagnostics
+// --------------------------------------------------------------------------
+.output EngineBeanObject
+.output EngineTargetObject

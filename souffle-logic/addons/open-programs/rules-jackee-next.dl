@@ -1,0 +1,23 @@
+// ==========================================================================
+// rules-jackee-next.dl -- JackEE on the shared vocabulary (notes/jackee-design.md), run with
+// --open-programs jackee-next. Transitional: it replaces rules-jackee.dl once it matches or beats
+// it on every capture app and benchmark; frameworks join it module by module.
+// ==========================================================================
+#include "../../commonMacros.dl"
+#define OPEN_PROGRAM_MOCK_OBJS
+
+// ---- vocabulary, helpers, checks ----
+#include "jackee/core/vocabulary.dl"
+
+// ---- specifications ----
+#include "jackee/jakarta-inject/jakarta-inject.dl"
+#include "jackee/jakarta-annotation/jakarta-annotation.dl"
+#include "jackee/jakarta-interceptors/jakarta-interceptors.dl"
+#include "jackee/jakarta-cdi/jakarta-cdi.dl"
+
+// ---- frameworks ----
+#include "jackee/spring/beans.dl"
+#include "jackee/spring-xml/spring-xml.dl"
+
+// ---- the engine: vocabulary -> points-to ----
+#include "jackee/engine/engine.dl"
