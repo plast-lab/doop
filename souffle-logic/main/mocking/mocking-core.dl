@@ -72,6 +72,7 @@ SeedType(?type) :-
 SeedType(?type) :-
   MockSiteMethod(?method),
   FormalParam(_, ?method, ?formal),
+  !NoMockSeedVar(?formal),   // a precision layer wires it: it needs no mock
   Var_Type(?formal, ?type),
   isReferenceType(?type).
 
@@ -262,8 +263,10 @@ MockSiteType(?type) :- SeedType(?type).
 // Instance and static field types of a mocked class are themselves mock sites.
 // (InstanceFieldInClass / StaticFieldInClass are already restricted to mocked
 // classes, so no extra guard is needed here.)
+// (A field a precision layer wires needs no mock of its type: NoMockSeedField.)
 MockSiteType(?fieldType) :-
-  InstanceFieldInClass(_, ?fieldType, _),
+  InstanceFieldInClass(?field, ?fieldType, _),
+  !NoMockSeedField(?field),
   isReferenceType(?fieldType).
 MockSiteType(?fieldType) :-
   StaticFieldInClass(_, ?fieldType, _),
@@ -363,6 +366,14 @@ StaticFieldInClass(?field, ?fieldType, ?class) :-
 .decl PreciselyMockedVar(?var:Var)                     // a receiver or parameter
 .decl PreciselyMockedField(?field:Field)               // an instance field
 .decl PreciselyMockedStaticField(?field:Field)
+
+// Sites a precision layer wires with values of its own, so that their declared types need
+// no mock on their account: the core does not seed mock types from them. A subset of the
+// PreciselyMocked* marks that does not depend on the mock registry (the precision layer must
+// derive it from static structure that is independent of MockObject, as these negations sit
+// inside the mock-site closure).
+.decl NoMockSeedVar(?var:Var)
+.decl NoMockSeedField(?field:Field)
 
 // A precision layer may REFINE a class into per-INSTANCE mocks -- e.g. jackee, when a
 // class is declared as several XML beans with different wiring, so one per-class blob

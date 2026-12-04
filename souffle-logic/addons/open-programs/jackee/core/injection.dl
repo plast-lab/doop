@@ -49,7 +49,10 @@ BeanRef(?bean, ?bean) :- ResolvableDependencyValue(?bean), mainAnalysis.Value_Ty
 // A key that is the object of one class the container instantiates: its names are the
 // class's bean ids, its @Primary/@Qualifier are the class's.
 .decl ClassBean(?type:ReferenceType, ?bean:Value)
-ClassBean(?type, ?bean) :- ContainerBean(?type, ?bean), MockObject(?bean, ?type).
+ClassBean(?type, ?bean) :- ContainerBean(?type, ?bean), ?bean = cat(?type, "::MockObject").
+ClassBean(?type, ?bean) :- ProxyBean(?type, ?bean).
+// A per-definition XML bean answers to its own id.
+BeanName(?bean, ?id) :- XMLBeanMock(?id, _, ?bean).
 
 // The names a bean answers to (explicit ids, Spring's default id, @Bean names).
 .decl BeanName(?bean:Value, ?name:symbol)
@@ -85,13 +88,28 @@ BeanQualifier(?bean, cat("@", ?ann)) :-
   ClassBean(?type, ?bean),
   Type_Annotation(?type, ?ann),
   CustomQualifierAnnotation(?ann).
+// A class bean's key is its canonical object, named statically (MOCK_OBJECT_OF_TYPE), not
+// looked up in the mock registry: the resolution and the precision marks derived from it
+// must not depend on the mocks the core mints, so that the core can skip minting mocks for
+// the sites they wire. A refined class (several XML definitions) has one object per
+// definition instead (per-instance-mocking.dl).
 ContainerBean(?beanType, ?beanMock) :-
   ConcreteBean_Id(?beanType, _),
   !NotRegistered(?beanType),
-  MockObject(?beanMock, ?beanType).
+  !RefinedClass(?beanType),
+  ?beanMock = cat(?beanType, "::MockObject").
 ContainerBean(?beanType, ?beanMock) :-
   FrameworkInstantiatedType(?beanType),
-  MockObject(?beanMock, ?beanType).
+  !RefinedClass(?beanType),
+  ?beanMock = cat(?beanType, "::MockObject").
+ContainerBean(?beanType, ?beanMock) :- XMLBeanMock(_, ?beanType, ?beanMock).
+
+// The container creates each class bean's object (whether or not some site also needs a
+// stand-in of its type).
+MockObject(?beanMock, ?beanType),
+mainAnalysis_MockValueConsMacro(?beanMock, ?beanType) :-
+  ContainerBean(?beanType, ?beanMock),
+  ?beanMock = cat(?beanType, "::MockObject").
 ContainerBean(?beanType, ?beanMock) :- ProxyBean(?beanType, ?beanMock).
 
 // A bean whose object is a proxy implementing ?type: its methods without a body
@@ -512,6 +530,14 @@ mainAnalysis.InstanceFieldPointsTo(?hctx, ?value, ?field, ?basehctx, ?basevalue)
   mainAnalysis.isImmutableHContext(?hctx).
 
 PreciselyMockedField(?field) :- DIFieldResolved(?field, _).
+// Resolved and fallback injection points take the beans' objects: no stand-in of their
+// type is needed on their account (mocking-core NoMockSeed*; static).
+NoMockSeedField(?field) :- DIFieldResolved(?field, _).
+NoMockSeedField(?field) :- DIFieldFallback(?field, _).
+NoMockSeedField(?field) :- ResourceFieldByName(?field, _).
+NoMockSeedVar(?param) :- DIParamResolved(?param, _).
+NoMockSeedVar(?param) :- DIParamFallback(?param, _).
+NoMockSeedVar(?param) :- ResourceParamByName(?param, _).
 
 // ==========================================================================
 // @Resource -- CommonAnnotationBeanPostProcessor.autowireResource

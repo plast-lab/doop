@@ -78,7 +78,7 @@ BeanMap(?id, ?mapClass, ?value) :-
   XMLNodeAttribute(?XMLFile, ?nodeId, _, "key", "key", ?entryBeanKey),
   XMLNodeAttribute(?XMLFile, ?nodeId, _, "value-ref", "value-ref", ?entryBeanId),
   ConcreteBean_Id(?entryBeanClass, ?entryBeanId),
-  MockObject(?entryBeanMockObject, ?entryBeanClass),
+  ?entryBeanMockObject = cat(?entryBeanClass, "::MockObject"),
   ?value = cat("Mock map: ", cat(?id, ?mapClass)).
 
 BeanFieldInjection(?beanClass, ?injectedField, ?value),
@@ -96,7 +96,7 @@ BeanMap(?id, ?mapClass, ?value) :-
   XMLNode(?XMLFile, ?valueNodeId, ?entryNodeId, _, "bean", "bean"),
   XMLNodeAttribute(?XMLFile, ?valueNodeId, _, "class", "class", ?entryBeanId),
   ConcreteBean_Id(?entryBeanClass, ?entryBeanId),
-  MockObject(?entryBeanMockObject, ?entryBeanClass),
+  ?entryBeanMockObject = cat(?entryBeanClass, "::MockObject"),
   ?mapClass = "java.util.HashMap",
   ?id = cat(cat(?beanClass, " "), ?injectedField),
   ?value = cat("Mock map: ", cat(?id, ?mapClass)).

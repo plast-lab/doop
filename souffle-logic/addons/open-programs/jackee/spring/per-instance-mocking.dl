@@ -67,7 +67,7 @@ RefTargetMock(?refBeanId, ?value) :- XMLBeanMock(?refBeanId, _, ?value).
 RefTargetMock(?refBeanId, ?value) :-
   ConcreteBean_Id(?refClass, ?refBeanId),
   !RefinedXMLClass(?refClass),
-  MockObject(?value, ?refClass).
+  ?value = cat(?refClass, "::MockObject").
 
 // ---- Spring ${property} placeholder resolution in bean refs ----
 // Wire each per-instance mock's <property name=F> <ref bean=R> to R's mock.
