@@ -288,6 +288,8 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
 // type (ContextRefreshedEvent) is also made by the framework itself, so it keeps its mock.
 PreciselyMockedVar(?p) :-
   CallbackArgumentFromCall(_, ?m, ?i, _, _, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
+NoMockSeedVar(?p) :-
+  CallbackArgumentFromCall(_, ?m, ?i, _, _, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
 
 // A method the container generates returns a bean's objects at its call sites (@Lookup).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
