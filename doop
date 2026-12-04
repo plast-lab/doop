@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
 
-ARGS=""
-while [ "$1" != "" ]; do
-    case "$1" in
-        # Quote arguments with spaces.
-        *\ * )
-            ARGS="${ARGS} '$1'"
-            ;;
-        *)
-            ARGS="${ARGS} $1"
-            ;;
-    esac
-    shift
-done
+# Build Doop (a no-op when nothing changed) and run the installed start script
+# in place of this shell. The Doop JVM thus runs in the terminal's foreground
+# process group, so that Ctrl+C reaches it and, through its shutdown hooks, the
+# processes it spawns (fact generators, Souffle, the C++ compiler). Running via
+# "gradlew run" placed the JVM under the Gradle daemon, out of the terminal's reach.
 
 # Export number of terminal columns for help display.
 if command -v 'tput' &> /dev/null
 then
     export COLUMNS=`tput cols`
 fi
-eval "./gradlew :run -Pargs=\"$ARGS\""
+
+./gradlew -q installDist || exit $?
+
+# See org.clyze.doop.Main.
+export DOOP_HOME="$PWD"
+exec build/install/doop/bin/doop "$@"
