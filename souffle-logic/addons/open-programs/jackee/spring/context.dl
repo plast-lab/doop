@@ -1,0 +1,80 @@
+// ==========================================================================
+// spring/context.dl: the application context and Spring's resolvable dependencies
+// (AbstractApplicationContext.prepareBeanFactory), in the shared vocabulary.
+//   ApplicationContext, ApplicationEventPublisher, ResourceLoader -> the context itself
+//   BeanFactory (and its sub-interfaces)                           -> its bean factory
+// They are offered to injection points like beans, and passed to the Aware callbacks.
+// The context objects are the ones the program allocates (new AnnotationConfigApplicationContext,
+// new ClassPathXmlApplicationContext, ...); with Spring Boot, the class SpringApplication creates
+// for the web application type (WebApplicationType.deduceFromClasspath).
+// ==========================================================================
+
+// The bean that stands for the container object itself: the engine gives it the objects the
+// program allocates of its class, else one object of that class.
+.decl ContainerObjectBean(?container:symbol, ?bean:symbol)
+
+.decl _Spring_ClassPresent(?class:symbol)
+_Spring_ClassPresent(?class) :- _ClassArtifact(?artifact, ?class, _, _), ?artifact != "jphantom-phantoms.jar".
+
+.decl Spring_BootApplication()
+Spring_BootApplication() :-
+  Type_Annotation(?app, "org.springframework.boot.autoconfigure.SpringBootApplication"), ApplicationClass(?app),
+  _Spring_ClassPresent("org.springframework.boot.SpringApplication").
+
+.decl _Spring_ReactiveIndicated()
+_Spring_ReactiveIndicated() :-
+  _Spring_ClassPresent("org.springframework.web.reactive.DispatcherHandler"),
+  !_Spring_ClassPresent("org.springframework.web.servlet.DispatcherServlet"),
+  !_Spring_ClassPresent("org.glassfish.jersey.servlet.ServletContainer").
+.decl _Spring_ServletIndicated()
+_Spring_ServletIndicated() :-
+  ( _Spring_ClassPresent("jakarta.servlet.Servlet") ; _Spring_ClassPresent("javax.servlet.Servlet") ),
+  _Spring_ClassPresent("org.springframework.web.context.ConfigurableWebApplicationContext").
+.decl _Spring_WebType(?type:symbol)
+_Spring_WebType("REACTIVE") :- Spring_BootApplication(), _Spring_ReactiveIndicated().
+_Spring_WebType("SERVLET") :- Spring_BootApplication(), !_Spring_ReactiveIndicated(), _Spring_ServletIndicated().
+_Spring_WebType("NONE") :- Spring_BootApplication(), !_Spring_ReactiveIndicated(), !_Spring_ServletIndicated().
+
+.decl _Spring_BootContextClass(?webType:symbol, ?class:ClassType)
+_Spring_BootContextClass("REACTIVE", "org.springframework.boot.web.reactive.context.AnnotationConfigReactiveWebServerApplicationContext").
+_Spring_BootContextClass("REACTIVE", "org.springframework.boot.web.server.reactive.context.AnnotationConfigReactiveWebServerApplicationContext").
+_Spring_BootContextClass("SERVLET", "org.springframework.boot.web.servlet.context.AnnotationConfigServletWebServerApplicationContext").
+_Spring_BootContextClass("SERVLET", "org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext").
+_Spring_BootContextClass("NONE", "org.springframework.context.annotation.AnnotationConfigApplicationContext").
+
+// The classes of the context objects.
+.decl Spring_ContextClass(?class:ClassType)
+Spring_ContextClass(?class) :- _Spring_WebType(?t), _Spring_BootContextClass(?t, ?class), _Spring_ClassPresent(?class).
+Spring_ContextClass(?class) :-
+  !Spring_BootApplication(),
+  AssignHeapAllocation(?heap, _, ?method), ApplicationMethod(?method),
+  HeapAllocation_Type(?heap, ?class),
+  basic.SubtypeOf(?class, "org.springframework.context.ConfigurableApplicationContext").
+
+// Registered in Spring's registry, so the resolver offers them by type (findAutowireCandidates
+// adds resolvable dependencies to the candidates). Named like Spring's internal registration.
+#define SPRING_BEAN_FACTORY_CLASS "org.springframework.beans.factory.support.DefaultListableBeanFactory"
+.decl Spring_ContextBean(?bean:symbol, ?class:ClassType)
+Spring_ContextBean(cat("<<spring context ", ?class, ">>"), ?class) :- Spring_ContextClass(?class), ContainerPresent("spring").
+.decl Spring_BeanFactoryBean(?bean:symbol)
+Spring_BeanFactoryBean("<<spring bean factory>>") :- Spring_ContextBean(_, _), isClassType(SPRING_BEAN_FACTORY_CLASS).
+
+RegistryEntry("spring", "spring", ?b) :- Spring_ContextBean(?b, _).
+BeanSource(?b, ?class) :- Spring_ContextBean(?b, ?class).
+ContainerObjectBean("spring", ?b) :- Spring_ContextBean(?b, _).
+RegistryEntry("spring", "spring", ?b) :- Spring_BeanFactoryBean(?b).
+BeanSource(?b, SPRING_BEAN_FACTORY_CLASS) :- Spring_BeanFactoryBean(?b).
+
+// Aware callbacks get them (ApplicationContextAwareProcessor, AbstractAutowireCapableBeanFactory.invokeAwareMethods).
+.decl _Spring_AwareMethod(?iface:ReferenceType, ?setter:symbol, ?gets:symbol)
+_Spring_AwareMethod("org.springframework.context.ApplicationContextAware", "setApplicationContext", "context").
+_Spring_AwareMethod("org.springframework.context.ApplicationEventPublisherAware", "setApplicationEventPublisher", "context").
+_Spring_AwareMethod("org.springframework.context.ResourceLoaderAware", "setResourceLoader", "context").
+_Spring_AwareMethod("org.springframework.beans.factory.BeanFactoryAware", "setBeanFactory", "factory").
+CallbackArgumentBean("spring", ?run, 0, ?b) :-
+  _Spring_AwareMethod(?iface, ?setter, ?gets),
+  InjectionTarget("spring", _, ?class), basic.SubtypeOf(?class, ?iface),
+  Method_DeclaringType(?m, ?iface), Method_SimpleName(?m, ?setter),
+  MethodRunOn(?m, ?class, ?run),
+  ( ?gets = "context", Spring_ContextBean(?b, _) ; ?gets = "factory", Spring_BeanFactoryBean(?b) ).
+#undef SPRING_BEAN_FACTORY_CLASS

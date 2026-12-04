@@ -20,6 +20,7 @@
 #include "jackee/spring/profiles.dl"
 #include "jackee/spring/component-scan.dl"
 #include "jackee/spring/beans.dl"
+#include "jackee/spring/context.dl"
 #include "jackee/spring-xml/spring-xml.dl"
 
 // ---- the engine: vocabulary -> points-to ----

@@ -42,17 +42,36 @@ EngineBeanObject(?c, ?b, cat("<<", ?c, " ", ?class, ">>")) :-
 
 // A bean whose source is a class but whose id is its own (an XML <bean> element): its own object.
 EngineBeanObject(?c, ?b, ?b) :-
-  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?class), ?b != ?class, isClassType(?class).
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?class), ?b != ?class, isClassType(?class),
+  !_E_ProgramMadeContainerObject(?c, ?b).
+
+// The container object itself (spring/context.dl): the objects the program allocates of its class.
+.decl _E_ContainerAllocation(?container:symbol, ?bean:symbol, ?heap:Value)
+_E_ContainerAllocation(?c, ?b, ?heap) :-
+  ContainerObjectBean(?c, ?b), BeanSource(?b, ?class),
+  AssignHeapAllocation(?heap, _, ?method), ApplicationMethod(?method), HeapAllocation_Type(?heap, ?class).
+.decl _E_ProgramMadeContainerObject(?container:symbol, ?bean:symbol)
+_E_ProgramMadeContainerObject(?c, ?b) :- _E_ContainerAllocation(?c, ?b, _).
+EngineBeanObject(?c, ?b, ?heap) :- _E_ContainerAllocation(?c, ?b, ?heap).
 
 // A bean whose source is an interface (a repository, a client the container generates): an
 // object of the interface, whose methods without code the framework models answer.
 EngineBeanObject(?c, ?b, cat(?iface, "::MockObject")) :-
   RegistryEntry(_, ?c, ?b), BeanSource(?b, ?iface), isInterfaceType(?iface).
 
-// Minting: the containers create these objects.
+// Minting: the objects the engine makes, and only those (never a program allocation or a value a
+// method returns): canonical class objects, another container's object of a class, an XML
+// element's object (unless the program makes the container object), an interface's object.
 .decl _E_MintedObject(?value:Value, ?type:Type)
-_E_MintedObject(?v, ?class) :- EngineBeanObject(_, ?b, ?v), BeanSource(?b, ?class), isClassOrInterfaceType(?class).
-_E_MintedObject(?v, ?class) :- EngineBeanObject(_, ?class, ?v), _E_ClassBean(_, ?class, ?class).
+_E_MintedObject(?v, ?class) :-
+  _E_ClassBean(_, _, ?class), ?v = cat(?class, "::MockObject").
+_E_MintedObject(?v, ?class) :-
+  _E_ClassBean(?c, _, ?class), ?c != "spring", _E_ClassBeanIn("spring", ?class), ?v = cat("<<", ?c, " ", ?class, ">>").
+_E_MintedObject(?b, ?class) :-
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?class), ?b != ?class, isClassType(?class),
+  !_E_ProgramMadeContainerObject(?c, ?b).
+_E_MintedObject(?v, ?iface) :-
+  RegistryEntry(_, _, ?b), BeanSource(?b, ?iface), isInterfaceType(?iface), ?v = cat(?iface, "::MockObject").
 MockObject(?v, ?type),
 mainAnalysis_MockValueConsMacro(?v, ?type) :- _E_MintedObject(?v, ?type).
 
@@ -83,17 +102,21 @@ EngineBeanObject(?c, ?b, cat(?class, "::MockObject")) :-
   ( InjectedWith(?api, _, _, ?b) ; HolderInjectedWith(?api, _, _, ?b) ), RunsIn(?api, ?c),
   InjectedBeanSource(?b, ?class), ?b = ?class, isClassOrInterfaceType(?class), !_HasBeanSource(?b).
 _E_MintedObject(?v, ?class) :-
-  ( InjectedWith(?api, _, _, ?b) ; HolderInjectedWith(?api, _, _, ?b) ), RunsIn(?api, ?c),
+  ( InjectedWith(_, _, _, ?b) ; HolderInjectedWith(_, _, _, ?b) ),
   InjectedBeanSource(?b, ?class), ?b = ?class, isClassOrInterfaceType(?class), !_HasBeanSource(?b),
-  EngineBeanObject(?c, ?b, ?v).
+  ?v = cat(?class, "::MockObject").
 
 // A bean a BeanPostProcessor-like callback replaces (C5): also what the callback returns.
+// The callback returns either the bean's own object (it keeps it) or an object it creates (a
+// wrapper): only objects allocated in the callback are added, so beans passing through do not
+// mix (the return variable holds every bean, as all of them pass through one call).
 EngineBeanObject(?c, ?b, ?v) :-
   CallbackResultReplaces(?api, ?method, ?index),
   CallbackArgumentBean(?api, ?method, ?index, ?b),
   RunsIn(?api, ?c),
   ReturnVar(?ret, ?method),
-  mainAnalysis.VarPointsTo(_, ?v, _, ?ret).
+  mainAnalysis.VarPointsTo(_, ?v, _, ?ret),
+  AssignHeapAllocation(?v, _, ?method).
 
 // --------------------------------------------------------------------------
 // 2. Target objects (C2)
@@ -339,6 +362,14 @@ mainAnalysis.InstanceFieldPointsTo(?h, ?v, ?f, ?h, ?node) :-
 
 // --------------------------------------------------------------------------
 // 5. Marks for the mocking core (static)
+// --------------------------------------------------------------------------
+// A class whose container names the constructor it runs (a constructor entry point): the core
+// runs no other constructor on its objects (mocking-core CtorNotRun).
+.decl _E_HasEntryCtor(?class:ClassType)
+_E_HasEntryCtor(?class) :- EntryPoint(_, ?ctor), ConstructorOf(?ctor, ?class).
+CtorNotRun(?ctor) :- ConstructorOf(?ctor, ?class), _E_HasEntryCtor(?class), !EntryPoint(_, ?ctor).
+
+// --------------------------------------------------------------------------
 // --------------------------------------------------------------------------
 PreciselyMockedField(?f) :- ( InjectedWith(_, _, ?f, _) ; HolderInjectedWith(_, _, ?f, _) ), isField(?f).
 NoMockSeedField(?f) :- ( InjectedWith(_, _, ?f, _) ; HolderInjectedWith(_, _, ?f, _) ), isField(?f).
