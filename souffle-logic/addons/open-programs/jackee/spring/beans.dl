@@ -1493,6 +1493,68 @@ EntryPoint("spring", ?method) :-
   ; EnvironmentAnnotation("jakarta-annotation", "pre-destroy", ?ann) ),
   MethodCarries(?method, ?ann).
 
+// --- Callbacks with their callers (contract C5) ---
+
+// BeanPostProcessor: postProcessBefore/AfterInitialization get every bean Spring initializes
+// (the processor itself and other processors are created before it applies), and what they
+// return replaces that bean.
+.decl Spring_PostProcessMethod(?class:ClassType, ?run:Method)
+Spring_PostProcessMethod(?class, ?run) :-
+  Spring_RegisteredBean(?class),
+  basic.SubtypeOf(?class, "org.springframework.beans.factory.config.BeanPostProcessor"),
+  Method_DeclaringType(?m, "org.springframework.beans.factory.config.BeanPostProcessor"),
+  ( Method_SimpleName(?m, "postProcessBeforeInitialization") ; Method_SimpleName(?m, "postProcessAfterInitialization") ),
+  MethodRunOn(?m, ?class, ?run).
+CallbackArgumentBean("spring", ?run, 0, ?bean) :-
+  Spring_PostProcessMethod(_, ?run),
+  InjectionTarget("spring", ?bean, ?class),
+  !basic.SubtypeOf(?class, "org.springframework.beans.factory.config.BeanPostProcessor").
+CallbackResultReplaces("spring", ?run, 0) :- Spring_PostProcessMethod(_, ?run).
+
+// Listeners get the events the program publishes (ApplicationEventPublisher.publishEvent, which
+// ApplicationContext extends): an ApplicationListener's onApplicationEvent and an @EventListener
+// method's event parameter; the engine keeps only events of the parameter's type.
+.decl Spring_ListenerMethod(?run:Method)
+Spring_ListenerMethod(?real) :-
+  Spring_RegisteredBean(?class),
+  basic.SubtypeOf(?class, "org.springframework.context.ApplicationListener"),
+  Method_DeclaringType(?m, "org.springframework.context.ApplicationListener"),
+  Method_SimpleName(?m, "onApplicationEvent"),
+  MethodRunOn(?m, ?class, ?run),
+  ( BridgeTarget(?run, ?real) ; !Method_Modifier("bridge", ?run), ?real = ?run ).
+Spring_ListenerMethod(?run) :-
+  Spring_RegisteredBean(?class),
+  Spring_Annotation("event-listener", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run),
+  FormalParam(0, ?run, _).
+CallbackArgumentFromCall("spring", ?run, 0, "org.springframework.context.ApplicationEventPublisher", "publishEvent", 0) :-
+  Spring_ListenerMethod(?run).
+
+// @Lookup: Spring's CGLIB subclass returns getBean(name) when the annotation names a bean, else
+// getBean(the method's return type): every bean of that type (the union is sound).
+.decl Spring_LookupMethod(?method:Method)
+Spring_LookupMethod(?method) :-
+  Spring_Annotation("lookup", ?ann), MethodCarries(?method, ?ann), !Method_Modifier("static", ?method).
+GeneratedMethodReturns("spring", ?method, ?bean) :-
+  Spring_LookupMethod(?method),
+  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _), ?name != "",
+  Spring_Annotation("lookup", ?ann),
+  RegistryEntryName(_, "spring", ?bean, ?name).
+GeneratedMethodReturns("spring", ?method, ?bean) :-
+  Spring_LookupMethod(?method),
+  !_Spring_LookupHasName(?method),
+  Method_ReturnType(?method, ?type),
+  Spring_Entry(?source),
+  Spring_SourceEffectiveType(?source, ?srcType),
+  basic.SubtypeOf(?srcType, ?type),
+  Spring_BeanOf(?bean, ?source).
+.decl _Spring_LookupHasName(?method:Method)
+_Spring_LookupHasName(?method) :-
+  Spring_LookupMethod(?method), Spring_Annotation("lookup", ?ann),
+  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _), ?name != "".
+
 // Spring: @EventListener methods of registered beans only (EventListenerMethodProcessor
 // goes over the bean names in afterSingletonsInstantiated, so test classes get none).
 // MethodIntrospector.selectMethods searches superclasses and interfaces.

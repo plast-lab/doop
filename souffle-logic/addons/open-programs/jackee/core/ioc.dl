@@ -252,6 +252,30 @@ EntryPoint(?container, ?method) :-
   InjectionMethod(_, ?container, ?method),
   MethodRunOn(?method, ?class, ?method).
 
+// --------------------------------------------------------------------------
+// Callbacks with their callers (contract C5)
+// --------------------------------------------------------------------------
+// What a framework passes to an entry point and what happens to what it returns, so the
+// engine connects real values instead of mocking them. A parameter with none of these gets a
+// mock of its type (its caller really is outside the program).
+
+// The framework passes the objects of bean ?bean as argument ?index (a BeanPostProcessor gets
+// every bean of its container).
+.decl CallbackArgumentBean(?api:symbol, ?method:Method, ?index:number, ?bean:symbol)
+
+// The framework passes what the program gives as argument ?argIndex to calls of a method named
+// ?calleeName declared in a subtype of ?calleeType (ApplicationEventPublisher.publishEvent ->
+// a listener's event parameter); the engine keeps only objects of the parameter's type.
+.decl CallbackArgumentFromCall(?api:symbol, ?method:Method, ?index:number, ?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number)
+
+// What the entry point returns replaces the bean passed as argument ?index: it is injected and
+// looked up wherever that bean is (BeanPostProcessor.postProcess*Initialization).
+.decl CallbackResultReplaces(?api:symbol, ?method:Method, ?index:number)
+
+// A method the container generates or replaces (no code of its own runs) that returns the
+// objects of bean ?bean (Spring @Lookup).
+.decl GeneratedMethodReturns(?api:symbol, ?method:Method, ?bean:symbol)
+
 // A container that calls lifecycle callbacks by virtual dispatch: an override without the
 // annotation runs instead (Spring invokes the annotated Method reflectively). Without it, an
 // overridden lifecycle method is not called at all (Jakarta Interceptors 2.1 sec. 2.6, which
