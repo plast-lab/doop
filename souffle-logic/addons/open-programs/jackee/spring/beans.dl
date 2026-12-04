@@ -179,6 +179,9 @@ Spring_IsImportHelperType(?class) :-
   Spring_ImportHelperInterface(?iface),
   basic.SubtypeOf(?class, ?iface).
 
+// Spring invokes lifecycle methods reflectively, so overrides run (contract C8).
+LifecycleDispatchVirtual("spring").
+
 // Spring is present when its bean factory is in the program (contract C3).
 ContainerPresent("spring") :-
   isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory"),
@@ -371,6 +374,15 @@ Spring_BeanName(?method, ?name) :-
 // Publishes Spring's own @Autowired slots and bean registry entries (with names)
 // into Phase 1 under "spring" so choosing below sees the combined context from
 // Spring, its extensions and every Jakarta standard Spring supports.
+
+// Spring calls non-static @Autowired methods, also those without parameters (it logs that
+// @Autowired should be on methods with parameters, then invokes it).
+InjectionMethod("spring", "spring", ?method) :-
+  Spring_Annotation("autowired", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  !Method_Modifier("abstract", ?method),
+  !ConstructorOf(?method, _).
 
 // Spring: @Autowired fields and parameters of non-static @Autowired methods.
 // Spring ignores @Autowired on static members.
@@ -781,10 +793,31 @@ Spring_TypeFit(?class, ?slot, ?source) :-
   Spring_SourceEffectiveType(?source, ?srcType),
   basic.SubtypeOf(?srcType, ?slotType).
 
+// Self-references (DefaultListableBeanFactory.isSelfReference, contract C9): the bean being
+// injected itself, or a @Bean method it declares (its factory bean is the injecting bean).
+// Spring drops them first and takes one back only for a single-valued slot with no other
+// candidate (findAutowireCandidates' fallback); collections never hold them.
+.decl Spring_IsSelfReference(?class:ClassType, ?source:Source)
+Spring_IsSelfReference(?class, ?class) :- Spring_Slot(?class, _), Spring_Entry(?class).
+Spring_IsSelfReference(?class, ?method) :-
+  Spring_Slot(?class, _), Spring_BeanMethod(?method), Method_DeclaringType(?method, ?class).
+
+.decl _Spring_HasNonSelfFit(?class:ClassType, ?slot:Slot)
+_Spring_HasNonSelfFit(?class, ?slot) :-
+  Spring_TypeFit(?class, ?slot, ?source),
+  !Spring_NotAutowireCandidate(?source),
+  !Spring_IsSelfReference(?class, ?source).
+
 .decl Spring_DirectCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
 Spring_DirectCandidate(?class, ?slot, ?source) :-
   Spring_TypeFit(?class, ?slot, ?source),
-  !Spring_NotAutowireCandidate(?source).
+  !Spring_NotAutowireCandidate(?source),
+  !Spring_IsSelfReference(?class, ?source).
+Spring_DirectCandidate(?class, ?slot, ?source) :-
+  Spring_TypeFit(?class, ?slot, ?source),
+  !Spring_NotAutowireCandidate(?source),
+  Spring_IsSelfReference(?class, ?source),
+  !_Spring_HasNonSelfFit(?class, ?slot).
 
 // 6b. @Resource: match by name first (explicit name, else field name or setter property name),
 // else fall back to by-type / holder resolution (CommonAnnotationBeanPostProcessor.ResourceElement).
@@ -850,6 +883,7 @@ Spring_HolderCandidate(?class, ?slot, ?source) :-
   !Spring_HasResourceMatch(?class, ?slot),
   Spring_SourceEffectiveType(?source, ?srcType),
   !Spring_NotAutowireCandidate(?source),
+  !Spring_IsSelfReference(?class, ?source),
   basic.SubtypeOf(?srcType, ?elemType).
 
 .decl Spring_HasHolderCandidate(?class:ClassType, ?slot:Slot)

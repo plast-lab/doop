@@ -57,6 +57,16 @@ InjectionPoint("jakarta-inject", ?container, ?param) :-
   FormalParam(_, ?method, ?param).
 
 
+// Jakarta: non-static, non-abstract @Inject methods are called, with any number of parameters.
+InjectionMethod("jakarta-inject", ?container, ?method) :-
+  ActiveImplements(?container, "jakarta-inject"),
+  JakartaInject_Annotation("inject", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  !Method_Modifier("abstract", ?method),
+  !ConstructorOf(?method, _).
+
+
 // Jakarta: parameters of @Inject constructors.
 // The pattern applies these only when the container also creates the object.
 InjectionPoint("jakarta-inject", ?container, ?param) :-

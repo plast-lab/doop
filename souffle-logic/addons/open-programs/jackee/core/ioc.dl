@@ -61,6 +61,13 @@
 .decl DelegatedClass(?api:symbol, ?container:symbol, ?class:ClassType)
 
 
+// ?api marks this method an injection method of ?container (@Inject, @Autowired): the container
+// calls it on every target whose class runs this very method, with or without parameters
+// (JSR-330: "zero or more dependencies"; Spring calls a parameterless @Autowired method too;
+// contract C7). An override without the annotation is not called.
+.decl InjectionMethod(?api:symbol, ?container:symbol, ?method:Method)
+
+
 
 // --------------------------------------------------------------------------
 // Checks
@@ -194,6 +201,12 @@ EntryPoint(?api, ?method) :-
   InjectedParam(?api, ?param),
   FormalParam(_, ?method, ?param).
 
+// An entry point that is a bridge also runs the method it forwards to, whose parameters have
+// their declared (not erased) types (contract C6).
+EntryPoint(?api, ?target) :-
+  EntryPoint(?api, ?bridge),
+  BridgeTarget(?bridge, ?target).
+
 // The environment calls a method to get what it puts into a slot (directly or inside a holder).
 EntryPoint(?api, ?method) :-
   InjectedWith(?api, _, _, ?bean), InjectedBeanSource(?bean, ?method),
@@ -233,13 +246,25 @@ EntryPointReceiver(?api, ?ctor, ?target) :-
   EnvironmentCreatedType(?container, ?class),
   InjectionTarget(?container, ?target, ?class).
 
+// Each container calls its injection methods on the targets whose class runs them.
+EntryPoint(?container, ?method) :-
+  InjectionTarget(?container, _, ?class),
+  InjectionMethod(_, ?container, ?method),
+  MethodRunOn(?method, ?class, ?method).
+
+// A container that calls lifecycle callbacks by virtual dispatch: an override without the
+// annotation runs instead (Spring invokes the annotated Method reflectively). Without it, an
+// overridden lifecycle method is not called at all (Jakarta Interceptors 2.1 sec. 2.6, which
+// CDI follows; contract C8).
+.decl LifecycleDispatchVirtual(?container:symbol)
+
 // Each container calls the lifecycle callbacks (e.g. @PostConstruct) scoped to it
-// on every class it injects into. MethodRunOn follows overrides so an override
-// without the annotation runs instead.
+// on every class it injects into.
 EntryPoint(?container, ?run) :-
   InjectionTarget(?container, _, ?class),
   LifecycleCallback(_, ?container, ?method),
-  MethodRunOn(?method, ?class, ?run).
+  MethodRunOn(?method, ?class, ?run),
+  ( LifecycleDispatchVirtual(?container) ; ?run = ?method ).
 
 
 

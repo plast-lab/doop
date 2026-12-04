@@ -208,3 +208,18 @@ SlotName(?field, ?name) :- Field_SimpleName(?field, ?name).
 SlotName(?param, ?name) :-
   FormalParam(?index, ?method, ?param),
   Param_Name(?method, ?index, ?name).
+
+// The method a compiler-generated bridge forwards to (JLS 15.12.4.5): the bridge's body calls the
+// method of its own class with the same name that is not itself a bridge (e.g. for
+// ApplicationListener<OrderEvent>, onApplicationEvent(ApplicationEvent) casts and calls
+// onApplicationEvent(OrderEvent)).
+.decl BridgeTarget(?bridge:Method, ?target:Method)
+BridgeTarget(?bridge, ?target) :-
+  Method_Modifier("bridge", ?bridge),
+  Instruction_Method(?invo, ?bridge),
+  MethodInvocation_Method(?invo, ?target),
+  Method_DeclaringType(?bridge, ?class),
+  Method_DeclaringType(?target, ?class),
+  Method_SimpleName(?bridge, ?name),
+  Method_SimpleName(?target, ?name),
+  !Method_Modifier("bridge", ?target).
