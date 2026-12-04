@@ -40,7 +40,7 @@ RefinedXMLClass(?class) :-
   // (so scan registers no extra instance) -- but only when we actually know the scan roots,
   // else fall back to excluding all stereotypes.
   ( !StereotypeAnnotatedClass(?class)
-  ; ( AnyScanRoot(), !ComponentScanned(?class) ) ).
+  ; ( _Spring_AnyScanRoot(), !Spring_UnderScanRoot(?class) ) ).
 
 RefinedClass(?class) :- RefinedXMLClass(?class).
 
