@@ -13,6 +13,10 @@
 // ---- per-framework logic (jackee/README.md) ----
 // core
 #include "jackee/core/annotation-tables.dl"
+// core/annotations.dl reports through the vocabulary's API_CHECK; this build has no vocabulary.
+#ifndef API_CHECK
+#define API_CHECK(relation, value, args)
+#endif
 #include "jackee/core/annotations.dl"
 #include "jackee/core/names.dl"
 #include "jackee/core/common-helpers.dl"
