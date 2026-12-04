@@ -10,7 +10,4 @@ DIFieldQualifier(?field, ?q) :-
 // @Primary beans: class-level @Primary, or a @Primary @Bean method's bean type.
 PrimaryBean(?beanType) :-
   Type_Annotation(?beanType, "org.springframework.context.annotation.Primary").
-PrimaryBean(?beanType) :-
-  BeanMethod_Id(?method, ?beanId),
-  Method_Annotation(?method, "org.springframework.context.annotation.Primary"),
-  ConcreteBean_Id(?beanType, ?beanId).
+// (A @Primary @Bean method's bean: PrimaryKey, spring/bean-methods.dl.)

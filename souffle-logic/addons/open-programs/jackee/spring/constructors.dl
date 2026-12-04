@@ -21,6 +21,11 @@ SpringConstructedClass(?class) :-
   ApplicationClass(?class),
   isClassType(?class),
   Type_Annotation(?class, ?ann),
+  ComponentStereotype(?ann).
+SpringConstructedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  Type_Annotation(?class, ?ann),
   BeanStereotypeAnnotation(?ann).
 
 .decl SpringClassCtor(?class:ClassType, ?ctor:Method)

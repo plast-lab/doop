@@ -25,7 +25,8 @@ SpringManagedBean(?class) :-
   mainAnalysis.ApplicationConcreteType(?class),
   (Type_Annotation(?class, "org.springframework.stereotype.Service");
    Type_Annotation(?class, "org.springframework.stereotype.Component");
-   Type_Annotation(?class, "org.springframework.stereotype.Repository")).
+   Type_Annotation(?class, "org.springframework.stereotype.Repository")),
+  !NotRegistered(?class).
 
 // Service-layer beans registered via Spring XML / a ServiceManager rather than a
 // @Component annotation (e.g. a service layer declared in config/spring/*.xml

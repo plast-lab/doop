@@ -31,12 +31,58 @@
 // (@Resource resolves by name first; see "@Resource" below. XML and collection
 // injection are unchanged.)
 
-// A container-managed bean: a concrete type Spring instantiates, with its mock, or
-// an interface a framework implements with a proxy (a Spring Data repository,
-// spring-data-repo.dl).
+// A container-managed bean: ContainerBean(?beanType, ?bean), one KEY ?bean per bean
+// definition, ?beanType a type its objects have. For a class the container
+// instantiates (and for a framework proxy such as a Spring Data repository) the key is
+// the bean's object itself (its mock value). For a @Bean method the key is the method's
+// definition (spring/bean-methods.dl) and the bean's objects are what the method returns.
+// The resolver below works on keys only -- static, so the PreciselyMocked* marks it
+// derives stay stratified -- and BeanRef supplies each key's objects when wiring.
 .decl ContainerBean(?beanType:ReferenceType, ?beanMock:Value)
+
+// The objects (references) a bean hands out. A key that is itself an object refers to
+// itself; a @Bean key to the method's return values (spring/bean-methods.dl).
+.decl BeanRef(?bean:Value, ?value:Value)
+BeanRef(?bean, ?bean) :- ContainerBean(_, ?bean), mainAnalysis.Value_Type(?bean, _).
+BeanRef(?bean, ?bean) :- ResolvableDependencyValue(?bean), mainAnalysis.Value_Type(?bean, _).
+
+// A key that is the object of one class the container instantiates: its names are the
+// class's bean ids, its @Primary/@Qualifier are the class's.
+.decl ClassBean(?type:ReferenceType, ?bean:Value)
+ClassBean(?type, ?bean) :- ContainerBean(?type, ?bean), MockObject(?bean, ?type).
+
+// The names a bean answers to (explicit ids, Spring's default id, @Bean names).
+.decl BeanName(?bean:Value, ?name:symbol)
+BeanName(?bean, ?id) :- ClassBean(?type, ?bean), BeanId(?type, ?id).
+
+// @Primary beans, by key.
+.decl PrimaryKey(?bean:Value)
+PrimaryKey(?bean) :- ClassBean(?type, ?bean), PrimaryBean(?type).
+
+// Qualifier values a bean carries (QualifierAnnotationAutowireCandidateResolver): the
+// value of @Qualifier on its class or @Bean method, and custom qualifier annotations
+// (annotation types meta-annotated with @Qualifier), represented as "@" + the type.
+.decl BeanQualifier(?bean:Value, ?q:symbol)
+.decl QualifierAnnotationType(?ann:symbol)
+QualifierAnnotationType("org.springframework.beans.factory.annotation.Qualifier").
+QualifierAnnotationType("javax.inject.Named").
+QualifierAnnotationType("jakarta.inject.Named").
+.decl CustomQualifierAnnotation(?ann:symbol)
+CustomQualifierAnnotation(?ann) :-
+  ( Type_Annotation(?ann, "org.springframework.beans.factory.annotation.Qualifier")
+  ; Type_Annotation(?ann, "javax.inject.Qualifier")
+  ; Type_Annotation(?ann, "jakarta.inject.Qualifier") ),
+  !QualifierAnnotationType(?ann).
+BeanQualifier(?bean, ?q) :-
+  ClassBean(?type, ?bean),
+  AnnotationValue("type", ?type, "org.springframework.beans.factory.annotation.Qualifier", "value", 0, ?q, _).
+BeanQualifier(?bean, cat("@", ?ann)) :-
+  ClassBean(?type, ?bean),
+  Type_Annotation(?type, ?ann),
+  CustomQualifierAnnotation(?ann).
 ContainerBean(?beanType, ?beanMock) :-
   ConcreteBean_Id(?beanType, _),
+  !NotRegistered(?beanType),
   MockObject(?beanMock, ?beanType).
 ContainerBean(?beanType, ?beanMock) :-
   FrameworkInstantiatedType(?beanType),
@@ -70,7 +116,7 @@ LowerFirst("Y","y"). LowerFirst("Z","z").
 
 .decl BeanSimpleName(?type:ReferenceType, ?simple:symbol)
 BeanSimpleName(?type, ?simple) :-
-  ContainerBean(?type, _),
+  ClassBean(?type, _),
   mainAnalysis.LastDot(?type, ?pos),
   ?simple = substr(?type, ?pos + 1, strlen(?type) - ?pos - 1).
 
@@ -136,6 +182,10 @@ FieldHasParameterizedType(?field) :-
 // @Qualifier/@Named value on the field, if present.
 .decl DIFieldQualifier(?field:Field, ?q:symbol)
 // (Rules per framework: spring/injection.dl @Qualifier, inject/inject.dl @Named.)
+// A custom qualifier annotation on the field: matched against beans carrying it.
+DIFieldQualifier(?field, cat("@", ?ann)) :-
+  Field_Annotation(?field, ?ann),
+  CustomQualifierAnnotation(?ann).
 
 // ==========================================================================
 // the resolver -- Spring's DependencyDescriptor / doResolveDependency, once.
@@ -215,16 +265,18 @@ ArgumentClass(?bound, ?raw) :- WildcardType(_, _, ?bound), ParameterizedType(?bo
 
 GenericSupertypeQuery(?beanType) :- ContainerBean(?beanType, _).
 
-.decl TypeCandidateType(?type:symbol, ?beanType:ReferenceType)
-TypeCandidateType(?type, ?beanType) :- TypeCandidate(?type, ?beanType, _).
+// Candidates are counted by bean (key): two @Bean definitions of one class are two
+// candidates, so @Qualifier/@Primary/name decide between them.
+.decl TypeCandidateKey(?type:symbol, ?bean:Value)
+TypeCandidateKey(?type, ?bean) :- TypeCandidate(?type, _, ?bean).
 
 .decl TypeCandidateCount(?type:symbol, ?n:number)
 TypeCandidateCount(?type, ?n) :-
   InjectionType(?type),
-  ?n = count : TypeCandidateType(?type, _).
+  ?n = count : TypeCandidateKey(?type, _).
 
 .decl TypeHasPrimaryCandidate(?type:symbol)
-TypeHasPrimaryCandidate(?type) :- TypeCandidate(?type, ?beanType, _), PrimaryBean(?beanType).
+TypeHasPrimaryCandidate(?type) :- TypeCandidate(?type, _, ?bean), PrimaryKey(?bean).
 
 // Values Spring registers as resolvable dependencies (application-context.dl).
 .decl ResolvableDependencyValue(?value:Value)
@@ -239,8 +291,8 @@ TypeHasResolvableCandidate(?type) :- TypeCandidate(?type, _, ?value), Resolvable
 .decl DescResolvedByQualifier(?type:symbol, ?qual:symbol, ?beanMock:Value)
 DescResolvedByQualifier(?type, ?qual, ?beanMock) :-
   Descriptor(?type, _, ?qual), ?qual != "",
-  TypeCandidate(?type, ?beanType, ?beanMock),
-  BeanId(?beanType, ?qual).
+  TypeCandidate(?type, _, ?beanMock),
+  ( BeanQualifier(?beanMock, ?qual) ; BeanName(?beanMock, ?qual) ).
 
 .decl DescResolved(?type:symbol, ?name:symbol, ?qual:symbol, ?beanMock:Value)
 // (a) @Qualifier/@Named names the bean.
@@ -259,8 +311,8 @@ DescResolved(?type, ?name, ?qual, ?beanMock) :-
   Descriptor(?type, ?name, ?qual),
   !DescResolvedByQualifier(?type, ?qual, _),
   TypeCandidateCount(?type, ?n), ?n > 1,
-  TypeCandidate(?type, ?beanType, ?beanMock),
-  PrimaryBean(?beanType).
+  TypeCandidate(?type, _, ?beanMock),
+  PrimaryKey(?beanMock).
 // (d0) several candidates, no @Primary, one of them a resolvable dependency (the
 // application context, the bean factory, a request-scoped proxy) -> that value.
 // DefaultListableBeanFactory.determineAutowireCandidate returns the first candidate
@@ -282,8 +334,8 @@ DescResolved(?type, ?name, ?qual, ?beanMock) :-
   !TypeHasPrimaryCandidate(?type),
   !TypeHasResolvableCandidate(?type),
   !XMLBeanMock(?name, _, _),      // if the name is a refined bean-id, (d') resolves it per-instance
-  TypeCandidate(?type, ?beanType, ?beanMock),
-  BeanId(?beanType, ?name).
+  TypeCandidate(?type, _, ?beanMock),
+  BeanName(?beanMock, ?name).
 // (d') by-name to a specific refined bean instance: when the injection-point name is
 // itself the bean-id of a refined class, resolve to that exact per-instance mock (not
 // every instance of the class), provided it is assignable to the required type.
@@ -311,14 +363,26 @@ DIFieldResolved(?field, ?beanMock) :-
   FieldQual(?field, ?qual),
   DescResolved(?type, ?name, ?qual, ?beanMock).
 
-// Wire the resolved bean (or, for an unresolved field, the fallback's candidates)
-// into every instance of the field's declaring type (or a subtype -- inherited
-// @Autowired fields), and mark the field so the central layer yields it.
-mainAnalysis.InstanceFieldPointsTo(?hctx, ?beanMock, ?field, ?basehctx, ?basevalue) :-
-  ( DIFieldResolved(?field, ?beanMock) ; DIFieldFallback(?field, ?beanMock) ;
-    ResourceFieldByName(?field, ?beanMock) ),
+// Wire the resolved bean's objects (or, for an unresolved field, the fallback's
+// candidates') into the objects of the beans whose type declares or inherits the field,
+// and mark the field so the central layer yields it. Only beans' objects: the container
+// injects what it manages, never an object the program creates with `new`.
+.decl InjectedFieldValue(?field:Field, ?value:Value)
+InjectedFieldValue(?field, ?value) :-
+  ( DIFieldResolved(?field, ?bean) ; DIFieldFallback(?field, ?bean) ;
+    ResourceFieldByName(?field, ?bean) ),
+  BeanRef(?bean, ?value).
+
+// The objects the containers create: every bean's objects, and the objects of the other
+// classes a framework instantiates (servlets, JAX-RS resources, entry-point classes).
+.decl BeanObject(?value:Value, ?type:Type)
+BeanObject(?value, ?type) :- BeanRef(_, ?value), mainAnalysis.Value_Type(?value, ?type).
+BeanObject(?value, ?type) :- CreatedByContainer(?type), MockObject(?value, ?type), mainAnalysis.Value_Type(?value, ?type).
+
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?value, ?field, ?basehctx, ?basevalue) :-
+  InjectedFieldValue(?field, ?value),
   Field_DeclaringType(?field, ?declType),
-  mainAnalysis.Value_Type(?basevalue, ?baseType),
+  BeanObject(?basevalue, ?baseType),
   basic.SubtypeOf(?baseType, ?declType),
   mainAnalysis.isImmutableHContext(?basehctx),
   mainAnalysis.isImmutableHContext(?hctx).
@@ -392,7 +456,7 @@ ResourceName(?site, ?name) :- ResourceDefaultName(?site, ?name).
 .decl NamedBean(?name:symbol, ?beanType:ReferenceType, ?beanMock:Value)
 NamedBean(?name, ?beanType, ?beanMock) :-
   ResourceName(_, ?name),
-  BeanId(?beanType, ?name),
+  BeanName(?beanMock, ?name),
   ContainerBean(?beanType, ?beanMock).
 NamedBean(?name, ?beanType, ?beanMock) :-
   ResourceName(_, ?name),
@@ -606,18 +670,64 @@ ParamHasParameterizedType(?method, ?index) :-
   Method_SignatureParam(?method, ?index, ?generic),
   ParameterizedType(?generic, _).
 
-Descriptor(?type, ?name, "") :-
+// A parameter's source name: the formal variable (@parameterN) has none; its identity
+// assignment copies it to a local named after the source parameter, which Soot suffixes
+// with "#_N" (pool#_0 := @parameter0). Without debug information or -parameters the name
+// is unknown, as it is to Spring (by-name tie-breaking is then unavailable): "".
+.decl ParamLocalName(?param:Var, ?sn:symbol)
+ParamLocalName(?param, ?sn) :-
+  DIParam(?param, _),
+  FormalParam(_, ?method, ?param),
+  _AssignLocal(_, _, ?param, ?local, ?method),
+  Var_SimpleName(?local, ?sn).
+.decl ParamNameScan(?sn:symbol, ?i:number)
+ParamNameScan(?sn, 0) :- ParamLocalName(_, ?sn).
+ParamNameScan(?sn, ?i + 1) :- ParamNameScan(?sn, ?i), ?i < strlen(?sn), substr(?sn, ?i, 1) != "#".
+.decl ParamSourceName(?sn:symbol, ?name:symbol)
+ParamSourceName(?sn, substr(?sn, 0, ?i)) :- ParamNameScan(?sn, ?i), ?i = strlen(?sn).
+ParamSourceName(?sn, substr(?sn, 0, ?i)) :- ParamNameScan(?sn, ?i), ?i < strlen(?sn), substr(?sn, ?i, 1) = "#".
+.decl ParamSourceNameOf(?param:Var, ?name:symbol)
+ParamSourceNameOf(?param, ?name) :- ParamLocalName(?param, ?sn), ParamSourceName(?sn, ?name).
+.decl ParamHasName(?param:Var)
+ParamHasName(?param) :- ParamSourceNameOf(?param, _).
+.decl ParamName(?param:Var, ?name:symbol)
+ParamName(?param, ?name) :- ParamSourceNameOf(?param, ?name).
+ParamName(?param, "") :- DIParam(?param, _), !ParamHasName(?param).
+
+// A parameter's qualifier: @Qualifier("x") / @Named("x") on the parameter
+// (AnnotationValue("param", "<method>::parameter#<index>", ...)), or a custom
+// qualifier annotation on it.
+.decl DIParamQualifier(?param:Var, ?q:symbol)
+DIParamQualifier(?param, ?q) :-
+  DIParam(?param, _),
+  FormalParam(?index, ?method, ?param),
+  QualifierAnnotationType(?ann),
+  AnnotationValue("param", cat(?method, cat("::parameter#", to_string(?index))), ?ann, "value", 0, ?q, _).
+DIParamQualifier(?param, cat("@", ?ann)) :-
+  DIParam(?param, _),
+  FormalParam(?index, ?method, ?param),
+  Param_Annotation(?method, ?index, ?ann),
+  CustomQualifierAnnotation(?ann).
+
+.decl ParamQual(?param:Var, ?qual:symbol)
+ParamQual(?param, ?q) :- DIParamQualifier(?param, ?q).
+ParamQual(?param, "") :- DIParam(?param, _), !DIParamQualifier(?param, _).
+
+Descriptor(?type, ?name, ?qual) :-
   DIParam(?param, ?type),
-  Var_SimpleName(?param, ?name).
+  ParamName(?param, ?name),
+  ParamQual(?param, ?qual).
 
 .decl DIParamResolved(?param:Var, ?beanMock:Value)
 DIParamResolved(?param, ?beanMock) :-
   DIParam(?param, ?type),
-  Var_SimpleName(?param, ?name),
-  DescResolved(?type, ?name, "", ?beanMock).
+  ParamName(?param, ?name),
+  ParamQual(?param, ?qual),
+  DescResolved(?type, ?name, ?qual, ?beanMock).
 
-mainAnalysis.VarPointsTo(?hctx, ?beanMock, ?ctx, ?param) :-
-  DIParamResolved(?param, ?beanMock),
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?param) :-
+  DIParamResolved(?param, ?bean),
+  BeanRef(?bean, ?value),
   mainAnalysis.isImmutableHContext(?hctx),
   mainAnalysis.isImmutableContext(?ctx).
 
@@ -629,11 +739,13 @@ PreciselyMockedVar(?param) :- DIParamResolved(?param, _).
 .decl DIParamFallback(?param:Var, ?beanMock:Value)
 DIParamFallback(?param, ?beanMock) :-
   DIParam(?param, ?type),
-  Var_SimpleName(?param, ?name),
-  DescFallback(?type, ?name, "", ?beanMock).
+  ParamName(?param, ?name),
+  ParamQual(?param, ?qual),
+  DescFallback(?type, ?name, ?qual, ?beanMock).
 
-mainAnalysis.VarPointsTo(?hctx, ?beanMock, ?ctx, ?param) :-
-  DIParamFallback(?param, ?beanMock),
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?param) :-
+  DIParamFallback(?param, ?bean),
+  BeanRef(?bean, ?value),
   mainAnalysis.isImmutableHContext(?hctx),
   mainAnalysis.isImmutableContext(?ctx).
 
@@ -642,9 +754,24 @@ PreciselyMockedVar(?param) :- DIParamFallback(?param, _).
 InjectionGap(?param, "param", "ambiguous") :- DIParamFallback(?param, _).
 InjectionGap(?param, "param", "no-candidate") :-
   DIParam(?param, ?type),
-  Var_SimpleName(?param, ?name),
-  DescUnresolved(?type, ?name, ""),
+  ParamName(?param, ?name),
+  ParamQual(?param, ?qual),
+  DescUnresolved(?type, ?name, ?qual),
   !TypeCandidate(?type, _, _).
+
+// The source name of a @Resource method's parameter (see ParamName).
+.decl ResourceParamName(?param:Var, ?name:symbol)
+ResourceParamName(?param, ?name) :-
+  ResourceAnnotatedMethod(?method),
+  FormalParam(_, ?method, ?param),
+  _AssignLocal(_, _, ?param, ?local, ?method),
+  Var_SimpleName(?local, ?sn),
+  ParamSourceName(?sn, ?name).
+ParamNameScan(?sn, 0) :-
+  ResourceAnnotatedMethod(?method),
+  FormalParam(_, ?method, ?param),
+  _AssignLocal(_, _, ?param, ?local, ?method),
+  Var_SimpleName(?local, ?sn).
 
 // precise @Resource on ctor/setter: match the parameter's simple name to a
 // BeanResource entry (also supports Collection-typed injection). Mark the site.
@@ -653,7 +780,7 @@ mainAnalysis.VarPointsTo(?hctx, ?mockResourceValue, ?ctx, ?param),
 PreciselyMockedVar(?param) :-
   ResourceAnnotatedMethod(?method),
   FormalParam(_, ?method, ?param),
-  Var_SimpleName(?param, ?paramName),
+  ResourceParamName(?param, ?paramName),
   Var_Type(?param, ?paramType),
   BeanResource(?paramName, ?resourceClass, ?mockResourceValue),
   basic.SubtypeOf(?resourceClass, ?paramType),
@@ -673,8 +800,9 @@ ResourceParamByName(?param, ?beanMock) :-
   Var_Type(?param, ?paramType),
   basic.SubtypeOf(?beanType, ?paramType).
 
-mainAnalysis.VarPointsTo(?hctx, ?beanMock, ?ctx, ?param) :-
-  ResourceParamByName(?param, ?beanMock),
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?param) :-
+  ResourceParamByName(?param, ?bean),
+  BeanRef(?bean, ?value),
   mainAnalysis.isImmutableHContext(?hctx),
   mainAnalysis.isImmutableContext(?ctx).
 
@@ -685,17 +813,8 @@ InjectionGap(?param, "param", "resource-name") :-
   !ResourceByType(?method),
   !PreciselyMockedVar(?param).
 
-// Flow the bean mock into the @Bean method's return variable. Keyed on
-// BeanMethod_Id so @Bean(name=...) overrides are honoured (the existing
-// DependencyInjectedMethod return-value rule further below would only cover
-// the default-id case, since it keys on Method_SimpleName).
-mainAnalysis.VarPointsTo(?immHctx, ?beanMockObject, ?ctx, ?return) :-
-  BeanMethod_Id(?method, ?beanId),
-  mainAnalysis.ReachableContext(?ctx, ?method),
-  ReturnVar(?return, ?method),
-  ConcreteBean_Id(?beanClass, ?beanId),
-  MockObject(?beanMockObject, ?beanClass),
-  mainAnalysis.isImmutableHContext(?immHctx).
+// (A @Bean method's return value is what its body returns: the bean's objects are those
+// values (BeanRef, spring/bean-methods.dl); no mock is pushed into it.)
 
 // @Bean method parameters are DI-injected by Spring, same as ctor/setter.
 DIMethod(?method) :-

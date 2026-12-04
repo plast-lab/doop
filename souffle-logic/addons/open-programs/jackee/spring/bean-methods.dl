@@ -29,13 +29,38 @@ BeanMethod_Id(?method, ?methodName) :-
   Method_SimpleName(?method, ?methodName),
   !AnnotationElement("method", ?method, "0", "0.0", "name",  _, _),
   !AnnotationElement("method", ?method, "0", "0.0", "value", _, _).
-// @Bean return-value modelling: register the bean id -> concrete type. The
-// produced concrete type is thereby a bean (isConcreteBean), hence a
-// FrameworkInstantiatedType above, so its constructor becomes an entry point and
-// the central layer mocks it. jackee creates no mock object itself.
-// A @Bean method's id binds to the concrete type(s) it produces, taken from what the
-// method actually instantiates in its body (its `new`s that are subtypes of the
-// declared return type) -- for any return type (concrete, abstract, or interface):
+// A @Bean method defines one bean: its key is the method's definition, its objects are
+// the values the method returns (BeanRef, from points-to: the objects its body builds,
+// with their real constructor arguments), its names are the method's bean ids. The
+// produced class is NOT a class the container instantiates: Spring calls the method,
+// not a constructor of the product, so the product gets no mock and no constructor
+// entry point.
+.decl BeanMethodKey(?method:Method, ?bean:Value)
+BeanMethodKey(?method, cat("<<@Bean ", cat(?method, ">>"))) :- BeanMethodEffective(?method, _).
+
+BeanRef(?bean, ?value) :-
+  BeanMethodKey(?method, ?bean),
+  ReturnVar(?ret, ?method),
+  mainAnalysis.VarPointsTo(_, ?value, _, ?ret).
+
+BeanName(?bean, ?id) :- BeanMethodKey(?method, ?bean), BeanMethodEffective(?method, ?id).
+
+PrimaryKey(?bean) :-
+  BeanMethodKey(?method, ?bean),
+  Method_Annotation(?method, "org.springframework.context.annotation.Primary").
+
+BeanQualifier(?bean, ?q) :-
+  BeanMethodKey(?method, ?bean),
+  AnnotationValue("method", ?method, "org.springframework.beans.factory.annotation.Qualifier", "value", 0, ?q, _).
+BeanQualifier(?bean, cat("@", ?ann)) :-
+  BeanMethodKey(?method, ?bean),
+  Method_Annotation(?method, ?ann),
+  CustomQualifierAnnotation(?ann).
+
+// The types a @Bean bean is matched by (BeanMethodType): the concrete type(s) the
+// method produces, taken from what it instantiates in its body (its `new`s that are
+// subtypes of the declared return type) -- for any return type (concrete, abstract, or
+// interface):
 //
 //     interface Store {}
 //     class LocalStore implements Store {}   class S3Store implements Store {}
@@ -49,8 +74,8 @@ BeanMethod_Id(?method, ?methodName) :-
 //      (possibly never-instantiated) declared type.
 .decl BeanMethodAllocatesReturnImpl(?method:Method)
 BeanMethodAllocatesReturnImpl(?method),
-ConcreteBean_Id(?concreteType, ?beanId) :-
-  BeanMethodEffective(?method, ?beanId),
+BeanMethodType(?method, ?concreteType) :-
+  BeanMethodEffective(?method, _),
   Method_ReturnType(?method, ?returnType),
   AssignHeapAllocation(?heap, _, ?method),
   HeapAllocation_Type(?heap, ?concreteType),
@@ -61,14 +86,14 @@ ConcreteBean_Id(?concreteType, ?beanId) :-
 // delegates to a factory / returns a field or an injected value), so we never lose the
 // bean: concrete return -> the declared type itself; abstract/interface return -> every
 // application concrete impl.
-ConcreteBean_Id(?returnType, ?beanId) :-
-  BeanMethodEffective(?method, ?beanId),
+BeanMethodType(?method, ?returnType) :-
+  BeanMethodEffective(?method, _),
   Method_ReturnType(?method, ?returnType),
   ConcreteClassType(?returnType),
   !BeanMethodAllocatesReturnImpl(?method).
 
-ConcreteBean_Id(?concreteType, ?beanId) :-
-  BeanMethodEffective(?method, ?beanId),
+BeanMethodType(?method, ?concreteType) :-
+  BeanMethodEffective(?method, _),
   Method_ReturnType(?method, ?returnType),
   (isInterfaceType(?returnType);
    AbstractClassType(?returnType)),
@@ -77,8 +102,11 @@ ConcreteBean_Id(?concreteType, ?beanId) :-
 
 // Fallback: no application concrete impl exists (pure framework interface),
 // a representative non-application concrete impl.
-ConcreteBean_Id(?concreteType, ?beanId) :-
-  BeanMethodEffective(?method, ?beanId),
+BeanMethodType(?method, ?concreteType) :-
+  BeanMethodEffective(?method, _),
   Method_ReturnType(?method, ?returnType),
   AbstractOrInterfaceTypeHasNoApplicationConcreteImplementations(?returnType),
   NonApplicationConcreteImplementationRepresentative(?concreteType, ?returnType).
+
+.decl BeanMethodType(?method:Method, ?type:ReferenceType)
+ContainerBean(?type, ?bean) :- BeanMethodKey(?method, ?bean), BeanMethodType(?method, ?type).

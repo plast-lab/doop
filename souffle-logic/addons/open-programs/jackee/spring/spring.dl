@@ -14,6 +14,20 @@ BeanStereotypeAnnotation("org.springframework.stereotype.Service").
 BeanStereotypeAnnotation("org.springframework.stereotype.Repository").
 BeanStereotypeAnnotation("org.springframework.stereotype.Controller").
 
+// Spring's stereotypes: @Component and every annotation type meta-annotated with it, at any
+// depth (component scanning's AnnotationTypeFilter considers meta-annotations): @Service,
+// @Repository, @Controller, @RestController, @Configuration, and an application's own
+// annotations such as `@Component @interface Gateway`. A class carrying one is scanned, its
+// value() is its bean name.
+.decl ComponentStereotype(?ann:symbol)
+ComponentStereotype("org.springframework.stereotype.Component").
+ComponentStereotype(?ann) :-
+  Type_Annotation(?ann, ?meta),
+  ComponentStereotype(?meta),
+  isInterfaceType(?ann).
+MockObjectTypeAnnotation(?ann) :- ComponentStereotype(?ann).
+BeanStereotypeAnnotation(?ann) :- ComponentStereotype(?ann).
+
 FrameworkCallbackAnnotation("org.springframework.context.annotation.Bean").
 FrameworkCallbackAnnotation("org.springframework.context.event.EventListener").
 FrameworkCallbackAnnotation("org.springframework.scheduling.annotation.Scheduled").

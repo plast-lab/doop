@@ -27,10 +27,34 @@ ProfileToken(?method, ?token) :-
 ProfileExclude(?e, ?p) :- ProfileToken(?e, ?token), substr(?token, 0, 1) = "!", ?p = substr(?token, 1, strlen(?token) - 1).
 ProfileRequire(?e, ?token) :- ProfileToken(?e, ?token), substr(?token, 0, 1) != "!".
 
-// The active profile set: Spring's implicit "default" (extend here to model a specific
-// deployment / a --active-profiles flag).
+// The active profile set: the application's own spring.profiles.active (its properties
+// files, PropertyValue), a comma-separated list; Spring's implicit "default" profile only
+// when none is configured (AbstractEnvironment.getDefaultProfiles).
 .decl ActiveProfile(?profile:symbol)
-ActiveProfile("default").
+.decl ConfiguredActiveProfiles(?list:symbol)
+ConfiguredActiveProfiles(?v) :- PropertyValue("spring.profiles.active", ?v), ?v != "".
+.decl AnyConfiguredActiveProfile()
+AnyConfiguredActiveProfile() :- ConfiguredActiveProfiles(_).
+ActiveProfile("default") :- !AnyConfiguredActiveProfile().
+
+// Split the list at commas: ProfileScan(list, start of the current item, position).
+.decl ProfileScan(?list:symbol, ?start:number, ?i:number)
+ProfileScan(?v, 0, 0) :- ConfiguredActiveProfiles(?v).
+ProfileScan(?v, ?s, ?i + 1) :- ProfileScan(?v, ?s, ?i), ?i < strlen(?v), substr(?v, ?i, 1) != ",".
+ProfileScan(?v, ?i + 1, ?i + 1) :- ProfileScan(?v, _, ?i), ?i < strlen(?v), substr(?v, ?i, 1) = ",".
+.decl ProfileItem(?item:symbol)
+ProfileItem(substr(?v, ?s, ?i - ?s)) :- ProfileScan(?v, ?s, ?i), ?i = strlen(?v).
+ProfileItem(substr(?v, ?s, ?i - ?s)) :- ProfileScan(?v, ?s, ?i), ?i < strlen(?v), substr(?v, ?i, 1) = ",".
+// Trim surrounding spaces.
+.decl ProfileTrim(?raw:symbol, ?t:symbol)
+ProfileTrim(?p, ?p) :- ProfileItem(?p).
+ProfileTrim(?raw, substr(?t, 1, strlen(?t) - 1)) :- ProfileTrim(?raw, ?t), strlen(?t) > 0, substr(?t, 0, 1) = " ".
+ProfileTrim(?raw, substr(?t, 0, strlen(?t) - 1)) :- ProfileTrim(?raw, ?t), strlen(?t) > 0, substr(?t, strlen(?t) - 1, 1) = " ".
+ActiveProfile(?t) :- ProfileTrim(_, ?t), ?t != "", substr(?t, 0, 1) != " ", substr(?t, strlen(?t) - 1, 1) != " ".
+
+// A component (a class with a bean stereotype) whose @Profile is inactive is not
+// registered (ConditionEvaluator skips it at scanning).
+NotRegistered(?class) :- ProfileInactive(?class), isClassType(?class).
 
 .decl HasProfileRequire(?element:symbol)
 HasProfileRequire(?e) :- ProfileRequire(?e, _).

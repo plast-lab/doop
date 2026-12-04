@@ -36,27 +36,30 @@ ContainerLookupInvocation(?ctx, ?invo) :-
   Var_Type(?base, ?baseType),
   basic.SubtypeOf(?baseType, "org.springframework.beans.factory.BeanFactory").
 
-// ---- 2. Which concrete bean class(es) does the lookup yield? ----
-.decl ContainerLookupYields(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?beanClass:ClassType)
+// ---- 2. Which bean(s) does the lookup yield? ----
+// ?beanClass is the yielded bean's KEY (core/injection.dl, ContainerBean); its objects
+// are BeanRef(key, value).
+.decl ContainerLookupYields(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?beanClass:Value)
 
 // (a) getBean(Class) / getBeansOfType(Class): the actual argument points to a
 //     class constant (Foo.class). ClassHeap_InstanceType maps that heap value to
-//     the requested type; every application concrete implementation is a bean.
-//     ActualParam with any index handles all overloads.
-ContainerLookupYields(?ctx, ?invo, ?beanClass) :-
+//     the requested type; the beans of that type are yielded (DefaultListableBeanFactory
+//     .getBeanNamesForType). ActualParam with any index handles all overloads.
+ContainerLookupYields(?ctx, ?invo, ?bean) :-
   ContainerLookupInvocation(?ctx, ?invo),
   ActualParam(_, ?invo, ?actual),
   mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
   ClassHeap_InstanceType(?classValue, ?requestedType),
-  mainAnalysis.AllApplicationConcreteImplementations(?beanClass, ?requestedType).
+  ContainerBean(?beanType, ?bean),
+  basic.SubtypeOf(?beanType, ?requestedType).
 
-// (b) getBean(String): the name constant maps directly to a concrete bean class
-//     via jackee's bean-id table (@Component("x")/@Service("x")/XML id="x").
-ContainerLookupYields(?ctx, ?invo, ?beanClass) :-
+// (b) getBean(String): the bean with that name (@Component("x"), default ids, @Bean
+//     names, XML id="x").
+ContainerLookupYields(?ctx, ?invo, ?bean) :-
   ContainerLookupInvocation(?ctx, ?invo),
   ActualParam(_, ?invo, ?actual),
   mainAnalysis.VarPointsTo(_, ?nameConstant, ?ctx, ?actual),
-  ConcreteBean_Id(?beanClass, ?nameConstant).
+  BeanName(?bean, ?nameConstant).
 
 // ---- 3a. getBean(...) returns the bean directly: flow its mock to the return ----
 // Reuse the bean's existing MockObject (these are @Component/@Service beans,
@@ -64,11 +67,11 @@ ContainerLookupYields(?ctx, ?invo, ?beanClass) :-
 // so from a VarPointsTo-dependent body would pull MockObject -- and BeanResource,
 // which is negated in the @Resource rule -- into the VarPointsTo SCC, producing
 // a cyclic-negation / unstratifiable program.
-mainAnalysis.VarPointsTo(?immHctx, ?beanMock, ?ctx, ?ret) :-
-  ContainerLookupYields(?ctx, ?invo, ?beanClass),
+mainAnalysis.VarPointsTo(?immHctx, ?value, ?ctx, ?ret) :-
+  ContainerLookupYields(?ctx, ?invo, ?bean),
   VirtualMethodInvocation_SimpleName(?invo, "getBean"),
   AssignReturnValue(?invo, ?ret),
-  MockObject(?beanMock, ?beanClass),
+  BeanRef(?bean, ?value),
   mainAnalysis.isImmutableHContext(?immHctx).
 
 // ---- 3b. getBeansOfType(...) returns a Map<String,T> whose values are beans ----
@@ -95,10 +98,10 @@ mainAnalysis.ArrayIndexPointsTo(?h, ?nodeMock, ?h, ?arrayMock),
 mainAnalysis_MockValueConsMacro(?arrayMock, "java.util.HashMap$Node[]"),
 mainAnalysis_MockValueConsMacro(?nodeMock, "java.util.HashMap$Node") :-
   GetBeansOfTypeMap(?ctx, ?invo, ?mapValue),
-  ContainerLookupYields(?ctx, ?invo, ?beanClass),
-  MockObject(?beanMock, ?beanClass),
-  ?nodeMock  = cat(cat(?beanClass, " @node "), ?mapValue),
-  ?arrayMock = cat(cat(?beanClass, " @table "), ?mapValue),
+  ContainerLookupYields(?ctx, ?invo, ?bean),
+  BeanRef(?bean, ?beanMock),
+  ?nodeMock  = cat(cat(?bean, " @node "), ?mapValue),
+  ?arrayMock = cat(cat(?bean, " @table "), ?mapValue),
   Field_DeclaringType(?tableField, "java.util.HashMap"),
   Field_SimpleName(?tableField, "table"),
   Field_DeclaringType(?valueField, "java.util.HashMap$Node"),

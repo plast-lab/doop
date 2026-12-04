@@ -4,7 +4,12 @@
 .decl isConcreteBean(?bean:Type)
 
 isConcreteBean(?class) :-
-  ConcreteBean_Id(?class, _).
+  ConcreteBean_Id(?class, _),
+  !NotRegistered(?class).
+
+// A class whose definition the container does not register although it carries a bean
+// annotation (e.g. a component whose @Profile is not active, spring/profile.dl). Static.
+.decl NotRegistered(?type:Type)
 
 .decl ConcreteBean_Id(?class:ClassType, ?id:symbol)
 
@@ -22,7 +27,8 @@ ConcreteBean_Id(?type, ?beanId) :-
 
 EntryPointClass(?type) :-
   mainAnalysis.ApplicationConcreteType(?type),
-  Type_Annotation(?type, ?epAnn), EntryPointClassAnnotation(?epAnn).
+  Type_Annotation(?type, ?epAnn), EntryPointClassAnnotation(?epAnn),
+  !NotRegistered(?type).
 
 // Framework-instantiated types: Spring/CDI beans (@Component/@Service/... and
 // @Bean-produced), plus entry-point classes (controllers, auth beans, listeners,
@@ -37,7 +43,8 @@ FrameworkInstantiatedType(?type) :-
   isClassType(?type),
   mainAnalysis.ApplicationConcreteType(?type),
   Type_Annotation(?type, ?moAnn),
-  MockObjectTypeAnnotation(?moAnn).
+  MockObjectTypeAnnotation(?moAnn),
+  !NotRegistered(?type).
 
 FrameworkInstantiatedType(?type) :-
   isClassType(?type),
