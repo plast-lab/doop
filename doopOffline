@@ -2,7 +2,7 @@
 
 # Offline variant of ./doop (see there).
 
-./gradlew -q --offline installDist || exit $?
+./gradlew -q --offline :installDist || exit $?
 
 export DOOP_HOME="$PWD"
 exec build/install/doop/bin/doop "$@"

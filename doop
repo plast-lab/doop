@@ -12,7 +12,7 @@ then
     export COLUMNS=`tput cols`
 fi
 
-./gradlew -q installDist || exit $?
+./gradlew -q :installDist || exit $?
 
 # See org.clyze.doop.Main.
 export DOOP_HOME="$PWD"
