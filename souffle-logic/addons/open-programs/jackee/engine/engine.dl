@@ -291,6 +291,14 @@ PreciselyMockedVar(?p) :-
 NoMockSeedVar(?p) :-
   CallbackArgumentFromCall(_, ?m, ?i, _, _, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
 
+// A bridge only casts its arguments and forwards them to its target, which is an entry point
+// of its own with the declared parameter types (C6). Whatever the bridge's parameters could
+// hold reaches the program only through the target's parameters, so the bridge needs no mocks:
+// mocks of the erased type would pass the cast as target-type mocks even where the program's
+// own calls determine the target's arguments (ApplicationListener<OrderEvent>).
+PreciselyMockedVar(?p) :- EntryPoint(_, ?b), BridgeTarget(?b, _), FormalParam(_, ?b, ?p).
+NoMockSeedVar(?p) :- EntryPoint(_, ?b), BridgeTarget(?b, _), FormalParam(_, ?b, ?p).
+
 // A method the container generates returns a bean's objects at its call sites (@Lookup).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
   GeneratedMethodReturns(?api, ?m, ?b),
