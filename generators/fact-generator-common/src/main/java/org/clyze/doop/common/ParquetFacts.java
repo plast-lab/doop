@@ -307,14 +307,31 @@ public final class ParquetFacts {
      * @param consumer  called once per row
      */
     public static void forEachRow(File file, Consumer<String[]> consumer) throws IOException {
+        forEachRow(file, Integer.MAX_VALUE, consumer);
+    }
+
+    /**
+     * Reads the first columns of every row of a Parquet facts file; only
+     * those columns are read from the file.
+     *
+     * @param file      the .parquet file
+     * @param columns   how many leading columns to read
+     * @param consumer  called once per row
+     */
+    public static void forEachRow(File file, int columns, Consumer<String[]> consumer) throws IOException {
         ParquetReadOptions opts = HadoopFreeReadOptions.create(new AirliftCodecs());
         try (ParquetFileReader reader = ParquetFileReader.open(new LocalInputFile(file.toPath()), opts)) {
-            MessageType schema = reader.getFooter().getFileMetaData().getSchema();
+            MessageType fileSchema = reader.getFooter().getFileMetaData().getSchema();
+            MessageType schema = fileSchema;
+            if (columns < fileSchema.getFieldCount()) {
+                schema = new MessageType(fileSchema.getName(), fileSchema.getFields().subList(0, columns));
+                reader.setRequestedSchema(schema);
+            }
             int n = schema.getFieldCount();
             char[] kinds = new char[n];
             for (int i = 0; i < n; i++)
                 kinds[i] = kind(schema.getType(i), file);
-            MessageColumnIO io = new ColumnIOFactory().getColumnIO(schema);
+            MessageColumnIO io = new ColumnIOFactory().getColumnIO(schema, fileSchema, true);
             PageReadStore pages;
             while ((pages = reader.readNextRowGroup()) != null) {
                 RecordReader<Group> rr = io.getRecordReader(pages, new GroupRecordConverter(schema));
@@ -374,9 +391,17 @@ public final class ParquetFacts {
      * NAME.parquet, then those of NAME.facts (each file if it exists).
      */
     public static void forEachFact(File dir, String name, Consumer<String[]> consumer) throws IOException {
+        forEachFact(dir, name, Integer.MAX_VALUE, consumer);
+    }
+
+    /**
+     * Like {@link #forEachFact(File, String, Consumer)}, reading only the
+     * first columns of the Parquet file (rows from a .facts file are whole).
+     */
+    public static void forEachFact(File dir, String name, int columns, Consumer<String[]> consumer) throws IOException {
         File pq = new File(dir, name + EXT);
         if (pq.exists())
-            forEachRow(pq, consumer);
+            forEachRow(pq, columns, consumer);
         File csv = new File(dir, name + FACTS_EXT);
         if (csv.exists())
             forEachCsvRow(csv, consumer);
@@ -391,6 +416,30 @@ public final class ParquetFacts {
             String line;
             while ((line = r.readLine()) != null)
                 consumer.accept(line.split("\t", -1));
+        }
+    }
+
+    /**
+     * Writes a name rank file (e.g. TypeRank.parquet): every distinct first
+     * column of the source facts files, numbered from 0 in string order,
+     * as (name, rank) rows. Sources may be .parquet or .facts files.
+     *
+     * @param dir      the facts directory
+     * @param rank     the rank file name, without extension
+     * @param sources  the source facts file names, without extension
+     * @param codec    the page compression
+     */
+    public static void writeRank(File dir, String rank, List<String> sources, CompressionCodecName codec) throws IOException {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        for (String src : sources)
+            forEachFact(dir, src, 1, row -> names.add(row[0]));
+        Files.deleteIfExists(new File(dir, rank + FACTS_EXT).toPath());
+        deleteParquet(dir, rank);   // may be a link into the facts cache: never write through it
+        String types = schema(rank);
+        try (Writer w = new Writer(new File(dir, rank + EXT), types == null ? "si" : types, codec)) {
+            int i = 0;
+            for (String n : names)
+                w.write(new String[] { n, Integer.toString(i++) });
         }
     }
 

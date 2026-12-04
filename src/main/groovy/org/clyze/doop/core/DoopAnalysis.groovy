@@ -427,13 +427,23 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
             "HeapRank": ["NormalHeap", "StringConstant", "ClassHeap", "MethodHandleConstant", "MethodTypeConstant"],
         ]
         def timing = Helper.timing {
+            if (parquetFacts) {
+                // In Java, one thread per rank file.
+                def codec = ParquetFacts.codec(options.FACTS_COMPRESSION.value as String)
+                def pool = java.util.concurrent.Executors.newFixedThreadPool(ranks.size())
+                try {
+                    def futures = ranks.collect { String rank, List<String> sources ->
+                        pool.submit({ ParquetFacts.writeRank(factsDir, rank, sources, codec); null } as java.util.concurrent.Callable)
+                    }
+                    futures.each { it.get() }
+                } finally {
+                    pool.shutdown()
+                }
+                return
+            }
             ranks.each { String rank, List<String> sources ->
                 SortedSet<String> names = new TreeSet<>()
                 sources.each { String src ->
-                    if (parquetFacts) {
-                        ParquetFacts.forEachFact(factsDir, src, { String[] row -> names << row[0] } as java.util.function.Consumer<String[]>)
-                        return
-                    }
                     File f = new File(factsDir, "${src}.facts")
                     if (f.exists())
                         f.eachLine { String line ->
@@ -444,15 +454,6 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
                 File out = new File(factsDir, "${rank}.facts")
                 Files.deleteIfExists(out.toPath())   // may be a symbolic link into the facts cache
                 ParquetFacts.deleteParquet(factsDir, rank)
-                if (parquetFacts) {
-                    File pq = new File(factsDir, rank + ParquetFacts.EXT)
-                    def codec = ParquetFacts.codec(options.FACTS_COMPRESSION.value as String)
-                    new ParquetFacts.Writer(pq, ParquetFacts.schema(rank), codec).withCloseable { ParquetFacts.Writer w ->
-                        int i = 0
-                        names.each { String n -> w.write([n, Integer.toString(i++)] as String[]) }
-                    }
-                    return
-                }
                 out.withWriter { BufferedWriter w ->
                     int i = 0
                     names.each { String n -> w.write(n); w.write('\t'); w.write(Integer.toString(i++)); w.newLine() }
