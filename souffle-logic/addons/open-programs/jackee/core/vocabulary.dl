@@ -84,8 +84,8 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 
 
 // --- Patterns ---
-#include "patterns/registry.dl"
-#include "patterns/ioc.dl"
+#include "registry.dl"
+#include "ioc.dl"
 
 
 
@@ -95,29 +95,3 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 #include "members.dl"
 #include "generics.dl"
 #include "names.dl"
-
-
-
-// --- APIs ---
-// Including an API activates it.
-#include "apis/jakarta/jakarta-inject.dl"
-#include "apis/jakarta/jakarta-annotation.dl"
-#include "apis/jakarta/jakarta-servlet.dl"
-#include "apis/jakarta/jakarta-persistence.dl"
-#include "apis/jakarta/jakarta-rest.dl"
-#include "apis/jakarta/jakarta-validation.dl"
-#include "apis/jakarta/jakarta-websocket.dl"
-#include "apis/jakarta/jakarta-interceptors.dl"
-#include "apis/jakarta/jakarta-cdi.dl"
-
-#include "apis/spring/spring.dl"
-#include "apis/spring/spring-web.dl"
-#include "apis/spring/spring-boot.dl"
-#include "apis/spring/spring-data.dl"
-#include "apis/spring/spring-security.dl"
-#include "apis/spring/spring-aop.dl"
-#include "apis/spring/spring-messaging.dl"
-#include "apis/spring/spring-xml.dl"
-
-#include "apis/quarkus.dl"
-#include "apis/junit.dl"

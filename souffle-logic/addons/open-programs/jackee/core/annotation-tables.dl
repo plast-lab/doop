@@ -1,0 +1,10 @@
+// jackee/core/annotation-tables.dl: the annotation tables each framework fills in: classes whose
+// methods are entry points, classes the container instantiates, and methods it
+// calls back.
+
+/** This is our core rule for mock object creation and handling of entry points **/
+// ---- Framework annotation tables (extracted from the disjunctions below) ----
+.decl EntryPointClassAnnotation(?ann:symbol)
+
+.decl MockObjectTypeAnnotation(?ann:symbol)
+.decl FrameworkCallbackAnnotation(?ann:symbol)

@@ -12,7 +12,7 @@
 
 // ---- per-framework logic (jackee/README.md) ----
 // core
-#include "jackee/core/annotations.dl"
+#include "jackee/core/annotation-tables.dl"
 #include "jackee/core/common-helpers.dl"
 #include "jackee/core/container.dl"
 #include "jackee/core/entry-points.dl"
