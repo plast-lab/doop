@@ -26,20 +26,34 @@
 // Relations
 // --------------------------------------------------------------------------
 
-// ?api registers ?source in ?registry.
+// A bean (contract C1, notes/jackee-design.md): what a container hands out. Its id is its
+// Source (BeanSource) unless one source gives several beans: each XML <bean> element is its
+// own bean ("<<xml FILE#NODE>>", source = its class or factory method), and so is the product
+// of each FactoryBean bean ("<<xml FILE#NODE product>>", source = getObject). The engine
+// makes one object per (container instance, bean), so two beans of one class are two
+// objects with their own field values.
+.decl BeanSource(?bean:symbol, ?source:Source)
+
+// ?api registers bean ?bean in ?registry.
 // Each consumer reads only entries in its own ?registry and applies its own
 // resolution rules.
 // Spring: @Component beans, @Bean methods, FactoryBean.getObject()
-// Spring XML: top-level <bean> definitions and <util:*> collections
-.decl RegistryEntry(?api:symbol, ?registry:symbol, ?source:Source)
+// Spring XML: <bean> elements and <util:*> collections
+.decl RegistryEntry(?api:symbol, ?registry:symbol, ?bean:symbol)
+
+// A bean registered under its source is its own bean.
+BeanSource(?source, ?source) :- RegistryEntry(_, _, ?source), isSource(?source).
+// A source put into a slot directly, which no registry holds (an object the container
+// supplies itself), is its own bean too; Phase 2 rules read that case themselves
+// (InjectedBeanSource, ioc.dl), since BeanSource is Phase 1.
 
 
-// A name or alias for a registered source in ?registry.
+// A name or alias for a registered bean in ?registry.
 // Optional and multi-valued: an entry may have no name, one name or several.
 // Consumers use these names for name-based lookup (e.g. @Resource, @Qualifier, XML ref).
 // Spring: bean names and @Bean aliases
 // Spring Data: decapitalized repository interface names (or @Repository("..."))
-.decl RegistryEntryName(?api:symbol, ?registry:symbol, ?source:Source, ?name:symbol)
+.decl RegistryEntryName(?api:symbol, ?registry:symbol, ?bean:symbol, ?name:symbol)
 
 
 
@@ -53,9 +67,12 @@ API_CHECK(RegistryEntryName, ?source, (?api, _, ?source, _))
 EnvironmentWarning(?api, "RegistryEntry", ?source, "Registry name is empty") :-
   RegistryEntry(?api, "", ?source).
 
-EnvironmentWarning(?api, "RegistryEntry", ?source, "Source is not a class, interface, method or field") :-
-  RegistryEntry(?api, _, ?source),
-  !isSource(?source).
+EnvironmentWarning(?api, "RegistryEntry", ?bean, "Bean has no source (class, interface, method or field)") :-
+  RegistryEntry(?api, _, ?bean),
+  !_HasBeanSource(?bean).
+
+.decl _HasBeanSource(?bean:symbol)
+_HasBeanSource(?bean) :- BeanSource(?bean, ?source), isSource(?source).
 
 EnvironmentWarning(?api, "RegistryEntryName", ?source, "Source is not a registry entry of this api in this registry") :-
   RegistryEntryName(?api, ?registry, ?source, _),

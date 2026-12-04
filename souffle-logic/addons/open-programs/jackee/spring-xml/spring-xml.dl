@@ -420,6 +420,27 @@ SpringXml_IsFactoryBeanClass(?fb) :- SpringXml_FactoryBeanGetObject(?fb, _).
 SpringXml_NodeSource(?file, ?nodeId, ?class) :- SpringXml_ClassBean(?file, ?nodeId, ?class).
 SpringXml_NodeSource(?file, ?nodeId, ?method) :- SpringXml_FactoryMethod(?file, ?nodeId, ?method).
 
+// The bean of each <bean> element (contract C1, notes/jackee-design.md): its own id, whatever
+// its class, so two elements of one class are two beans with their own property values.
+.decl SpringXml_NodeBean(?file:symbol, ?nodeId:symbol, ?bean:symbol)
+SpringXml_NodeBean(?file, ?nodeId, cat("<<xml ", ?file, "#", ?nodeId, ">>")) :- SpringXml_BeanNode(?file, ?nodeId).
+BeanSource(?bean, ?source) :- SpringXml_NodeBean(?file, ?nodeId, ?bean), SpringXml_NodeSource(?file, ?nodeId, ?source).
+
+// The product of a FactoryBean element is a bean of its own (named by the element's name;
+// the factory itself answers to "&" + name), from getObject().
+.decl SpringXml_ProductBean(?file:symbol, ?nodeId:symbol, ?bean:symbol)
+SpringXml_ProductBean(?file, ?nodeId, cat("<<xml ", ?file, "#", ?nodeId, " product>>")) :-
+  SpringXml_ClassBean(?file, ?nodeId, ?fb), SpringXml_IsFactoryBeanClass(?fb).
+BeanSource(?bean, ?getObj) :-
+  SpringXml_ProductBean(?file, ?nodeId, ?bean), SpringXml_ClassBean(?file, ?nodeId, ?fb), SpringXml_FactoryBeanGetObject(?fb, ?getObj).
+
+// The bean an inner <bean> supplies: its product for a FactoryBean, else its own bean.
+.decl SpringXml_InnerBeanEffectiveBean(?file:symbol, ?nodeId:symbol, ?bean:symbol)
+SpringXml_InnerBeanEffectiveBean(?file, ?nodeId, ?bean) :-
+  SpringXml_InnerBeanNode(?file, ?nodeId), SpringXml_ProductBean(?file, ?nodeId, ?bean).
+SpringXml_InnerBeanEffectiveBean(?file, ?nodeId, ?bean) :-
+  SpringXml_InnerBeanNode(?file, ?nodeId), SpringXml_NodeBean(?file, ?nodeId, ?bean), !SpringXml_ProductBean(?file, ?nodeId, _).
+
 // Effective product source of an inner <bean> (FactoryBean's getObject() only for
 // FactoryBeans, else the node's own source).
 .decl SpringXml_InnerBeanEffectiveSource(?file:symbol, ?nodeId:symbol, ?source:Source)
@@ -479,35 +500,40 @@ SpringXml_UtilBean(?file, ?nodeId, ?defaultClass, ?name) :-
 
 DelegatedClass("spring-xml", "spring", ?class) :- SpringXml_ClassBean(_, _, ?class).
 
-RegistryEntry("spring-xml", "spring", ?source) :-
-  SpringXml_NodeSource(?file, ?nodeId, ?source),
+RegistryEntry("spring-xml", "spring", ?bean) :-
+  SpringXml_NodeBean(?file, ?nodeId, ?bean),
+  SpringXml_NodeSource(?file, ?nodeId, _),
   !SpringXml_InnerBeanNode(?file, ?nodeId).
 
-RegistryEntryName("spring-xml", "spring", ?source, ?name) :-
+RegistryEntryName("spring-xml", "spring", ?bean, ?name) :-
+  SpringXml_NodeBean(?file, ?nodeId, ?bean),
   SpringXml_NodeSource(?file, ?nodeId, ?source),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
   !SpringXml_IsFactoryBeanClass(?source),
   SpringXml_AnyNodeName(?file, ?nodeId, ?name).
 
-RegistryEntryName("spring-xml", "spring", ?fb, cat("&", ?name)) :-
+RegistryEntryName("spring-xml", "spring", ?bean, cat("&", ?name)) :-
   SpringXml_ClassBean(?file, ?nodeId, ?fb),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
   SpringXml_IsFactoryBeanClass(?fb),
+  SpringXml_NodeBean(?file, ?nodeId, ?bean),
   SpringXml_AnyNodeName(?file, ?nodeId, ?name).
 
-RegistryEntry("spring-xml", "spring", ?getObj) :-
-  SpringXml_ClassBean(?file, ?nodeId, ?fb),
-  !SpringXml_InnerBeanNode(?file, ?nodeId),
-  SpringXml_FactoryBeanGetObject(?fb, ?getObj).
+RegistryEntry("spring-xml", "spring", ?product) :-
+  SpringXml_ProductBean(?file, ?nodeId, ?product),
+  !SpringXml_InnerBeanNode(?file, ?nodeId).
 
-RegistryEntryName("spring-xml", "spring", ?getObj, ?name) :-
-  SpringXml_ClassBean(?file, ?nodeId, ?fb),
+RegistryEntryName("spring-xml", "spring", ?product, ?name) :-
+  SpringXml_ProductBean(?file, ?nodeId, ?product),
   !SpringXml_InnerBeanNode(?file, ?nodeId),
-  SpringXml_FactoryBeanGetObject(?fb, ?getObj),
   SpringXml_AnyNodeName(?file, ?nodeId, ?name).
 
-RegistryEntry("spring-xml", "spring", ?class) :- SpringXml_UtilBean(_, _, ?class, _).
-RegistryEntryName("spring-xml", "spring", ?class, ?name) :- SpringXml_UtilBean(_, _, ?class, ?name).
+// <util:list|set|map>: a bean per element.
+.decl SpringXml_UtilBeanId(?file:symbol, ?nodeId:symbol, ?bean:symbol)
+SpringXml_UtilBeanId(?file, ?nodeId, cat("<<xml ", ?file, "#", ?nodeId, ">>")) :- SpringXml_UtilBean(?file, ?nodeId, _, _).
+BeanSource(?bean, ?class) :- SpringXml_UtilBeanId(?file, ?nodeId, ?bean), SpringXml_UtilBean(?file, ?nodeId, ?class, _).
+RegistryEntry("spring-xml", "spring", ?bean) :- SpringXml_UtilBeanId(_, _, ?bean).
+RegistryEntryName("spring-xml", "spring", ?bean, ?name) :- SpringXml_UtilBeanId(?file, ?nodeId, ?bean), SpringXml_UtilBean(?file, ?nodeId, _, ?name).
 
 
 
@@ -524,11 +550,11 @@ RegistryEntryName("spring-xml", "spring", ?class, ?name) :- SpringXml_UtilBean(_
 .decl SpringXml_SourceType(?source:Source, ?type:Type)
 
 SpringXml_SourceType(?source, ?type) :-
-  ( RegistryEntry(_, "spring", ?source) ; SpringXml_InnerBeanEffectiveSource(_, _, ?source) ),
+  ( ( RegistryEntry(_, "spring", ?bean), BeanSource(?bean, ?source) ) ; SpringXml_InnerBeanEffectiveSource(_, _, ?source) ),
   SourceType(?source, ?type).
 
 SpringXml_SourceType(?getObj, ?prodType) :-
-  ( ( RegistryEntry(_, "spring", ?fb), isClassType(?fb) )
+  ( ( RegistryEntry(_, "spring", ?fbBean), BeanSource(?fbBean, ?fb), isClassType(?fb) )
   ; SpringXml_ClassBean(_, _, ?fb) ),
   basic.SubtypeOf(?fb, "org.springframework.beans.factory.FactoryBean"),
   Method_DeclaringType(?ifaceMethod, "org.springframework.beans.factory.FactoryBean"),
@@ -588,25 +614,25 @@ SpringXml_CollectionRef(?file, ?propNode, ?refName) :-
       ; XMLNodeAttribute(?file, ?refNode, _, _, "local", ?refName) ) ) ),
   ?refName != "".
 
-.decl SpringXml_CollectionInnerBean(?file:symbol, ?propNode:symbol, ?source:Source)
+.decl SpringXml_CollectionInnerBean(?file:symbol, ?propNode:symbol, ?bean:symbol)
 
-SpringXml_CollectionInnerBean(?file, ?propNode, ?source) :-
+SpringXml_CollectionInnerBean(?file, ?propNode, ?bean) :-
   XMLNode(?file, ?collNode, ?propNode, _, ?collTag, _),
   ( ?collTag = "list" ; ?collTag = "set" ; ?collTag = "array" ),
   XMLNode(?file, ?innerNode, ?collNode, _, "bean", _),
-  SpringXml_InnerBeanEffectiveSource(?file, ?innerNode, ?source).
+  SpringXml_InnerBeanEffectiveBean(?file, ?innerNode, ?bean).
 
-SpringXml_CollectionInnerBean(?file, ?propNode, ?source) :-
+SpringXml_CollectionInnerBean(?file, ?propNode, ?bean) :-
   XMLNode(?file, ?mapNode, ?propNode, _, "map", _),
   XMLNode(?file, ?entryNode, ?mapNode, _, "entry", _),
   XMLNode(?file, ?innerNode, ?entryNode, _, "bean", _),
-  SpringXml_InnerBeanEffectiveSource(?file, ?innerNode, ?source).
+  SpringXml_InnerBeanEffectiveBean(?file, ?innerNode, ?bean).
 
 // Property setter parameter on class beans and factory-method products (including
 // <property> elements inherited via parent="...").
-.decl SpringXml_PropertySlot(?propFile:symbol, ?propNode:symbol, ?class:ClassType, ?param:Var)
+.decl SpringXml_PropertySlot(?propFile:symbol, ?propNode:symbol, ?file:symbol, ?beanNode:symbol, ?class:ClassType, ?param:Var)
 
-SpringXml_PropertySlot(?ancFile, ?propNode, ?class, ?param) :-
+SpringXml_PropertySlot(?ancFile, ?propNode, ?file, ?beanNode, ?class, ?param) :-
   SpringXml_BeanNode(?file, ?beanNode),
   SpringXml_ProductClass(?file, ?beanNode, ?class),
   SpringXml_InheritsFrom(?file, ?beanNode, ?ancFile, ?ancNode),
@@ -617,19 +643,24 @@ SpringXml_PropertySlot(?ancFile, ?propNode, ?class, ?param) :-
   FormalParam(0, ?run, ?param).
 
 // Resolved property wiring (direct ref or inline inner <bean>).
-.decl SpringXml_PropertyWired(?class:ClassType, ?param:Var, ?source:Source)
+// The wiring of the slots of element ?target (its bean), to beans.
+.decl SpringXml_PropertyWired(?target:symbol, ?param:Var, ?bean:symbol)
 
-SpringXml_PropertyWired(?class, ?param, ?source) :-
-  SpringXml_PropertySlot(?propFile, ?propNode, ?class, ?param),
+SpringXml_PropertyWired(?target, ?param, ?bean) :-
+  SpringXml_PropertySlot(?propFile, ?propNode, ?file, ?beanNode, _, ?param),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
   SpringXml_DirectRef(?propFile, ?propNode, ?refName),
-  RegistryEntryName(_, "spring", ?source, ?refName),
+  RegistryEntryName(_, "spring", ?bean, ?refName),
+  BeanSource(?bean, ?source),
   SlotType(?param, ?pType),
   SpringXml_RefTypeFits(?source, ?pType).
 
-SpringXml_PropertyWired(?class, ?param, ?source) :-
-  SpringXml_PropertySlot(?propFile, ?propNode, ?class, ?param),
+SpringXml_PropertyWired(?target, ?param, ?bean) :-
+  SpringXml_PropertySlot(?propFile, ?propNode, ?file, ?beanNode, _, ?param),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
   XMLNode(?propFile, ?innerNode, ?propNode, _, "bean", _),
-  SpringXml_InnerBeanEffectiveSource(?propFile, ?innerNode, ?source),
+  SpringXml_InnerBeanEffectiveBean(?propFile, ?innerNode, ?bean),
+  BeanSource(?bean, ?source),
   SlotType(?param, ?pType),
   SpringXml_RefTypeFits(?source, ?pType).
 
@@ -644,17 +675,21 @@ SpringXml_CollectionSlotFits(?param, ?source) :-
   ComponentType(?arrType, ?elemType),
   SpringXml_RefTypeFits(?source, ?elemType).
 
-.decl SpringXml_CollectionWired(?class:ClassType, ?param:Var, ?source:Source)
+.decl SpringXml_CollectionWired(?target:symbol, ?param:Var, ?bean:symbol)
 
-SpringXml_CollectionWired(?class, ?param, ?source) :-
-  SpringXml_PropertySlot(?propFile, ?propNode, ?class, ?param),
+SpringXml_CollectionWired(?target, ?param, ?bean) :-
+  SpringXml_PropertySlot(?propFile, ?propNode, ?file, ?beanNode, _, ?param),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
   SpringXml_CollectionRef(?propFile, ?propNode, ?refName),
-  RegistryEntryName(_, "spring", ?source, ?refName),
+  RegistryEntryName(_, "spring", ?bean, ?refName),
+  BeanSource(?bean, ?source),
   SpringXml_CollectionSlotFits(?param, ?source).
 
-SpringXml_CollectionWired(?class, ?param, ?source) :-
-  SpringXml_PropertySlot(?propFile, ?propNode, ?class, ?param),
-  SpringXml_CollectionInnerBean(?propFile, ?propNode, ?source),
+SpringXml_CollectionWired(?target, ?param, ?bean) :-
+  SpringXml_PropertySlot(?propFile, ?propNode, ?file, ?beanNode, _, ?param),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
+  SpringXml_CollectionInnerBean(?propFile, ?propNode, ?bean),
+  BeanSource(?bean, ?source),
   SpringXml_CollectionSlotFits(?param, ?source).
 
 // Constructor of an XML class bean matching the declared <constructor-arg> arity.
@@ -698,45 +733,50 @@ SpringXml_CtorArgHasIndexOrName(?argFile, ?argNode) :-
   ; XMLNodeAttribute(?argFile, ?argNode, _, _, "name", _) ).
 
 // Candidate source supplied by a <constructor-arg> (direct ref or inline inner <bean>).
-.decl SpringXml_CtorArgSource(?argFile:symbol, ?argNode:symbol, ?source:Source)
+.decl SpringXml_CtorArgSource(?argFile:symbol, ?argNode:symbol, ?bean:symbol, ?source:Source)
 
-SpringXml_CtorArgSource(?argFile, ?argNode, ?source) :-
+SpringXml_CtorArgSource(?argFile, ?argNode, ?bean, ?source) :-
   SpringXml_CtorArg(_, _, ?argFile, ?argNode),
   SpringXml_DirectRef(?argFile, ?argNode, ?refName),
-  RegistryEntryName(_, "spring", ?source, ?refName).
+  RegistryEntryName(_, "spring", ?bean, ?refName),
+  BeanSource(?bean, ?source).
 
-SpringXml_CtorArgSource(?argFile, ?argNode, ?source) :-
+SpringXml_CtorArgSource(?argFile, ?argNode, ?bean, ?source) :-
   SpringXml_CtorArg(_, _, ?argFile, ?argNode),
   XMLNode(?argFile, ?innerNode, ?argNode, _, "bean", _),
-  SpringXml_InnerBeanEffectiveSource(?argFile, ?innerNode, ?source).
+  SpringXml_InnerBeanEffectiveBean(?argFile, ?innerNode, ?bean),
+  BeanSource(?bean, ?source).
 
-.decl SpringXml_CtorArgWired(?class:ClassType, ?param:Var, ?source:Source)
+.decl SpringXml_CtorArgWired(?target:symbol, ?param:Var, ?bean:symbol)
 
-SpringXml_CtorArgWired(?class, ?param, ?source) :-
-  SpringXml_CtorArgTarget(?file, ?beanNode, ?class, ?method),
+SpringXml_CtorArgWired(?target, ?param, ?bean) :-
+  SpringXml_CtorArgTarget(?file, ?beanNode, _, ?method),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
   SpringXml_CtorArg(?file, ?beanNode, ?argFile, ?argNode),
   XMLNodeAttribute(?argFile, ?argNode, _, _, "index", ?idxStr),
   FormalParam(?idx, ?method, ?param),
   to_string(?idx) = ?idxStr,
-  SpringXml_CtorArgSource(?argFile, ?argNode, ?source),
+  SpringXml_CtorArgSource(?argFile, ?argNode, ?bean, ?source),
   SlotType(?param, ?pType),
   SpringXml_RefTypeFits(?source, ?pType).
 
-SpringXml_CtorArgWired(?class, ?param, ?source) :-
-  SpringXml_CtorArgTarget(?file, ?beanNode, ?class, ?method),
+SpringXml_CtorArgWired(?target, ?param, ?bean) :-
+  SpringXml_CtorArgTarget(?file, ?beanNode, _, ?method),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
   SpringXml_CtorArg(?file, ?beanNode, ?argFile, ?argNode),
   XMLNodeAttribute(?argFile, ?argNode, _, _, "name", ?pName),
   FormalParam(?idx, ?method, ?param),
   ( Param_Name(?method, ?idx, ?pName) ; Param_DebugName(?method, ?idx, ?pName) ),
-  SpringXml_CtorArgSource(?argFile, ?argNode, ?source),
+  SpringXml_CtorArgSource(?argFile, ?argNode, ?bean, ?source),
   SlotType(?param, ?pType),
   SpringXml_RefTypeFits(?source, ?pType).
 
-SpringXml_CtorArgWired(?class, ?param, ?source) :-
-  SpringXml_CtorArgTarget(?file, ?beanNode, ?class, ?method),
+SpringXml_CtorArgWired(?target, ?param, ?bean) :-
+  SpringXml_CtorArgTarget(?file, ?beanNode, _, ?method),
+  SpringXml_NodeBean(?file, ?beanNode, ?target),
   SpringXml_CtorArg(?file, ?beanNode, ?argFile, ?argNode),
   !SpringXml_CtorArgHasIndexOrName(?argFile, ?argNode),
-  SpringXml_CtorArgSource(?argFile, ?argNode, ?source),
+  SpringXml_CtorArgSource(?argFile, ?argNode, ?bean, ?source),
   FormalParam(_, ?method, ?param),
   SlotType(?param, ?pType),
   SpringXml_RefTypeFits(?source, ?pType).
@@ -756,10 +796,11 @@ SpringXml_LifecycleMethod(?run) :-
   MethodRunOn(?method, ?class, ?run).
 
 // Targets receiving XML property or constructor-arg injection.
-.decl SpringXml_Target(?class:ClassType)
-SpringXml_Target(?class) :- SpringXml_ClassBean(_, _, ?class).
-SpringXml_Target(?class) :- SpringXml_PropertySlot(_, _, ?class, _).
-SpringXml_Target(?class) :- SpringXml_CtorArgTarget(_, _, ?class, _).
+// Each element's bean is a target, for its class (or its factory method's product classes)
+// and, for <constructor-arg> of factory methods, the factory method's class.
+.decl SpringXml_Target(?target:symbol, ?class:ClassType)
+SpringXml_Target(?bean, ?class) :- SpringXml_ProductClass(?file, ?nodeId, ?class), SpringXml_NodeBean(?file, ?nodeId, ?bean).
+SpringXml_Target(?bean, ?class) :- SpringXml_CtorArgTarget(?file, ?nodeId, ?class, _), SpringXml_NodeBean(?file, ?nodeId, ?bean).
 
 
 
@@ -772,14 +813,14 @@ SpringXml_Target(?class) :- SpringXml_CtorArgTarget(_, _, ?class, _).
 
 EnvironmentCreatedType("spring-xml", ?class) :- SpringXml_ClassBean(_, _, ?class).
 EnvironmentCreatedType("spring-xml", ?class) :- SpringXml_UtilBean(_, _, ?class, _).
-InjectionTarget("spring-xml", ?class, ?class) :- SpringXml_Target(?class).
+InjectionTarget("spring-xml", ?target, ?class) :- SpringXml_Target(?target, ?class).
 
 EntryPoint("spring-xml", ?ctor) :- SpringXml_BeanConstructor(_, _, _, ?ctor).
 EntryPoint("spring-xml", ?method) :- SpringXml_FactoryMethod(_, _, ?method).
 EntryPoint("spring-xml", ?run) :- SpringXml_LifecycleMethod(?run).
 
 InjectedParam("spring-xml", ?param) :- SpringXml_CtorArgParam(?param).
-InjectedParam("spring-xml", ?param) :- SpringXml_PropertySlot(_, _, _, ?param).
-InjectedWith("spring-xml", ?class, ?param, ?source) :- SpringXml_PropertyWired(?class, ?param, ?source).
-HolderInjectedWith("spring-xml", ?class, ?param, ?source) :- SpringXml_CollectionWired(?class, ?param, ?source).
-InjectedWith("spring-xml", ?class, ?param, ?source) :- SpringXml_CtorArgWired(?class, ?param, ?source).
+InjectedParam("spring-xml", ?param) :- SpringXml_PropertySlot(_, _, _, _, _, ?param).
+InjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_PropertyWired(?target, ?param, ?bean).
+HolderInjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_CollectionWired(?target, ?param, ?bean).
+InjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_CtorArgWired(?target, ?param, ?bean).

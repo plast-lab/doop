@@ -131,11 +131,11 @@ EnvironmentWarning(?api, "DelegatedClass", ?class, "Not a class") :-
 // A class or interface given to a slot (directly or inside a holder) means
 // the mock object the engine made for it, so it must have one.
 EnvironmentCreatedType(?api, ?type) :-
-  InjectedWith(?api, _, _, ?type),
+  InjectedWith(?api, _, _, ?bean), InjectedBeanSource(?bean, ?type),
   isClassOrInterfaceType(?type).
 
 EnvironmentCreatedType(?api, ?type) :-
-  HolderInjectedWith(?api, _, _, ?type),
+  HolderInjectedWith(?api, _, _, ?bean), InjectedBeanSource(?bean, ?type),
   isClassOrInterfaceType(?type).
 
 // A constructor only runs when an object of exactly its class is created
@@ -196,11 +196,11 @@ EntryPoint(?api, ?method) :-
 
 // The environment calls a method to get what it puts into a slot (directly or inside a holder).
 EntryPoint(?api, ?method) :-
-  InjectedWith(?api, _, _, ?method),
+  InjectedWith(?api, _, _, ?bean), InjectedBeanSource(?bean, ?method),
   isMethod(?method).
 
 EntryPoint(?api, ?method) :-
-  HolderInjectedWith(?api, _, _, ?method),
+  HolderInjectedWith(?api, _, _, ?bean), InjectedBeanSource(?bean, ?method),
   isMethod(?method).
 
 // The objects an entry point runs on (contract C2): the objects of the injection targets of
@@ -313,7 +313,13 @@ IsInjectionTarget(?api, ?target) :- InjectionTarget(?api, ?target, _).
 // Several tuples for one slot mean any of them.
 // Sources are defined by Source in patterns/registry.dl (class or interface, method, field).
 // A slot without tuples gets a mock of its type.
-.decl InjectedWith(?api:symbol, ?target:symbol, ?slot:Slot, ?source:Source)
+.decl InjectedWith(?api:symbol, ?target:symbol, ?slot:Slot, ?bean:symbol)
+
+// The source of a bean put into a slot: its BeanSource, or the bean itself when it is a
+// source no registry holds (an object the container supplies itself).
+.decl InjectedBeanSource(?bean:symbol, ?source:Source)
+InjectedBeanSource(?bean, ?source) :- ( InjectedWith(_, _, _, ?bean) ; HolderInjectedWith(_, _, _, ?bean) ), BeanSource(?bean, ?source).
+InjectedBeanSource(?bean, ?bean) :- ( InjectedWith(_, _, _, ?bean) ; HolderInjectedWith(_, _, _, ?bean) ), isSource(?bean), !_HasBeanSource(?bean).
 
 
 // What the environment puts inside a holder slot (collection, map, array or wrapper).
@@ -326,7 +332,7 @@ IsInjectionTarget(?api, ?target) :- InjectionTarget(?api, ?target, _).
 //     several HolderInjectedWith tuples are all in the holder together.
 // Spring: @Autowired List<Gateway>, Optional<Gateway>, ObjectProvider<Gateway>
 // Jakarta: @Inject Provider<Clock>
-.decl HolderInjectedWith(?api:symbol, ?target:symbol, ?slot:Slot, ?source:Source)
+.decl HolderInjectedWith(?api:symbol, ?target:symbol, ?slot:Slot, ?bean:symbol)
 
 
 
@@ -390,20 +396,20 @@ EnvironmentWarning(?api, "InjectedParam", ?param, "Not a formal parameter") :-
   InjectedParam(?api, ?param),
   !FormalParam(_, _, ?param).
 
-EnvironmentWarning(?api, "InjectedWith", ?source, "Source is not a class, interface, method or field") :-
-  InjectedWith(?api, _, _, ?source),
-  !isSource(?source).
+EnvironmentWarning(?api, "InjectedWith", ?bean, "Bean has no source (class, interface, method or field)") :-
+  InjectedWith(?api, _, _, ?bean),
+  !_HasBeanSource(?bean), !isSource(?bean).
 
-EnvironmentWarning(?api, "HolderInjectedWith", ?source, "Source is not a class, interface, method or field") :-
-  HolderInjectedWith(?api, _, _, ?source),
-  !isSource(?source).
+EnvironmentWarning(?api, "HolderInjectedWith", ?bean, "Bean has no source (class, interface, method or field)") :-
+  HolderInjectedWith(?api, _, _, ?bean),
+  !_HasBeanSource(?bean), !isSource(?bean).
 
 // An object of the class or interface must fit the type of the slot.
 // Only class and interface sources, since a method may declare a wider return type
 // (e.g. Object) and still return the right object.
 // Types missing from the facts can also show up here.
 EnvironmentWarning(?api, "InjectedWith", ?source, "Class or interface does not fit the type of the slot") :-
-  InjectedWith(?api, _, ?slot, ?source),
+  InjectedWith(?api, _, ?slot, ?bean), InjectedBeanSource(?bean, ?source),
   isClassOrInterfaceType(?source),
   SlotType(?slot, ?type),
   !basic.SubtypeOf(?source, ?type).
@@ -416,7 +422,7 @@ EnvironmentWarning(?api, "HolderInjectedWith", ?slot, "Holder slot is not a refe
 
 // For array slots, a class or interface source must fit the array's component type.
 EnvironmentWarning(?api, "HolderInjectedWith", ?source, "Class or interface does not fit the array element type") :-
-  HolderInjectedWith(?api, _, ?slot, ?source),
+  HolderInjectedWith(?api, _, ?slot, ?bean), InjectedBeanSource(?bean, ?source),
   isClassOrInterfaceType(?source),
   SlotType(?slot, ?arrType),
   ComponentType(?arrType, ?elemType),

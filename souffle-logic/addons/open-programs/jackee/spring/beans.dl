@@ -437,6 +437,21 @@ RegistryEntryName("spring", "spring", ?getObj, ?name) :-
 // classes scoped to "spring"), picks which constructor Spring runs, collects every
 // slot to fill (from InjectionPoint, constructors and @Bean methods) and unwraps holders.
 
+// The registry as the resolver sees it: by source (a bean's class, method or field), since
+// Spring matches by type, name and annotations of the definition. Several beans may share a
+// source (two XML <bean>s of one class); results map back to every such bean (Spring_BeanOf).
+.decl Spring_Entry(?source:Source)
+Spring_Entry(?source) :- RegistryEntry(_, "spring", ?bean), BeanSource(?bean, ?source).
+.decl Spring_EntryName(?source:Source, ?name:symbol)
+Spring_EntryName(?source, ?name) :- RegistryEntryName(_, "spring", ?bean, ?name), BeanSource(?bean, ?source).
+
+// The beans a resolved source stands for. A source no bean is registered under (an object
+// Spring supplies itself) stands for itself.
+.decl Spring_BeanOf(?bean:symbol, ?source:Source)
+Spring_BeanOf(?bean, ?source) :- RegistryEntry(_, "spring", ?bean), BeanSource(?bean, ?source).
+.decl _Spring_SourceHasBean(?source:Source)
+_Spring_SourceHasBean(?source) :- Spring_BeanOf(_, ?source).
+
 .decl Spring_Created(?class:ClassType)
 Spring_Created(?class) :- Spring_Bean(?class).
 Spring_Created(?class) :- DelegatedClass(_, "spring", ?class).
@@ -452,7 +467,8 @@ Spring_Target(?class) :- Spring_TargetOf(_, ?class).
 Spring_TargetOf(?class, ?class) :- Spring_Bean(?class).
 Spring_TargetOf(?method, ?class) :- Spring_BeanMethodProduct(?method, ?class).
 Spring_TargetOf(?class, ?class) :- Spring_TestClass(?class).
-Spring_TargetOf(?class, ?class) :- DelegatedClass(_, "spring", ?class).
+Spring_TargetOf(?bean, ?class) :- DelegatedClass(_, "spring", ?class), Spring_BeanOf(?bean, ?class).
+Spring_TargetOf(?class, ?class) :- DelegatedClass(_, "spring", ?class), !_Spring_SourceHasBean(?class).
 
 // Classes with a bean definition in the bean factory: Spring's beans, @Bean products and
 // classes both delegated to Spring and registered in Spring's registry (e.g. Spring Data's
@@ -461,7 +477,7 @@ Spring_TargetOf(?class, ?class) :- DelegatedClass(_, "spring", ?class).
 .decl Spring_RegisteredBean(?class:ClassType)
 Spring_RegisteredBean(?class) :- Spring_Bean(?class).
 Spring_RegisteredBean(?class) :- Spring_BeanMethodProduct(_, ?class).
-Spring_RegisteredBean(?class) :- DelegatedClass(_, "spring", ?class), RegistryEntry(_, "spring", ?class).
+Spring_RegisteredBean(?class) :- DelegatedClass(_, "spring", ?class), Spring_Entry(?class).
 
 // Spring: constructor choice for created classes
 // (AutowiredAnnotationBeanPostProcessor.determineCandidateConstructors):
@@ -666,7 +682,7 @@ Spring_HolderElementFullType(?class, ?slot, ?arg) :-
 
 // 6a. Direct candidates (entries fitting the slot's own type).
 .decl Spring_IsNamedEntry(?source:Source)
-Spring_IsNamedEntry(?source) :- RegistryEntryName(_, "spring", ?source, _).
+Spring_IsNamedEntry(?source) :- Spring_EntryName(?source, _).
 
 // FactoryBean<T>.getObject() entries and their originating FactoryBean sources
 // (covering Spring's own beans, @Bean FactoryBean products and XML/other entries).
@@ -675,7 +691,7 @@ Spring_AnyFactoryBeanSource(?fb, ?ownerSource, ?getObj) :-
   Spring_OwnFactoryBean(?fb, ?ownerSource),
   Spring_FactoryBeanGetObject(?fb, ?getObj).
 Spring_AnyFactoryBeanSource(?fb, ?fb, ?real) :-
-  RegistryEntry(_, "spring", ?fb),
+  Spring_Entry(?fb),
   isClassType(?fb),
   basic.SubtypeOf(?fb, "org.springframework.beans.factory.FactoryBean"),
   Method_DeclaringType(?ifaceMethod, "org.springframework.beans.factory.FactoryBean"),
@@ -683,9 +699,9 @@ Spring_AnyFactoryBeanSource(?fb, ?fb, ?real) :-
   !FormalParam(_, ?ifaceMethod, _),
   MethodRunOn(?ifaceMethod, ?fb, ?bridge),
   basic.Method_CovariantBridge(?bridge, ?real),
-  RegistryEntry(_, "spring", ?real).
+  Spring_Entry(?real).
 Spring_AnyFactoryBeanSource(?fb, ?fb, ?run) :-
-  RegistryEntry(_, "spring", ?fb),
+  Spring_Entry(?fb),
   isClassType(?fb),
   basic.SubtypeOf(?fb, "org.springframework.beans.factory.FactoryBean"),
   Method_DeclaringType(?ifaceMethod, "org.springframework.beans.factory.FactoryBean"),
@@ -693,7 +709,7 @@ Spring_AnyFactoryBeanSource(?fb, ?fb, ?run) :-
   !FormalParam(_, ?ifaceMethod, _),
   MethodRunOn(?ifaceMethod, ?fb, ?run),
   !basic.Method_CovariantBridge(?run, _),
-  RegistryEntry(_, "spring", ?run).
+  Spring_Entry(?run).
 
 // A getObject() method shared by several FactoryBean owners (e.g. AbstractFactoryBean.getObject);
 // owner-specific annotations (@Primary, @Fallback, qualifiers, autowireCandidate) are not
@@ -742,10 +758,10 @@ Spring_FactoryBeanProductFullType(?getObj, ?prodFull) :-
 // allocated product class or FactoryBean<T> product type).
 .decl Spring_SourceEffectiveType(?source:Source, ?type:Type)
 Spring_SourceEffectiveType(?source, ?srcType) :-
-  RegistryEntry(_, "spring", ?source),
+  Spring_Entry(?source),
   SourceType(?source, ?srcType).
 Spring_SourceEffectiveType(?method, ?prodClass) :-
-  RegistryEntry(_, "spring", ?method),
+  Spring_Entry(?method),
   Spring_BeanMethodProduct(?method, ?prodClass).
 Spring_SourceEffectiveType(?getObj, ?prodType) :-
   Spring_FactoryBeanProductFullType(?getObj, ?prodFull),
@@ -813,7 +829,7 @@ Spring_ResourceName(?param, ?mname) :-
 Spring_ResourceMatch(?class, ?slot, ?source) :-
   Spring_TypeFit(?class, ?slot, ?source),
   Spring_ResourceName(?slot, ?name),
-  RegistryEntryName(_, "spring", ?source, ?name).
+  Spring_EntryName(?source, ?name).
 
 .decl Spring_HasResourceMatch(?class:ClassType, ?slot:Slot)
 Spring_HasResourceMatch(?class, ?slot) :- Spring_ResourceMatch(?class, ?slot, _).
@@ -868,10 +884,10 @@ Spring_SlotTargetFullType(?class, ?slot, ?fullType) :-
 // @Bean methods and their allocated product classes and FactoryBean<T> products).
 .decl Spring_SourceRawGenericArg(?source:Source, ?super:ReferenceType, ?index:number, ?arg:symbol, ?bound:symbol)
 Spring_SourceRawGenericArg(?source, ?super, ?index, ?arg, ?bound) :-
-  RegistryEntry(_, "spring", ?source),
+  Spring_Entry(?source),
   SourceGenericArg(?source, ?super, ?index, ?arg, ?bound).
 Spring_SourceRawGenericArg(?method, ?super, ?index, ?arg, ?bound) :-
-  RegistryEntry(_, "spring", ?method),
+  Spring_Entry(?method),
   Spring_BeanMethodProduct(?method, ?prod),
   TypeSuperArg(?prod, ?super, ?index, ?arg, ?bound).
 Spring_SourceRawGenericArg(?getObj, ?super, ?index, ?arg, ?bound) :-
@@ -1010,7 +1026,7 @@ Spring_SlotQualifier(?param, ?q) :-
 
 .decl Spring_SourceQualifier(?source:Source, ?q:symbol)
 Spring_SourceQualifier(?type, ?q) :-
-  RegistryEntry(_, "spring", ?type),
+  Spring_Entry(?type),
   isClassOrInterfaceType(?type),
   Spring_ValueQualifier(?ann),
   ( TypeAnnotationValue(?type, ?ann, "value", _, "string", ?q, _)
@@ -1024,12 +1040,12 @@ Spring_SourceQualifier(?method, ?q) :-
   ?q != "".
 // Spring also matches @Qualifier("q") against bean names and aliases, even when the bean has another @Qualifier
 // (QualifierAnnotationAutowireCandidateResolver.checkQualifier falls back to the name).
-Spring_SourceQualifier(?source, ?q) :- RegistryEntryName(_, "spring", ?source, ?q).
+Spring_SourceQualifier(?source, ?q) :- Spring_EntryName(?source, ?q).
 // Spring also matches @Qualifier("name") against a FactoryBean's unprefixed bean name
 // (RegistryEntryName carries "&name" so @Resource / XML refs still resolve to the product).
 Spring_SourceQualifier(?fbSource, ?name) :-
   Spring_AnyFactoryBeanSource(_, ?fbSource, _),
-  RegistryEntryName(_, "spring", ?fbSource, ?prefixed),
+  Spring_EntryName(?fbSource, ?prefixed),
   strlen(?prefixed) > 1,
   substr(?prefixed, 0, 1) = "&",
   ?name = substr(?prefixed, 1, strlen(?prefixed) - 1).
@@ -1038,7 +1054,7 @@ Spring_SourceQualifier(?getObj, ?q) :-
   Spring_AnyFactoryBeanSource(_, ?ownerSource, ?getObj),
   !Spring_SharedFactoryBeanGetObject(?getObj),
   Spring_SourceQualifier(?ownerSource, ?q),
-  !RegistryEntryName(_, "spring", ?ownerSource, ?q).
+  !Spring_EntryName(?ownerSource, ?q).
 
 // Custom qualifiers: annotation types annotated with Spring's @Qualifier or
 // jakarta/javax.inject.Qualifier (QualifierAnnotationAutowireCandidateResolver registers all three),
@@ -1066,7 +1082,7 @@ Spring_SlotCustomQualifier(?param, ?q) :-
 
 .decl Spring_SourceCustomQualifier(?source:Source, ?q:Annotation)
 Spring_SourceCustomQualifier(?type, ?q) :-
-  RegistryEntry(_, "spring", ?type),
+  Spring_Entry(?type),
   isClassOrInterfaceType(?type),
   Spring_CustomQualifier(?q),
   ( Type_Annotation(?type, ?q)
@@ -1145,7 +1161,7 @@ Spring_QualifierMatch(?class, ?slot, ?source) :-
   !Spring_HasResourceMatch(?class, ?slot),
   Spring_SlotQualifierValue(?slot, ?q, "value", -1, "string", ?name),
   !Spring_SourceCustomQualifier(?source, ?q),
-  RegistryEntryName(_, "spring", ?source, ?name).
+  Spring_EntryName(?source, ?name).
 
 .decl Spring_HasQualifierMatch(?class:ClassType, ?slot:Slot)
 Spring_HasQualifierMatch(?class, ?slot) :- Spring_QualifierMatch(?class, ?slot, _).
@@ -1306,7 +1322,7 @@ Spring_NameMatch(?class, ?slot, ?source) :-
   Spring_NeedsTieBreak(?class, ?slot),
   Spring_AfterQualifier(?class, ?slot, ?source),
   Spring_SlotMatchName(?slot, ?name),
-  RegistryEntryName(_, "spring", ?source, ?name).
+  Spring_EntryName(?source, ?name).
 
 .decl Spring_HasNameMatch(?class:ClassType, ?slot:Slot)
 Spring_HasNameMatch(?class, ?slot) :- Spring_NameMatch(?class, ?slot, _).
@@ -1383,29 +1399,37 @@ InjectedParam("spring", ?param) :-
   !ConstructorOf(?method, _).
 
 // @Resource direct name hit (plus unnamed direct entries).
-// Resolution is per class (generics as qualifiers); each target of the class gets the result.
-InjectedWith("spring", ?target, ?slot, ?source) :-
+// Resolution is per class (generics as qualifiers) and per source; each target of the class
+// gets the result, and a source stands for every bean registered under it (Spring_BeanOf).
+.decl _Spring_InjectedSource(?target:symbol, ?slot:Slot, ?source:Source)
+.decl _Spring_HolderSource(?target:symbol, ?slot:Slot, ?source:Source)
+InjectedWith("spring", ?target, ?slot, ?bean) :- _Spring_InjectedSource(?target, ?slot, ?source), Spring_BeanOf(?bean, ?source).
+InjectedWith("spring", ?target, ?slot, ?source) :- _Spring_InjectedSource(?target, ?slot, ?source), !_Spring_SourceHasBean(?source).
+HolderInjectedWith("spring", ?target, ?slot, ?bean) :- _Spring_HolderSource(?target, ?slot, ?source), Spring_BeanOf(?bean, ?source).
+HolderInjectedWith("spring", ?target, ?slot, ?source) :- _Spring_HolderSource(?target, ?slot, ?source), !_Spring_SourceHasBean(?source).
+
+_Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_ResourceMatch(?class, ?slot, ?source), Spring_TargetOf(?target, ?class).
-InjectedWith("spring", ?target, ?slot, ?source) :-
+_Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_HasResourceMatch(?class, ?slot),
   Spring_DirectCandidate(?class, ?slot, ?source),
   !Spring_IsNamedEntry(?source).
 
 // Direct slots (normal slots and direct holder fallbacks).
-InjectedWith("spring", ?target, ?slot, ?source) :-
+_Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_SingleChosen(?class, ?slot, ?source),
   !Spring_HasHolderCandidate(?class, ?slot).
 
 // Single-bean wrapper holders (Optional, Provider, ObjectFactory).
-HolderInjectedWith("spring", ?target, ?slot, ?source) :-
+_Spring_HolderSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_SingleChosen(?class, ?slot, ?source),
   Spring_HasHolderCandidate(?class, ?slot).
 
 // Multi-bean holders (arrays, Collection/Map interfaces, ObjectProvider).
-HolderInjectedWith("spring", ?target, ?slot, ?source) :-
+_Spring_HolderSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_ResolvedAsMultiHolder(?class, ?slot),
   Spring_AfterQualifier(?class, ?slot, ?source).
