@@ -772,7 +772,7 @@ SpringXml_Target(?class) :- SpringXml_CtorArgTarget(_, _, ?class, _).
 
 EnvironmentCreatedType("spring-xml", ?class) :- SpringXml_ClassBean(_, _, ?class).
 EnvironmentCreatedType("spring-xml", ?class) :- SpringXml_UtilBean(_, _, ?class, _).
-InjectionTarget("spring-xml", ?class) :- SpringXml_Target(?class).
+InjectionTarget("spring-xml", ?class, ?class) :- SpringXml_Target(?class).
 
 EntryPoint("spring-xml", ?ctor) :- SpringXml_BeanConstructor(_, _, _, ?ctor).
 EntryPoint("spring-xml", ?method) :- SpringXml_FactoryMethod(_, _, ?method).

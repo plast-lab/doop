@@ -1607,7 +1607,7 @@ JakartaCdi_Resolved(?class, ?slot, ?source) :-
 // producer wiring into patterns/ioc.dl.
 
 EnvironmentCreatedType("jakarta-cdi", ?class) :- JakartaCdi_Target(?class).
-InjectionTarget("jakarta-cdi", ?class) :- JakartaCdi_Target(?class).
+InjectionTarget("jakarta-cdi", ?class, ?class) :- JakartaCdi_Target(?class).
 
 // Direct slot injections.
 InjectedWith("jakarta-cdi", ?class, ?slot, ?source) :-

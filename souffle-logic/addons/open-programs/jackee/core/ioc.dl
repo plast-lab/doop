@@ -203,11 +203,41 @@ EntryPoint(?api, ?method) :-
   HolderInjectedWith(?api, _, _, ?method),
   isMethod(?method).
 
+// The objects an entry point runs on (contract C2): the objects of the injection targets of
+// the containers it runs in whose class runs that very method. An entry point with no
+// receiver runs on objects no one in the program makes (the engine gives it a mock of its
+// class), e.g. a servlet the servlet container creates without DI.
+.decl EntryPointReceiver(?api:symbol, ?method:Method, ?target:symbol)
+
+// ?api's entry points run on ?container's objects: the container itself, an API of its
+// family (spring-web on spring's beans), or a standard it implements (Supports).
+.decl RunsIn(?api:symbol, ?container:symbol)
+RunsIn(?api, ?api) :- IsInjectionTarget(?api, _).
+RunsIn(?api, ?container) :- ApiFamily(?api, ?family), ApiFamily(?container, ?family), IsInjectionTarget(?container, _).
+RunsIn(?api, ?container) :- Supports(?container, ?api), IsInjectionTarget(?container, _).
+
+EntryPointReceiver(?api, ?method, ?target) :-
+  EntryPoint(?api, ?method),
+  !Method_Modifier("static", ?method),
+  !ConstructorOf(?method, _),
+  RunsIn(?api, ?container),
+  InjectionTarget(?container, ?target, ?class),
+  MethodRunOn(?method, ?class, ?method).
+
+// A constructor runs on the object being created: the targets of its class that its
+// container creates.
+EntryPointReceiver(?api, ?ctor, ?target) :-
+  EntryPoint(?api, ?ctor),
+  ConstructorOf(?ctor, ?class),
+  RunsIn(?api, ?container),
+  EnvironmentCreatedType(?container, ?class),
+  InjectionTarget(?container, ?target, ?class).
+
 // Each container calls the lifecycle callbacks (e.g. @PostConstruct) scoped to it
 // on every class it injects into. MethodRunOn follows overrides so an override
 // without the annotation runs instead.
 EntryPoint(?container, ?run) :-
-  InjectionTarget(?container, ?class),
+  InjectionTarget(?container, _, ?class),
   LifecycleCallback(_, ?container, ?method),
   MethodRunOn(?method, ?class, ?run).
 
@@ -237,18 +267,25 @@ EnvironmentWarning(?api, "EntryPoint", ?method, "Not a method") :-
 // Relations
 // --------------------------------------------------------------------------
 
-// A class whose objects get injected: the environment fills their injected fields and parameters.
+// The objects the environment injects into: those of ?target, which are objects of ?class.
+// ?target is a bean (Bean, patterns in registry.dl: a scanned class is its own target, a
+// @Bean or producer method is the target for the objects it returns) or a class whose objects
+// another environment creates (a JUnit test class). Only these objects are injected and get
+// lifecycle callbacks; objects of the same class the program creates itself are not
+// (contract C2, notes/jackee-design.md).
 // Separate from EnvironmentCreatedType since an environment may inject into objects
 // it didn't create (e.g. Spring into test classes JUnit creates) and may create
 // objects it never injects into (e.g. JPA entities).
-// The engine fills the injected slots only in objects of these classes and
-// also in the ones the program creates (e.g. objects returned from Spring @Bean methods).
 // It doesn't mean the class is put into slots, that's InjectedWith.
-// It may be abstract when the environment subclasses it at runtime (e.g. a Spring bean
+// ?class may be abstract when the environment subclasses it at runtime (e.g. a Spring bean
 // with @Lookup methods).
-// Spring: @Component classes, @SpringBootTest classes
-// Jakarta: JAX-RS resources and providers
-.decl InjectionTarget(?api:symbol, ?class:ClassType)
+// Spring: @Component classes (target = class), @Bean products (target = the method),
+//         @SpringBootTest classes (target = class)
+// Jakarta: CDI beans, JAX-RS resources and providers (target = class)
+.decl InjectionTarget(?api:symbol, ?target:symbol, ?class:ClassType)
+
+.decl IsInjectionTarget(?api:symbol, ?target:symbol)
+IsInjectionTarget(?api, ?target) :- InjectionTarget(?api, ?target, _).
 
 
 // A field the environment fills, in the objects of the injection targets that have it.
@@ -267,15 +304,16 @@ EnvironmentWarning(?api, "EntryPoint", ?method, "Not a method") :-
 .decl InjectedParam(?api:symbol, ?param:Var)
 
 
-// What the environment may put into a slot in the objects of a class it injects into,
-// after its own resolution logic (types, qualifiers, @Primary etc.).
-// The class is needed since a field declared once lives in the objects of every subclass
-// and may get something else in each (e.g. Spring uses generics as qualifiers,
-// so BaseService<R>.repo gets OwnerRepository in OwnerService and PetRepository in PetService).
+// What the environment may put into a slot in the objects of an injection target (?target,
+// InjectionTarget), after its own resolution logic (types, qualifiers, @Primary etc.).
+// Keyed by target, not by the slot's class: a field declared once lives in the objects of
+// every subclass and may get something else in each (e.g. Spring uses generics as qualifiers,
+// so BaseService<R>.repo gets OwnerRepository in OwnerService and PetRepository in PetService),
+// and two beans of one class may get different values (two XML <bean>s of one class).
 // Several tuples for one slot mean any of them.
 // Sources are defined by Source in patterns/registry.dl (class or interface, method, field).
 // A slot without tuples gets a mock of its type.
-.decl InjectedWith(?api:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+.decl InjectedWith(?api:symbol, ?target:symbol, ?slot:Slot, ?source:Source)
 
 
 // What the environment puts inside a holder slot (collection, map, array or wrapper).
@@ -288,7 +326,7 @@ EnvironmentWarning(?api, "EntryPoint", ?method, "Not a method") :-
 //     several HolderInjectedWith tuples are all in the holder together.
 // Spring: @Autowired List<Gateway>, Optional<Gateway>, ObjectProvider<Gateway>
 // Jakarta: @Inject Provider<Clock>
-.decl HolderInjectedWith(?api:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+.decl HolderInjectedWith(?api:symbol, ?target:symbol, ?slot:Slot, ?source:Source)
 
 
 
@@ -310,19 +348,19 @@ InjectedParam(?api, ?slot) :-
 // Each container fills the injection points (e.g. @Inject) scoped to it on every
 // class it injects into.
 InjectedField(?container, ?field) :-
-  InjectionTarget(?container, ?class),
+  InjectionTarget(?container, _, ?class),
   FieldOf(?field, ?class),
   InjectionPoint(_, ?container, ?field).
 
 InjectedParam(?container, ?param) :-
-  InjectionTarget(?container, ?class),
+  InjectionTarget(?container, _, ?class),
   ParamOf(?param, ?class),
   InjectionPoint(_, ?container, ?param).
 
 // Constructor parameters only when the container also creates the object,
 // since it doesn't call the constructor of objects the program creates (e.g. Spring @Bean results).
 InjectedParam(?container, ?param) :-
-  InjectionTarget(?container, ?class),
+  InjectionTarget(?container, _, ?class),
   EnvironmentCreatedType(?container, ?class),
   ConstructorOf(?ctor, ?class),
   FormalParam(_, ?ctor, ?param),
@@ -334,14 +372,14 @@ InjectedParam(?container, ?param) :-
 // Checks
 // --------------------------------------------------------------------------
 
-API_CHECK(InjectionTarget, ?class, (?api, ?class))
+API_CHECK(InjectionTarget, ?target, (?api, ?target, _))
 API_CHECK(InjectedField, ?field, (?api, ?field))
 API_CHECK(InjectedParam, ?param, (?api, ?param))
 API_CHECK(InjectedWith, ?slot, (?api, _, ?slot, _))
 API_CHECK(HolderInjectedWith, ?slot, (?api, _, ?slot, _))
 
 EnvironmentWarning(?api, "InjectionTarget", ?class, "Not a class") :-
-  InjectionTarget(?api, ?class),
+  InjectionTarget(?api, _, ?class),
   !isClassType(?class).
 
 EnvironmentWarning(?api, "InjectedField", ?field, "Not a field") :-
@@ -388,20 +426,26 @@ EnvironmentWarning(?api, "HolderInjectedWith", ?source, "Class or interface does
 // (its own InjectionTarget), so it never decides for the objects of another API.
 // Static fields belong to no object, so a file may fill one without injecting into
 // objects of its class (e.g. Guice requestStaticInjection).
-EnvironmentWarning(?api, "InjectedWith", ?class, "Class is not one this api injects into") :-
-  InjectedWith(?api, ?class, ?slot, _),
-  !InjectionTarget(?api, ?class),
+EnvironmentWarning(?api, "InjectedWith", ?target, "Target is not one this api injects into") :-
+  InjectedWith(?api, ?target, ?slot, _),
+  !IsInjectionTarget(?api, ?target),
   !Field_Modifier("static", ?slot).
 
-EnvironmentWarning(?api, "InjectedWith", ?slot, "Slot is not in the class") :-
-  InjectedWith(?api, ?class, ?slot, _),
-  !SlotOf(?slot, ?class).
+EnvironmentWarning(?api, "InjectedWith", ?slot, "Slot is not in the target's class") :-
+  InjectedWith(?api, ?target, ?slot, _),
+  !_TargetHasSlot(?api, ?target, ?slot).
 
-EnvironmentWarning(?api, "HolderInjectedWith", ?class, "Class is not one this api injects into") :-
-  HolderInjectedWith(?api, ?class, ?slot, _),
-  !InjectionTarget(?api, ?class),
+EnvironmentWarning(?api, "HolderInjectedWith", ?target, "Target is not one this api injects into") :-
+  HolderInjectedWith(?api, ?target, ?slot, _),
+  !IsInjectionTarget(?api, ?target),
   !Field_Modifier("static", ?slot).
 
-EnvironmentWarning(?api, "HolderInjectedWith", ?slot, "Slot is not in the class") :-
-  HolderInjectedWith(?api, ?class, ?slot, _),
-  !SlotOf(?slot, ?class).
+EnvironmentWarning(?api, "HolderInjectedWith", ?slot, "Slot is not in the target's class") :-
+  HolderInjectedWith(?api, ?target, ?slot, _),
+  !_TargetHasSlot(?api, ?target, ?slot).
+
+.decl _TargetHasSlot(?api:symbol, ?target:symbol, ?slot:Slot)
+_TargetHasSlot(?api, ?target, ?slot) :-
+  ( InjectedWith(?api, ?target, ?slot, _) ; HolderInjectedWith(?api, ?target, ?slot, _) ),
+  InjectionTarget(?api, ?target, ?class),
+  SlotOf(?slot, ?class).

@@ -234,7 +234,7 @@ DelegatedClass("jakarta-rest", ?container, ?class) :-
 // points (constructors, resource methods, provider callbacks and Application methods).
 
 EnvironmentCreatedType("jakarta-rest", ?class) :- JakartaRest_Component(?class).
-InjectionTarget("jakarta-rest", ?class) :- JakartaRest_Component(?class).
+InjectionTarget("jakarta-rest", ?class, ?class) :- JakartaRest_Component(?class).
 
 EntryPoint("jakarta-rest", ?ctor) :- JakartaRest_Constructor(?ctor, _).
 InjectedParam("jakarta-rest", ?param) :- JakartaRest_Constructor(?ctor, _), FormalParam(_, ?ctor, ?param).

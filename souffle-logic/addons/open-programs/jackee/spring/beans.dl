@@ -442,10 +442,17 @@ Spring_Created(?class) :- Spring_Bean(?class).
 Spring_Created(?class) :- DelegatedClass(_, "spring", ?class).
 
 .decl Spring_Target(?class:ClassType)
-Spring_Target(?class) :- Spring_Bean(?class).
-Spring_Target(?class) :- Spring_BeanMethodProduct(_, ?class).
-Spring_Target(?class) :- Spring_TestClass(?class).
-Spring_Target(?class) :- DelegatedClass(_, "spring", ?class).
+Spring_Target(?class) :- Spring_TargetOf(_, ?class).
+
+// The injection targets (patterns/ioc.dl InjectionTarget, contract C2): a bean class, a class
+// delegated to Spring and a test class are their own targets; a @Bean method is the target
+// for the objects of its product classes. Only these objects are injected, never other
+// objects of the same class the program creates.
+.decl Spring_TargetOf(?target:symbol, ?class:ClassType)
+Spring_TargetOf(?class, ?class) :- Spring_Bean(?class).
+Spring_TargetOf(?method, ?class) :- Spring_BeanMethodProduct(?method, ?class).
+Spring_TargetOf(?class, ?class) :- Spring_TestClass(?class).
+Spring_TargetOf(?class, ?class) :- DelegatedClass(_, "spring", ?class).
 
 // Classes with a bean definition in the bean factory: Spring's beans, @Bean products and
 // classes both delegated to Spring and registered in Spring's registry (e.g. Spring Data's
@@ -1347,7 +1354,7 @@ Spring_SingleChosen(?class, ?slot, ?source) :-
 EnvironmentCreatedType("spring", ?class) :- Spring_Created(?class).
 EnvironmentCreatedType("spring", ?class) :- Spring_ImportHelper(?class).
 
-InjectionTarget("spring", ?class) :- Spring_Target(?class).
+InjectionTarget("spring", ?target, ?class) :- Spring_TargetOf(?target, ?class).
 
 EntryPoint("spring", ?ctor) :- Spring_Constructor(?ctor, _).
 InjectedParam("spring", ?param) :- Spring_Constructor(?ctor, _), FormalParam(_, ?ctor, ?param).
@@ -1376,24 +1383,30 @@ InjectedParam("spring", ?param) :-
   !ConstructorOf(?method, _).
 
 // @Resource direct name hit (plus unnamed direct entries).
-InjectedWith("spring", ?class, ?slot, ?source) :- Spring_ResourceMatch(?class, ?slot, ?source).
-InjectedWith("spring", ?class, ?slot, ?source) :-
+// Resolution is per class (generics as qualifiers); each target of the class gets the result.
+InjectedWith("spring", ?target, ?slot, ?source) :-
+  Spring_ResourceMatch(?class, ?slot, ?source), Spring_TargetOf(?target, ?class).
+InjectedWith("spring", ?target, ?slot, ?source) :-
+  Spring_TargetOf(?target, ?class),
   Spring_HasResourceMatch(?class, ?slot),
   Spring_DirectCandidate(?class, ?slot, ?source),
   !Spring_IsNamedEntry(?source).
 
 // Direct slots (normal slots and direct holder fallbacks).
-InjectedWith("spring", ?class, ?slot, ?source) :-
+InjectedWith("spring", ?target, ?slot, ?source) :-
+  Spring_TargetOf(?target, ?class),
   Spring_SingleChosen(?class, ?slot, ?source),
   !Spring_HasHolderCandidate(?class, ?slot).
 
 // Single-bean wrapper holders (Optional, Provider, ObjectFactory).
-HolderInjectedWith("spring", ?class, ?slot, ?source) :-
+HolderInjectedWith("spring", ?target, ?slot, ?source) :-
+  Spring_TargetOf(?target, ?class),
   Spring_SingleChosen(?class, ?slot, ?source),
   Spring_HasHolderCandidate(?class, ?slot).
 
 // Multi-bean holders (arrays, Collection/Map interfaces, ObjectProvider).
-HolderInjectedWith("spring", ?class, ?slot, ?source) :-
+HolderInjectedWith("spring", ?target, ?slot, ?source) :-
+  Spring_TargetOf(?target, ?class),
   Spring_ResolvedAsMultiHolder(?class, ?slot),
   Spring_AfterQualifier(?class, ?slot, ?source).
 
