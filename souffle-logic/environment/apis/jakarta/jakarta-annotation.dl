@@ -1,0 +1,71 @@
+// ==========================================================================
+// Jakarta Annotations (JSR-250 / jakarta.annotation and javax.annotation):
+//
+// Phase 1 inputs only:
+// - @PostConstruct and @PreDestroy ask any supporting DI container to call the method.
+// - @Resource asks any supporting DI container to fill the field or
+//   single-parameter setter.
+// ==========================================================================
+
+
+Api("jakarta-annotation").
+ApiFamily("jakarta-annotation", "jakarta").
+
+
+
+
+// --------------------------------------------------------------------------
+// Annotations
+// --------------------------------------------------------------------------
+
+.decl JakartaAnnotation_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("jakarta-annotation", ?role, ?annotation) :-
+  JakartaAnnotation_Annotation(?role, ?annotation).
+
+JakartaAnnotation_Annotation("post-construct", ?annotation) :- JakartaOrJavaxName("annotation.PostConstruct", ?annotation).
+
+JakartaAnnotation_Annotation("pre-destroy", ?annotation) :- JakartaOrJavaxName("annotation.PreDestroy", ?annotation).
+
+JakartaAnnotation_Annotation("resource", ?annotation) :- JakartaOrJavaxName("annotation.Resource", ?annotation).
+
+// @ManagedBean (removed in Jakarta Annotations 3.0) and @Priority are published only:
+// how each container interprets them is the framework's job (spring.dl, spring-data.dl
+// and jakarta-cdi.dl read them from EnvironmentAnnotation).
+JakartaAnnotation_Annotation("managed-bean", ?annotation) :- JakartaOrJavaxName("annotation.ManagedBean", ?annotation).
+JakartaAnnotation_Annotation("priority", ?annotation) :- JakartaOrJavaxName("annotation.Priority", ?annotation).
+
+
+
+
+// --------------------------------------------------------------------------
+// Phase 1 (IoC inputs)
+// --------------------------------------------------------------------------
+
+// Jakarta: non-static no-arg @PostConstruct and @PreDestroy methods
+// (PostConstruct Javadoc; static ones are a Spring extra in spring.dl).
+LifecycleCallback("jakarta-annotation", ?container, ?method) :-
+  Supports(?container, "jakarta-annotation"),
+  ( JakartaAnnotation_Annotation("post-construct", ?ann)
+  ; JakartaAnnotation_Annotation("pre-destroy", ?ann) ),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  !FormalParam(_, ?method, _).
+
+
+// Jakarta: non-static @Resource fields.
+InjectionPoint("jakarta-annotation", ?container, ?field) :-
+  Supports(?container, "jakarta-annotation"),
+  JakartaAnnotation_Annotation("resource", ?ann),
+  FieldCarries(?field, ?ann),
+  !Field_Modifier("static", ?field).
+
+
+// Jakarta: the single parameter of a non-static @Resource method.
+InjectionPoint("jakarta-annotation", ?container, ?param) :-
+  Supports(?container, "jakarta-annotation"),
+  JakartaAnnotation_Annotation("resource", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  !ConstructorOf(?method, _),
+  FormalParam(0, ?method, ?param),
+  !FormalParam(1, ?method, _).

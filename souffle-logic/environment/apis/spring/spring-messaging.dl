@@ -1,0 +1,222 @@
+// ==========================================================================
+// Spring Messaging (Kafka, AMQP/RabbitMQ, JMS, STOMP/RSocket and Cloud Stream):
+//
+// Models listener and message-handler methods that Spring's messaging containers
+// invoke on beans when messages arrive from a broker, queue or STOMP endpoint.
+//
+// Sections:
+//   1. Annotations
+//   2. Phase 2 (IoC outputs)
+//   3. Taint sources, transfers and sinks
+// ==========================================================================
+
+
+Api("spring-messaging").
+ApiFamily("spring-messaging", "spring").
+
+
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations
+// --------------------------------------------------------------------------
+// Method-level listener annotations (including repeatable containers such as
+// @KafkaListeners) plus class-level Kafka/Rabbit listeners paired with
+// @KafkaHandler / @RabbitHandler methods.
+
+.decl SpringMessaging_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("spring-messaging", ?role, ?annotation) :-
+  SpringMessaging_Annotation(?role, ?annotation).
+
+// Method-level listeners (Kafka, RabbitMQ, JMS, STOMP/RSocket, legacy Cloud Stream).
+SpringMessaging_Annotation("listener-method", "org.springframework.kafka.annotation.KafkaListener").
+SpringMessaging_Annotation("listener-method", "org.springframework.kafka.annotation.KafkaListeners").
+SpringMessaging_Annotation("listener-method", "org.springframework.kafka.annotation.DltHandler").
+SpringMessaging_Annotation("listener-method", "org.springframework.amqp.rabbit.annotation.RabbitListener").
+SpringMessaging_Annotation("listener-method", "org.springframework.amqp.rabbit.annotation.RabbitListeners").
+SpringMessaging_Annotation("listener-method", "org.springframework.jms.annotation.JmsListener").
+SpringMessaging_Annotation("listener-method", "org.springframework.jms.annotation.JmsListeners").
+SpringMessaging_Annotation("listener-method", "org.springframework.messaging.handler.annotation.MessageMapping").
+SpringMessaging_Annotation("listener-method", "org.springframework.messaging.simp.annotation.SubscribeMapping").
+SpringMessaging_Annotation("listener-method", "org.springframework.messaging.handler.annotation.MessageExceptionHandler").
+SpringMessaging_Annotation("listener-method", "org.springframework.messaging.rsocket.annotation.ConnectMapping").
+SpringMessaging_Annotation("listener-method", "org.springframework.messaging.rsocket.service.RSocketExchange").
+SpringMessaging_Annotation("listener-method", "org.springframework.cloud.stream.annotation.StreamListener").
+
+// Class-level listeners whose handler methods carry @KafkaHandler / @RabbitHandler.
+SpringMessaging_Annotation("class-listener", "org.springframework.kafka.annotation.KafkaListener").
+SpringMessaging_Annotation("class-listener", "org.springframework.kafka.annotation.KafkaListeners").
+SpringMessaging_Annotation("class-listener", "org.springframework.amqp.rabbit.annotation.RabbitListener").
+SpringMessaging_Annotation("class-listener", "org.springframework.amqp.rabbit.annotation.RabbitListeners").
+SpringMessaging_Annotation("class-handler", "org.springframework.kafka.annotation.KafkaHandler").
+SpringMessaging_Annotation("class-handler", "org.springframework.amqp.rabbit.annotation.RabbitHandler").
+
+// Listener method parameter annotations bound from the message (Spring Messaging
+// "Annotated Controllers" / @MessageMapping method arguments).
+SpringMessaging_Annotation("message-param", "org.springframework.messaging.handler.annotation.Payload").
+SpringMessaging_Annotation("message-param", "org.springframework.messaging.handler.annotation.Header").
+SpringMessaging_Annotation("message-param", "org.springframework.messaging.handler.annotation.Headers").
+SpringMessaging_Annotation("message-param", "org.springframework.messaging.handler.annotation.DestinationVariable").
+
+// Listener method parameters bound from somewhere other than the message:
+// Spring Security's authenticated principal on STOMP handlers.
+SpringMessaging_Annotation("provided-param", "org.springframework.security.core.annotation.AuthenticationPrincipal").
+
+
+// Listener method argument types the container supplies itself; an unannotated
+// argument of any other type is the payload, the message or its headers.
+.decl SpringMessaging_ProvidedArgumentType(?type:ReferenceType)
+
+SpringMessaging_ProvidedArgumentType(?type) :- JakartaOrJavaxName("jms.Session", ?type).
+SpringMessaging_ProvidedArgumentType("org.springframework.kafka.support.Acknowledgment").
+SpringMessaging_ProvidedArgumentType("org.apache.kafka.clients.consumer.Consumer").
+SpringMessaging_ProvidedArgumentType("com.rabbitmq.client.Channel").
+SpringMessaging_ProvidedArgumentType("java.security.Principal").
+
+
+
+
+// --------------------------------------------------------------------------
+// 2. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+// Marks non-static listener and message-handler methods on concrete application
+// classes as entry points (walking superclasses and interfaces for both method
+// annotations and class-level Kafka/Rabbit listener annotations): ?method carries
+// the annotation, ?run is the method running on the class.
+
+.decl SpringMessaging_ListenerMethod(?method:Method, ?run:Method)
+
+SpringMessaging_ListenerMethod(?method, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  SpringMessaging_Annotation("listener-method", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+SpringMessaging_ListenerMethod(?method, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  basic.SubtypeOf(?class, ?listenerOwner),
+  SpringMessaging_Annotation("class-listener", ?classAnn),
+  TypeCarries(?listenerOwner, ?classAnn),
+  SpringMessaging_Annotation("class-handler", ?handlerAnn),
+  MethodCarries(?method, ?handlerAnn),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+EntryPoint("spring-messaging", ?run) :- SpringMessaging_ListenerMethod(_, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Taint sources, transfers and sinks
+// --------------------------------------------------------------------------
+// Published only when the information-flow addon is loaded (--information-flow),
+// which declares the Taint* relations (addons/information-flow/declarations.dl).
+// Entries use the owner name as label, so a leak row names the specification that
+// produced the taint and the one that consumed it.
+
+#ifdef INFORMATION_FLOW
+
+// Sources: what the container binds from an incoming message into listener
+// methods. Listeners have no caller in the analysed code, so the formal-parameter
+// sources mint a stand-in at the formal. Spring reads parameter annotations from
+// the running method and from the annotated method it overrides, so the formals
+// of both are consulted.
+.decl SpringMessaging_ListenerFormal(?index:number, ?run:Method, ?param:Var)
+
+SpringMessaging_ListenerFormal(?index, ?run, ?param) :-
+  SpringMessaging_ListenerMethod(_, ?run),
+  FormalParam(?index, ?run, ?param).
+
+SpringMessaging_ListenerFormal(?index, ?run, ?param) :-
+  SpringMessaging_ListenerMethod(?method, ?run),
+  FormalParam(?index, ?method, ?param).
+
+// Formals carrying a message-binding annotation.
+TaintSourceFormalParam("spring-messaging", ?index, ?run) :-
+  SpringMessaging_ListenerFormal(?index, ?run, ?param),
+  SpringMessaging_Annotation("message-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+// Unannotated formals are bound from the message too (the payload, the Message,
+// a ConsumerRecord or the headers), except the arguments the container supplies
+// itself: the provided-param annotations and the SpringMessaging_ProvidedArgumentType types.
+.decl SpringMessaging_ProvidedListenerFormal(?index:number, ?run:Method)
+
+SpringMessaging_ProvidedListenerFormal(?index, ?run) :-
+  SpringMessaging_ListenerFormal(?index, ?run, ?param),
+  SpringMessaging_Annotation("provided-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+SpringMessaging_ProvidedListenerFormal(?index, ?run) :-
+  SpringMessaging_ListenerFormal(?index, ?run, ?param),
+  Var_Type(?param, ?type),
+  SpringMessaging_ProvidedArgumentType(?provided),
+  basic.SubtypeOf(?type, ?provided).
+
+TaintSourceFormalParam("spring-messaging", ?index, ?run) :-
+  SpringMessaging_ListenerMethod(_, ?run),
+  FormalParam(?index, ?run, _),
+  !SpringMessaging_ProvidedListenerFormal(?index, ?run).
+
+// Transfers: a tainted message object taints what its accessors return. The
+// stand-in at a Message, ConsumerRecord or JMS message formal has no fields and
+// no concrete class, so without these the payload and headers would stay clean.
+// No type source for Message: application code builds outgoing messages too.
+TaintTransferBaseToReturn("<org.springframework.messaging.Message: java.lang.Object getPayload()>").
+TaintTransferBaseToReturn("<org.springframework.messaging.Message: org.springframework.messaging.MessageHeaders getHeaders()>").
+TaintTransferBaseToReturn("<org.springframework.amqp.core.Message: byte[] getBody()>").
+TaintTransferBaseToReturn("<org.springframework.amqp.core.Message: org.springframework.amqp.core.MessageProperties getMessageProperties()>").
+TaintTransferBaseToReturn("<org.apache.kafka.clients.consumer.ConsumerRecord: java.lang.Object key()>").
+TaintTransferBaseToReturn("<org.apache.kafka.clients.consumer.ConsumerRecord: java.lang.Object value()>").
+TaintTransferBaseToReturn("<org.apache.kafka.clients.consumer.ConsumerRecord: org.apache.kafka.common.header.Headers headers()>").
+
+// JMS message accessors, in both namespaces.
+.decl SpringMessaging_JmsAccessor(?suffix:symbol, ?signature:symbol)
+
+SpringMessaging_JmsAccessor("jms.TextMessage", "java.lang.String getText()").
+SpringMessaging_JmsAccessor("jms.MapMessage", "java.lang.String getString(java.lang.String)").
+SpringMessaging_JmsAccessor("jms.MapMessage", "java.lang.Object getObject(java.lang.String)").
+SpringMessaging_JmsAccessor("jms.ObjectMessage", "java.io.Serializable getObject()").
+SpringMessaging_JmsAccessor("jms.Message", "java.lang.Object getBody(java.lang.Class)").
+SpringMessaging_JmsAccessor("jms.Message", "java.lang.String getStringProperty(java.lang.String)").
+SpringMessaging_JmsAccessor("jms.Message", "java.lang.Object getObjectProperty(java.lang.String)").
+
+TaintTransferBaseToReturn(?method) :-
+  SpringMessaging_JmsAccessor(?suffix, ?signature),
+  JakartaOrJavaxMethod(?suffix, ?signature, ?method).
+
+// Sinks: the destination a message is sent to (topic, exchange and routing key,
+// queue name, STOMP destination and user). Request-controlled destinations let a
+// client publish to arbitrary topics or impersonate another user's queue. The
+// payload is not a sink: sending data is what the code is for. Every template has
+// many overloads, so a pattern per template family selects the ones that take the
+// destination first; the patterns are also recorded for the addon's diagnostics.
+.decl SpringMessaging_DestinationSinkPattern(?index:number, ?pattern:symbol)
+
+// Spring Messaging templates: (D destination, Message|Object payload, ...), the erased
+// destination being Object. The payload-first overloads take a MessagePostProcessor
+// second and are excluded.
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.messaging.core.(AbstractMessageSendingTemplate|AbstractMessagingTemplate): .* (send|convertAndSend|sendAndReceive|convertSendAndReceive)[(]java.lang.Object,(java.lang.Object|org.springframework.messaging.Message)[,)].*>").
+// STOMP: (String user, String destination, Object payload, ...).
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.messaging.simp.SimpMessagingTemplate: void convertAndSendToUser[(]java.lang.String,java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(1, "<org.springframework.messaging.simp.SimpMessagingTemplate: void convertAndSendToUser[(]java.lang.String,java.lang.String,.*>").
+// RabbitMQ: (String routingKey, ...) or (String exchange, String routingKey, ...).
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.amqp.rabbit.core.RabbitTemplate: .* (send|convertAndSend|convertSendAndReceive)[(]java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(1, "<org.springframework.amqp.rabbit.core.RabbitTemplate: .* (send|convertAndSend|convertSendAndReceive)[(]java.lang.String,java.lang.String,.*>").
+// JMS: (String destinationName, ...).
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.jms.core.JmsTemplate: .* (send|convertAndSend)[(]java.lang.String,.*>").
+// Kafka: (String topic, ...).
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.kafka.core.KafkaTemplate: .* send[(]java.lang.String,.*>").
+
+TaintPattern("TaintSinkActualParamPattern", ?pattern) :- SpringMessaging_DestinationSinkPattern(_, ?pattern).
+
+TaintSinkActualParam("spring-messaging", ?index, ?method) :-
+  SpringMessaging_DestinationSinkPattern(?index, ?pattern),
+  isMethod(?method),
+  match(?pattern, ?method).
+
+#endif // INFORMATION_FLOW

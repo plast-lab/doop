@@ -83,7 +83,7 @@ CustomQualifierAnnotation(?ann) :-
   !QualifierAnnotationType(?ann).
 BeanQualifier(?bean, ?q) :-
   ClassBean(?type, ?bean),
-  AnnotationValue("type", ?type, "org.springframework.beans.factory.annotation.Qualifier", "value", 0, ?q, _).
+  JackeeAnnotationValue("type", ?type, "org.springframework.beans.factory.annotation.Qualifier", "value", 0, ?q, _).
 BeanQualifier(?bean, cat("@", ?ann)) :-
   ClassBean(?type, ?bean),
   Type_Annotation(?type, ?ann),
@@ -845,14 +845,14 @@ ParamName(?param, ?name) :- ParamSourceNameOf(?param, ?name).
 ParamName(?param, "") :- DIParam(?param, _), !ParamHasName(?param).
 
 // A parameter's qualifier: @Qualifier("x") / @Named("x") on the parameter
-// (AnnotationValue("param", "<method>::parameter#<index>", ...)), or a custom
+// (JackeeAnnotationValue("param", "<method>::parameter#<index>", ...)), or a custom
 // qualifier annotation on it.
 .decl DIParamQualifier(?param:Var, ?q:symbol)
 DIParamQualifier(?param, ?q) :-
   DIParam(?param, _),
   FormalParam(?index, ?method, ?param),
   QualifierAnnotationType(?ann),
-  AnnotationValue("param", cat(?method, cat("::parameter#", to_string(?index))), ?ann, "value", 0, ?q, _).
+  JackeeAnnotationValue("param", cat(?method, cat("::parameter#", to_string(?index))), ?ann, "value", 0, ?q, _).
 DIParamQualifier(?param, cat("@", ?ann)) :-
   DIParam(?param, _),
   FormalParam(?index, ?method, ?param),

@@ -1,0 +1,290 @@
+// ==========================================================================
+// Jakarta WebSocket (jakarta.websocket and javax.websocket):
+//
+// Models what every WebSocket container (Tomcat, Jetty, Undertow, Tyrus) does:
+//   - creates annotated endpoints (@ServerEndpoint, @ClientEndpoint) and
+//     programmatic Endpoint subclasses via their no-arg constructor and asks
+//     the DI container to create and inject into them (Jakarta EE Platform spec);
+//   - calls @OnOpen, @OnMessage, @OnClose and @OnError lifecycle methods on
+//     annotated endpoints and Endpoint methods on programmatic ones;
+//   - creates Decoder, Encoder and Configurator helper classes named on
+//     @ServerEndpoint / @ClientEndpoint and calls their API methods.
+//
+// Sections:
+//   1. Annotations and API types
+//   2. Endpoints and helper classes
+//   3. Phase 1 and Phase 2 (IoC)
+//   4. Taint sources and sinks
+// ==========================================================================
+
+
+Api("jakarta-websocket").
+ApiFamily("jakarta-websocket", "jakarta").
+
+
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations and API types
+// --------------------------------------------------------------------------
+// Lookup tables for Jakarta/javax WebSocket annotations and base types.
+
+.decl JakartaWebSocket_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("jakarta-websocket", ?role, ?annotation) :-
+  JakartaWebSocket_Annotation(?role, ?annotation).
+
+JakartaWebSocket_Annotation("endpoint", ?ann) :- JakartaOrJavaxName("websocket.server.ServerEndpoint", ?ann).
+JakartaWebSocket_Annotation("endpoint", ?ann) :- JakartaOrJavaxName("websocket.ClientEndpoint", ?ann).
+
+JakartaWebSocket_Annotation("on-message", ?ann) :- JakartaOrJavaxName("websocket.OnMessage", ?ann).
+
+JakartaWebSocket_Annotation("callback", ?ann) :- JakartaWebSocket_Annotation("on-message", ?ann).
+JakartaWebSocket_Annotation("callback", ?ann) :-
+  ( ?name = "OnOpen" ; ?name = "OnClose" ; ?name = "OnError" ),
+  JakartaOrJavaxName(cat("websocket.", ?name), ?ann).
+
+// Path template variables bound to callback parameters.
+JakartaWebSocket_Annotation("path-param", ?ann) :- JakartaOrJavaxName("websocket.server.PathParam", ?ann).
+
+
+.decl JakartaWebSocket_EndpointBase(?type:ReferenceType)
+JakartaWebSocket_EndpointBase(?type) :- JakartaOrJavaxName("websocket.Endpoint", ?type).
+
+.decl JakartaWebSocket_AppConfigApi(?type:ReferenceType)
+JakartaWebSocket_AppConfigApi(?type) :- JakartaOrJavaxName("websocket.server.ServerApplicationConfig", ?type).
+
+.decl JakartaWebSocket_MessageHandlerApi(?type:ReferenceType)
+JakartaWebSocket_MessageHandlerApi(?type) :-
+  ( ?suffix = "websocket.MessageHandler$Whole"
+  ; ?suffix = "websocket.MessageHandler$Partial" ),
+  JakartaOrJavaxName(?suffix, ?type).
+
+.decl JakartaWebSocket_HelperApi(?type:ReferenceType)
+JakartaWebSocket_HelperApi(?type) :-
+  ( ?suffix = "websocket.Decoder"
+  ; ?suffix = "websocket.Decoder$Text"
+  ; ?suffix = "websocket.Decoder$Binary"
+  ; ?suffix = "websocket.Decoder$TextStream"
+  ; ?suffix = "websocket.Decoder$BinaryStream"
+  ; ?suffix = "websocket.Encoder"
+  ; ?suffix = "websocket.Encoder$Text"
+  ; ?suffix = "websocket.Encoder$Binary"
+  ; ?suffix = "websocket.Encoder$TextStream"
+  ; ?suffix = "websocket.Encoder$BinaryStream"
+  ; ?suffix = "websocket.server.ServerEndpointConfig$Configurator"
+  ; ?suffix = "websocket.ClientEndpointConfig$Configurator" ),
+  JakartaOrJavaxName(?suffix, ?type).
+
+
+
+
+// --------------------------------------------------------------------------
+// 2. Endpoints and helper classes
+// --------------------------------------------------------------------------
+// Identifies annotated endpoints, programmatic Endpoint subclasses and any
+// concrete Decoder, Encoder or Configurator classes listed on an endpoint.
+
+.decl JakartaWebSocket_AnnotatedEndpoint(?class:ClassType)
+
+JakartaWebSocket_AnnotatedEndpoint(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_Annotation("endpoint", ?ann),
+  TypeCarries(?class, ?ann).
+
+.decl JakartaWebSocket_ProgrammaticEndpoint(?class:ClassType)
+
+JakartaWebSocket_ProgrammaticEndpoint(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_EndpointBase(?base),
+  basic.SubtypeOf(?class, ?base).
+
+.decl JakartaWebSocket_Endpoint(?class:ClassType)
+
+JakartaWebSocket_Endpoint(?class) :- JakartaWebSocket_AnnotatedEndpoint(?class).
+JakartaWebSocket_Endpoint(?class) :- JakartaWebSocket_ProgrammaticEndpoint(?class).
+
+// Concrete Decoder, Encoder and Configurator classes named on @ServerEndpoint / @ClientEndpoint.
+.decl JakartaWebSocket_HelperClass(?class:ClassType)
+
+JakartaWebSocket_HelperClass(?class) :-
+  JakartaWebSocket_AnnotatedEndpoint(?endpoint),
+  JakartaWebSocket_Annotation("endpoint", ?ann),
+  ( ?el = "decoders" ; ?el = "encoders" ; ?el = "configurator" ),
+  TypeAnnotationValue(?endpoint, ?ann, ?el, _, "class", ?class, _),
+  ConcreteClassType(?class).
+
+
+
+
+// Concrete ServerApplicationConfig implementations discovered at startup.
+.decl JakartaWebSocket_AppConfig(?class:ClassType)
+
+JakartaWebSocket_AppConfig(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_AppConfigApi(?api),
+  basic.SubtypeOf(?class, ?api).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Phase 1 and Phase 2 (IoC)
+// --------------------------------------------------------------------------
+// Endpoints support DI (DelegatedClass) with a no-arg constructor fallback;
+// helpers (decoders, encoders and configurators) and ServerApplicationConfig
+// classes are instantiated directly; MessageHandler callbacks run on instances
+// created by application code inside Endpoint.onOpen.
+// Known limits: un-annotated overrides of @OnOpen/@OnMessage callbacks and
+// distinguishing anonymous Endpoint subclasses are not modelled here.
+
+DelegatedClass("jakarta-websocket", ?container, ?class) :-
+  Supports(?container, "jakarta-websocket"),
+  JakartaWebSocket_Endpoint(?class).
+
+EnvironmentCreatedType("jakarta-websocket", ?class) :- JakartaWebSocket_Endpoint(?class).
+EnvironmentCreatedType("jakarta-websocket", ?class) :- JakartaWebSocket_HelperClass(?class).
+EnvironmentCreatedType("jakarta-websocket", ?class) :- JakartaWebSocket_AppConfig(?class).
+
+EntryPoint("jakarta-websocket", ?ctor) :-
+  ( JakartaWebSocket_Endpoint(?class)
+  ; JakartaWebSocket_HelperClass(?class)
+  ; JakartaWebSocket_AppConfig(?class) ),
+  NoArgConstructor(?ctor, ?class).
+
+// Annotated endpoint callbacks (@OnOpen, @OnMessage, @OnClose and @OnError).
+EntryPoint("jakarta-websocket", ?run) :-
+  JakartaWebSocket_AnnotatedEndpoint(?class),
+  JakartaWebSocket_Annotation("callback", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+// Programmatic Endpoint methods (onOpen, onClose and onError).
+EntryPoint("jakarta-websocket", ?run) :-
+  JakartaWebSocket_ProgrammaticEndpoint(?class),
+  JakartaWebSocket_EndpointBase(?base),
+  ApiMethodRunOn(?base, ?class, ?run).
+
+// Programmatic MessageHandler.Whole / MessageHandler.Partial onMessage callbacks.
+EntryPoint("jakarta-websocket", ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_MessageHandlerApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run).
+
+// ServerApplicationConfig discovery callbacks (getEndpointConfigs, getAnnotatedEndpointClasses).
+EntryPoint("jakarta-websocket", ?run) :-
+  JakartaWebSocket_AppConfig(?class),
+  JakartaWebSocket_AppConfigApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run).
+
+// Decoder, Encoder and Configurator API callbacks.
+EntryPoint("jakarta-websocket", ?run) :-
+  JakartaWebSocket_HelperClass(?class),
+  JakartaWebSocket_HelperApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 4. Taint sources and sinks
+// --------------------------------------------------------------------------
+// Published only when the information-flow addon is loaded (--information-flow),
+// which declares the Taint* relations (addons/information-flow/declarations.dl).
+// Entries use the owner name as label, so a leak row names the specification that
+// produced the taint and the one that consumed it. Both namespaces are covered.
+
+#ifdef INFORMATION_FLOW
+
+// Sources: what the peer sends. Callbacks have no caller in the analysed code, so
+// the formal-parameter sources mint a stand-in at the formal, which is the shape the
+// addon provides for container-invoked entry points.
+
+// The message parameter of an @OnMessage method: the formal that is neither the
+// Session nor a @PathParam variable (WebSocket spec "Receiving messages"). The
+// boolean last-fragment flag is primitive and gets no stand-in.
+.decl JakartaWebSocket_BoundParam(?param:Var)
+
+JakartaWebSocket_BoundParam(?param) :-
+  JakartaWebSocket_Annotation("path-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+JakartaWebSocket_BoundParam(?param) :-
+  JakartaOrJavaxName("websocket.Session", ?session),
+  Var_Type(?param, ?session),
+  FormalParam(_, _, ?param).
+
+TaintSourceFormalParam("jakarta-websocket", ?index, ?method) :-
+  JakartaWebSocket_Annotation("on-message", ?ann),
+  MethodCarries(?method, ?ann),
+  FormalParam(?index, ?method, ?param),
+  !JakartaWebSocket_BoundParam(?param).
+
+// @PathParam variables on any callback: the path is chosen by the peer.
+TaintSourceFormalParam("jakarta-websocket", ?index, ?method) :-
+  JakartaWebSocket_Annotation("path-param", ?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+// Programmatic MessageHandler.Whole.onMessage(T) and Partial.onMessage(T, boolean):
+// the message is the first formal.
+TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_MessageHandlerApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run).
+
+// Decoder.decode(String / ByteBuffer / Reader / InputStream): the raw message
+// before it becomes the @OnMessage object. Any application decoder, listed on an
+// endpoint or registered programmatically.
+TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_HelperApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run),
+  Method_SimpleName(?run, "decode").
+
+// Configurator.checkOrigin(String): the Origin header of the handshake.
+TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_HelperApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run),
+  Method_SimpleName(?run, "checkOrigin").
+
+// The handshake request seen by Configurator.modifyHandshake: headers, query string
+// and parameters of the opening HTTP request.
+TaintSourceType("jakarta-websocket", ?type) :- JakartaOrJavaxName("websocket.server.HandshakeRequest", ?type).
+
+// The request-derived Session getters. Session itself is not a type source: it is
+// also the handle for sending, so tainting it would taint every value derived from
+// it (remote endpoints, ids, user properties).
+.decl JakartaWebSocket_SessionSourceSignature(?signature:symbol)
+
+JakartaWebSocket_SessionSourceSignature("java.net.URI getRequestURI()").
+JakartaWebSocket_SessionSourceSignature("java.lang.String getQueryString()").
+JakartaWebSocket_SessionSourceSignature("java.util.Map getPathParameters()").
+JakartaWebSocket_SessionSourceSignature("java.util.Map getRequestParameterMap()").
+
+TaintSourceReturn("jakarta-websocket", ?method) :-
+  JakartaWebSocket_SessionSourceSignature(?signature),
+  JakartaOrJavaxMethod("websocket.Session", ?signature, ?method).
+
+// Sinks: the URI a client container connects to (server-side request forgery).
+// Sending to the peer (RemoteEndpoint.sendText / sendBinary / sendObject) is what
+// an endpoint is for and is not a sink. The return type is namespaced, so the sinks
+// are written out per namespace.
+TaintSinkActualParam("jakarta-websocket", 1, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(java.lang.Object,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 1, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(java.lang.Class,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(jakarta.websocket.Endpoint,jakarta.websocket.ClientEndpointConfig,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(java.lang.Class,jakarta.websocket.ClientEndpointConfig,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 1, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(java.lang.Object,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 1, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(java.lang.Class,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(javax.websocket.Endpoint,javax.websocket.ClientEndpointConfig,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(java.lang.Class,javax.websocket.ClientEndpointConfig,java.net.URI)>").
+
+#endif // INFORMATION_FLOW

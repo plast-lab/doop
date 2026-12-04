@@ -1,0 +1,123 @@
+// ==========================================================================
+// Environment
+//
+// Models how external frameworks, standards and libraries interact with the
+// application program (registries, object creation, entry points, injection
+// and taint). Analysis engines include this file and read only the finished
+// pattern outputs.
+//
+//                     facts/ + basic/ + helpers
+//                                 │
+//              ┌──────────────────┴──────────────────┐
+//              ▼                                     ▼
+//      APIs: discovery                      APIs: direct outputs
+//      (standards via Supports,              (callbacks, entry points,
+//       extensions, containers)               standalone creation, taint)
+//              │                                     │
+//              ▼                                     │
+//      Phase 1: patterns/                            │
+//      (registry.dl, ioc.dl inputs)                  │
+//              │                                     │
+//              ▼                                     │
+//      APIs: resolution                              │
+//      (containers, may negate Phase 1)              │
+//              └──────────────────┬──────────────────┘
+//                                 ▼
+//                      Phase 2: patterns/ioc.dl
+//                      (finished outputs + auto rules)
+//                                 │
+//                           ┌─────┴─────┐
+//                           ▼           ▼
+//                       points-to   taint / ...
+//
+// Layout:
+//   patterns/        Shared software patterns:
+//                      registry.dl  Named object directories
+//                      ioc.dl       Inversion of Control
+//   annotations.dl   Annotation chains, annotation values and EnvironmentAnnotation.
+//   constructors.dl, members.dl, generics.dl, names.dl
+//                    Shared helpers over facts/ and basic/.
+//   apis/            Declarative API modules grouped by ecosystem (jakarta/, spring/, quarkus.dl, junit.dl).
+//
+// Rules:
+//   - Column 1 (?api) of every shared relation is the API module that produced the tuple.
+//   - API modules never read each other directly; they communicate through patterns/
+//     and static EnvironmentAnnotation lookup tables.
+// ==========================================================================
+
+
+
+// Declares an API module (e.g. "spring", "jakarta-inject").
+// Column 1 (?api) of every shared relation names the API module that produced that tuple.
+.decl Api(?name:symbol)
+
+// Groups related API modules under a shared family name (e.g. "jakarta", "spring")
+// so downstream queries can filter by ecosystem without string matching on Api names.
+.decl ApiFamily(?api:symbol, ?family:symbol)
+
+// Declares that ?api supports ?supported (e.g. Supports("spring", "jakarta-inject")).
+// Standalone standards do not know which framework is running, so they emit their
+// pattern facts for every ?api that supports them. Extensions that already know
+// their target write to it directly without using Supports.
+// Supports(A, B) and Supports(B, C) does not imply Supports(A, C).
+.decl Supports(?api:symbol, ?supported:symbol)
+
+// Tuples the pattern checks report as wrong, with their producing API.
+// The checks list such tuples in the output (EnvironmentWarning.csv) without failing,
+// so mistakes in API rules are visible.
+.decl EnvironmentWarning(?api:symbol, ?relation:symbol, ?value:symbol, ?warning:symbol)
+.output EnvironmentWarning
+
+// Reports the tuples of a shared relation whose producing API is not declared.
+// ?api must be named in args; value is the column the report shows.
+// e.g. API_CHECK(InjectedWith, ?slot, (?api, _, ?slot, _))
+#define API_CHECK(relation, value, args) \
+  EnvironmentWarning(?api, #relation, value, "Api not declared") :- \
+    relation args, \
+    !Api(?api).
+
+API_CHECK(ApiFamily, ?family, (?api, ?family))
+
+EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
+  ApiFamily(?api, "").
+
+
+
+// --- Patterns ---
+#include "patterns/registry.dl"
+#include "patterns/ioc.dl"
+
+
+
+// --- Helpers ---
+#include "annotations.dl"
+#include "constructors.dl"
+#include "members.dl"
+#include "generics.dl"
+#include "names.dl"
+
+
+
+// --- APIs ---
+// Including an API activates it.
+#include "apis/jakarta/jakarta-inject.dl"
+#include "apis/jakarta/jakarta-annotation.dl"
+#include "apis/jakarta/jakarta-servlet.dl"
+#include "apis/jakarta/jakarta-persistence.dl"
+#include "apis/jakarta/jakarta-rest.dl"
+#include "apis/jakarta/jakarta-validation.dl"
+#include "apis/jakarta/jakarta-websocket.dl"
+#include "apis/jakarta/jakarta-interceptors.dl"
+#include "apis/jakarta/jakarta-cdi.dl"
+
+#include "apis/spring/spring.dl"
+#include "apis/spring/spring-web.dl"
+#include "apis/spring/spring-boot.dl"
+#include "apis/spring/spring-data.dl"
+#include "apis/spring/spring-security.dl"
+#include "apis/spring/spring-aop.dl"
+#include "apis/spring/spring-messaging.dl"
+#include "apis/spring/spring-xml.dl"
+
+#include "apis/quarkus.dl"
+#include "apis/junit.dl"

@@ -1,0 +1,382 @@
+// ==========================================================================
+// Spring Web (Spring MVC, Spring 5.3 to 7.0):
+//
+// Request handler methods on controllers (including inherited and interface
+// mappings and Spring 5.3 class-level @RequestMapping), @ExceptionHandler /
+// @InitBinder / @ModelAttribute methods, structural web callbacks (including
+// OncePerRequestFilter / GenericFilterBean template hooks) and @ImportHttpServices
+// declarative HTTP client interfaces (Spring 7.0+).
+// ==========================================================================
+
+
+Api("spring-web").
+ApiFamily("spring-web", "spring").
+
+
+
+
+// --------------------------------------------------------------------------
+// Annotations, callback interfaces and filter template hooks
+// --------------------------------------------------------------------------
+
+.decl SpringWeb_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("spring-web", ?role, ?annotation) :-
+  SpringWeb_Annotation(?role, ?annotation).
+
+SpringWeb_Annotation("controller", "org.springframework.stereotype.Controller").
+SpringWeb_Annotation("controller-advice", "org.springframework.web.bind.annotation.ControllerAdvice").
+SpringWeb_Annotation("request-mapping", "org.springframework.web.bind.annotation.RequestMapping").
+SpringWeb_Annotation("advice-method", "org.springframework.web.bind.annotation.ExceptionHandler").
+SpringWeb_Annotation("advice-method", "org.springframework.web.bind.annotation.InitBinder").
+SpringWeb_Annotation("advice-method", "org.springframework.web.bind.annotation.ModelAttribute").
+SpringWeb_Annotation("http-exchange", "org.springframework.web.service.annotation.HttpExchange").
+SpringWeb_Annotation("import-http-services", "org.springframework.web.service.registry.ImportHttpServices").
+SpringWeb_Annotation("import-http-services-container", "org.springframework.web.service.registry.ImportHttpServices$Container").
+SpringWeb_Annotation("response-body", "org.springframework.web.bind.annotation.ResponseBody").
+
+// Handler method parameter annotations bound from the request (Spring MVC "Method Arguments").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.RequestParam").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.PathVariable").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.MatrixVariable").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.RequestHeader").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.CookieValue").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.RequestBody").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.RequestPart").
+SpringWeb_Annotation("request-param", "org.springframework.web.bind.annotation.ModelAttribute").
+
+// Handler method parameter annotations bound from somewhere other than the request:
+// session and request attributes, and Spring Security's authenticated principal and context.
+SpringWeb_Annotation("provided-param", "org.springframework.web.bind.annotation.SessionAttribute").
+SpringWeb_Annotation("provided-param", "org.springframework.web.bind.annotation.RequestAttribute").
+SpringWeb_Annotation("provided-param", "org.springframework.security.core.annotation.AuthenticationPrincipal").
+SpringWeb_Annotation("provided-param", "org.springframework.security.core.annotation.CurrentSecurityContext").
+
+
+// Handler method argument types the framework supplies itself (Spring MVC "Method
+// Arguments"); an unannotated argument of any other type is bound from the request.
+.decl SpringWeb_ProvidedArgumentType(?type:ReferenceType)
+
+SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.ServletRequest", ?type).
+SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.ServletResponse", ?type).
+SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.http.HttpSession", ?type).
+SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.http.PushBuilder", ?type).
+SpringWeb_ProvidedArgumentType("org.springframework.web.context.request.WebRequest").
+SpringWeb_ProvidedArgumentType("org.springframework.http.HttpMethod").
+SpringWeb_ProvidedArgumentType("java.io.OutputStream").
+SpringWeb_ProvidedArgumentType("java.io.Writer").
+SpringWeb_ProvidedArgumentType("java.security.Principal").
+SpringWeb_ProvidedArgumentType("java.util.Locale").
+SpringWeb_ProvidedArgumentType("java.util.TimeZone").
+SpringWeb_ProvidedArgumentType("java.time.ZoneId").
+SpringWeb_ProvidedArgumentType("java.util.Map").
+SpringWeb_ProvidedArgumentType("org.springframework.ui.Model").
+SpringWeb_ProvidedArgumentType("org.springframework.validation.Errors").
+SpringWeb_ProvidedArgumentType("org.springframework.web.bind.support.SessionStatus").
+SpringWeb_ProvidedArgumentType("org.springframework.web.util.UriComponentsBuilder").
+
+
+.decl SpringWeb_CallbackInterface(?iface:ReferenceType)
+
+SpringWeb_CallbackInterface("org.springframework.web.servlet.HandlerInterceptor").
+SpringWeb_CallbackInterface("org.springframework.web.servlet.AsyncHandlerInterceptor").
+SpringWeb_CallbackInterface("org.springframework.web.servlet.config.annotation.WebMvcConfigurer").
+SpringWeb_CallbackInterface("org.springframework.web.method.support.HandlerMethodArgumentResolver").
+SpringWeb_CallbackInterface("org.springframework.web.method.support.HandlerMethodReturnValueHandler").
+SpringWeb_CallbackInterface("org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdvice").
+SpringWeb_CallbackInterface("org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice").
+SpringWeb_CallbackInterface("org.springframework.web.context.ServletContextAware").
+SpringWeb_CallbackInterface("org.springframework.web.context.ServletConfigAware").
+
+
+// Specific template hooks on Spring's abstract servlet filter base classes
+// (avoids marking inherited utility getters/setters as entry points).
+.decl SpringWeb_FilterTemplateHook(?base:ReferenceType, ?methodName:symbol)
+
+SpringWeb_FilterTemplateHook("org.springframework.web.filter.OncePerRequestFilter", "doFilterInternal").
+SpringWeb_FilterTemplateHook("org.springframework.web.filter.OncePerRequestFilter", "doFilterNestedErrorDispatch").
+SpringWeb_FilterTemplateHook("org.springframework.web.filter.OncePerRequestFilter", "shouldNotFilter").
+SpringWeb_FilterTemplateHook("org.springframework.web.filter.OncePerRequestFilter", "shouldNotFilterAsyncDispatch").
+SpringWeb_FilterTemplateHook("org.springframework.web.filter.OncePerRequestFilter", "shouldNotFilterErrorDispatch").
+SpringWeb_FilterTemplateHook("org.springframework.web.filter.GenericFilterBean", "initFilterBean").
+
+
+
+
+// --------------------------------------------------------------------------
+// Controllers, advice, HTTP clients and entry points
+// --------------------------------------------------------------------------
+
+// Spring: concrete application classes carrying @Controller (or @RestController via chain),
+// or (Spring 5.3) a class-level @RequestMapping.
+.decl SpringWeb_Controller(?class:ClassType)
+
+SpringWeb_Controller(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  ( SpringWeb_Annotation("controller", ?ann)
+  ; SpringWeb_Annotation("request-mapping", ?ann) ),
+  TypeCarries(?class, ?ann).
+
+
+// Spring: @ControllerAdvice and @RestControllerAdvice classes.
+.decl SpringWeb_Advice(?class:ClassType)
+
+SpringWeb_Advice(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  SpringWeb_Annotation("controller-advice", ?ann),
+  TypeCarries(?class, ?ann).
+
+
+// Spring 7.0+: HTTP client interfaces registered as beans via @ImportHttpServices
+// (either listed explicitly in value/types, or scanned when basePackages/basePackageClasses
+// or an AbstractHttpServiceRegistrar subclass is present). Without a registrar, apps create
+// @HttpExchange proxies manually inside @Bean methods, so bare interfaces are not registered.
+.decl SpringWeb_HasHttpServiceScan()
+
+SpringWeb_HasHttpServiceScan() :-
+  SpringWeb_Annotation("import-http-services", ?ann),
+  ( ?el = "basePackages" ; ?el = "basePackageClasses" ),
+  TypeAnnotationValue(_, ?ann, ?el, _, _, _, _).
+
+SpringWeb_HasHttpServiceScan() :-
+  SpringWeb_Annotation("import-http-services-container", ?container),
+  TypeAnnotationValue(_, ?container, "value", _, "annotation", ?nested, _),
+  SpringWeb_Annotation("import-http-services", ?ann),
+  ( ?el = "basePackages" ; ?el = "basePackageClasses" ),
+  NestedAnnotationValue(?nested, ?ann, ?el, _, _, _, _).
+
+SpringWeb_HasHttpServiceScan() :-
+  ApplicationClass(?reg),
+  ConcreteClassType(?reg),
+  basic.SubtypeOf(?reg, "org.springframework.web.service.registry.AbstractHttpServiceRegistrar").
+
+
+.decl SpringWeb_HttpClientInterface(?iface:InterfaceType)
+
+SpringWeb_HttpClientInterface(?iface) :-
+  SpringWeb_Annotation("import-http-services", ?ann),
+  ( ?el = "value" ; ?el = "types" ),
+  TypeAnnotationValue(_, ?ann, ?el, _, "class", ?iface, _),
+  isInterfaceType(?iface).
+
+SpringWeb_HttpClientInterface(?iface) :-
+  SpringWeb_Annotation("import-http-services-container", ?container),
+  TypeAnnotationValue(_, ?container, "value", _, "annotation", ?nested, _),
+  SpringWeb_Annotation("import-http-services", ?ann),
+  ( ?el = "value" ; ?el = "types" ),
+  NestedAnnotationValue(?nested, ?ann, ?el, _, "class", ?iface, _),
+  isInterfaceType(?iface).
+
+SpringWeb_HttpClientInterface(?iface) :-
+  SpringWeb_HasHttpServiceScan(),
+  ApplicationClass(?iface),
+  isInterfaceType(?iface),
+  !basic.SubtypeOf(?iface, "java.lang.annotation.Annotation"),
+  basic.SubtypeOf(?iface, ?super),
+  isInterfaceType(?super),
+  SpringWeb_Annotation("http-exchange", ?ann),
+  ( TypeCarries(?super, ?ann)
+  ; ( Method_DeclaringType(?method, ?super), MethodCarries(?method, ?ann) ) ).
+
+
+// Proxied HTTP client interfaces are created at runtime and registered as beans.
+// Known limit: group#FQCN bean names and base-package filtering are not modelled here.
+EnvironmentCreatedType("spring-web", ?iface) :- SpringWeb_HttpClientInterface(?iface).
+RegistryEntry("spring-web", "spring", ?iface) :- SpringWeb_HttpClientInterface(?iface).
+
+
+// Spring: request handler methods on controllers (including Spring 6+/7+ server-side
+// @HttpExchange methods, which RequestMappingHandlerMapping handles alongside @RequestMapping).
+// MethodRunOn covers mappings inherited from superclasses and interfaces: ?method carries
+// the mapping, ?run is the method running on the controller.
+.decl SpringWeb_HandlerMethod(?method:Method, ?run:Method)
+
+SpringWeb_HandlerMethod(?method, ?run) :-
+  SpringWeb_Controller(?class),
+  ( SpringWeb_Annotation("request-mapping", ?ann)
+  ; SpringWeb_Annotation("http-exchange", ?ann) ),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+EntryPoint("spring-web", ?run) :- SpringWeb_HandlerMethod(_, ?run).
+
+
+// Spring: @ExceptionHandler, @InitBinder and @ModelAttribute methods on controllers
+// and @ControllerAdvice classes.
+EntryPoint("spring-web", ?run) :-
+  ( SpringWeb_Controller(?class) ; SpringWeb_Advice(?class) ),
+  SpringWeb_Annotation("advice-method", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+
+// Spring: structural web callbacks on concrete application classes.
+EntryPoint("spring-web", ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  SpringWeb_CallbackInterface(?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).
+
+// Spring: servlet filter template hooks on OncePerRequestFilter / GenericFilterBean subclasses.
+EntryPoint("spring-web", ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  SpringWeb_FilterTemplateHook(?base, ?name),
+  basic.SubtypeOf(?class, ?base),
+  Method_DeclaringType(?baseMethod, ?base),
+  Method_SimpleName(?baseMethod, ?name),
+  !Method_Modifier("private", ?baseMethod),
+  !Method_Modifier("static", ?baseMethod),
+  MethodRunOn(?baseMethod, ?class, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// Taint sources and sinks
+// --------------------------------------------------------------------------
+// Published only when the information-flow addon is loaded (--information-flow),
+// which declares the Taint* relations (addons/information-flow/declarations.dl).
+// Entries use the owner name as label, so a leak row names the specification that
+// produced the taint and the one that consumed it.
+
+#ifdef INFORMATION_FLOW
+
+// Sources: what Spring MVC binds from the request into handler methods. Handlers
+// have no caller in the analysed code, so the formal-parameter sources mint a
+// stand-in at the formal. Spring reads parameter annotations from the running
+// method and from the annotated interface or superclass method it overrides, so
+// the formals of both are consulted.
+.decl SpringWeb_HandlerFormal(?index:number, ?run:Method, ?param:Var)
+
+SpringWeb_HandlerFormal(?index, ?run, ?param) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  FormalParam(?index, ?run, ?param).
+
+SpringWeb_HandlerFormal(?index, ?run, ?param) :-
+  SpringWeb_HandlerMethod(?method, ?run),
+  FormalParam(?index, ?method, ?param).
+
+// Formals carrying a request-binding annotation.
+TaintSourceFormalParam("spring-web", ?index, ?run) :-
+  SpringWeb_HandlerFormal(?index, ?run, ?param),
+  SpringWeb_Annotation("request-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+// Unannotated formals are bound from the request too (simple types as @RequestParam,
+// other types as @ModelAttribute, HttpEntity and streams as the body), except the
+// arguments the framework supplies itself: the provided-param annotations and the
+// SpringWeb_ProvidedArgumentType types. The servlet request among those is the type
+// source of jakarta-servlet.
+.decl SpringWeb_ProvidedHandlerFormal(?index:number, ?run:Method)
+
+SpringWeb_ProvidedHandlerFormal(?index, ?run) :-
+  SpringWeb_HandlerFormal(?index, ?run, ?param),
+  SpringWeb_Annotation("provided-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+SpringWeb_ProvidedHandlerFormal(?index, ?run) :-
+  SpringWeb_HandlerFormal(?index, ?run, ?param),
+  Var_Type(?param, ?type),
+  SpringWeb_ProvidedArgumentType(?provided),
+  basic.SubtypeOf(?type, ?provided).
+
+TaintSourceFormalParam("spring-web", ?index, ?run) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  FormalParam(?index, ?run, _),
+  !SpringWeb_ProvidedHandlerFormal(?index, ?run).
+
+// Request objects of Spring's own: the request abstraction handed to interceptors,
+// argument resolvers and @InitBinder methods, uploaded files, and the WebFlux
+// request and exchange.
+TaintSourceType("spring-web", "org.springframework.web.context.request.WebRequest").
+TaintSourceType("spring-web", "org.springframework.web.multipart.MultipartFile").
+TaintSourceType("spring-web", "org.springframework.http.server.reactive.ServerHttpRequest").
+TaintSourceType("spring-web", "org.springframework.web.server.ServerWebExchange").
+
+// Sinks: positions where request-controlled data is a vulnerability.
+//   - RedirectView, AbstractUrlBasedView.setUrl, HttpHeaders.setLocation and
+//     ResponseEntity location: open redirect;
+//   - HttpHeaders.set / add and ResponseEntity header: header injection (name and value);
+//   - ModelAndView and the view name a handler returns: view name injection
+//     ("redirect:" and "forward:" prefixes, template expression evaluation);
+//   - ResourceLoader.getResource and the UrlResource / FileSystemResource constructors:
+//     path traversal and request forgery through "file:" and "http:" locations;
+//   - RestTemplate, RestClient and WebClient request URIs: server-side request forgery.
+// Response bodies are not sinks: returning request data is what a web API does.
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String,boolean)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String,boolean,boolean)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String,boolean,boolean,boolean)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.AbstractUrlBasedView: void setUrl(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void setLocation(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseEntity$HeadersBuilder: org.springframework.http.ResponseEntity$HeadersBuilder location(java.net.URI)>").
+
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void set(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: void set(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void add(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: void add(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseEntity$HeadersBuilder: org.springframework.http.ResponseEntity$HeadersBuilder header(java.lang.String,java.lang.String[])>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.ResponseEntity$HeadersBuilder: org.springframework.http.ResponseEntity$HeadersBuilder header(java.lang.String,java.lang.String[])>").
+
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,java.util.Map)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void setViewName(java.lang.String)>").
+
+// A String returned by a handler without @ResponseBody (on the method, its mapping
+// declaration or the controller, where @RestController carries it) is a view name.
+.decl SpringWeb_ResponseBodyHandler(?run:Method)
+
+SpringWeb_ResponseBodyHandler(?run) :-
+  SpringWeb_HandlerMethod(?method, ?run),
+  SpringWeb_Annotation("response-body", ?ann),
+  ( MethodCarries(?run, ?ann) ; MethodCarries(?method, ?ann) ).
+
+SpringWeb_ResponseBodyHandler(?run) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  Method_DeclaringType(?run, ?class),
+  SpringWeb_Annotation("response-body", ?ann),
+  TypeCarries(?class, ?ann).
+
+TaintSinkReturn("spring-web", ?run) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  Method_ReturnType(?run, "java.lang.String"),
+  !SpringWeb_ResponseBodyHandler(?run).
+
+// Spring itself loads resources everywhere (classpath scanning, banners, metadata)
+// from strings it read from jars and files, so these sinks fire only at application
+// call sites.
+TaintSinkActualParam("spring-web", 0, "<org.springframework.core.io.ResourceLoader: org.springframework.core.io.Resource getResource(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.core.io.UrlResource: void <init>(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.core.io.FileSystemResource: void <init>(java.lang.String)>").
+TaintSinkAppOnly("<org.springframework.core.io.ResourceLoader: org.springframework.core.io.Resource getResource(java.lang.String)>").
+TaintSinkAppOnly("<org.springframework.core.io.UrlResource: void <init>(java.lang.String)>").
+TaintSinkAppOnly("<org.springframework.core.io.FileSystemResource: void <init>(java.lang.String)>").
+
+// Every RestTemplate operation takes the URL as a String template or a URI first,
+// so one pattern covers them all. The pattern is also recorded for the addon's
+// diagnostics, as the addon's own pattern macros do.
+.decl SpringWeb_RestTemplateSinkPattern(?pattern:symbol)
+
+SpringWeb_RestTemplateSinkPattern("<org.springframework.web.client.RestTemplate: .* [a-zA-Z]+[(](java.lang.String|java.net.URI)[,)].*>").
+
+TaintPattern("TaintSinkActualParamPattern", ?pattern) :- SpringWeb_RestTemplateSinkPattern(?pattern).
+
+TaintSinkActualParam("spring-web", 0, ?method) :-
+  SpringWeb_RestTemplateSinkPattern(?pattern),
+  isMethod(?method),
+  match(?pattern, ?method).
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient: org.springframework.web.client.RestClient create(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.lang.String,java.util.Map)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient: org.springframework.web.reactive.function.client.WebClient create(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.lang.String,java.util.Map)>").
+
+#endif // INFORMATION_FLOW

@@ -1,0 +1,1729 @@
+// ==========================================================================
+// Jakarta CDI (Contexts and Dependency Injection, CDI 1.0 to 4.1 / 5.0):
+//
+// Models the Jakarta CDI specification (both javax.enterprise.* and
+// jakarta.enterprise.*) across Weld (WildFly, GlassFish, Payara, Open Liberty,
+// Helidon MP), Apache OpenWebBeans (TomEE) and Quarkus ArC (CDI Lite):
+//   - Bean discovery: bean-defining annotations (@NormalScope, @Dependent,
+//     @Stereotype, @Interceptor, @Decorator), @Inherited scopes, @Vetoed on
+//     classes and package-info, and beans.xml discovery modes (all, annotated,
+//     <trim/> and unconditional <scan><exclude>).
+//   - Managed beans, @Produces methods/fields (static and instance), @Disposes
+//     methods, @Observes / @ObservesAsync methods and @Decorator / @Delegate.
+//   - Typesafe resolution: @Typed restriction, generics.dl compatibility,
+//     @Any / @Default asymmetry (bean vs. injection point), @Named (including
+//     empty @Named on fields/params and CDI first-char-lowercase default names),
+//     custom qualifiers with @Nonbinding members, @Specializes disabling and
+//     qualifier/name inheritance, @Alternative / @Reserve enablement and
+//     highest-@Priority disambiguation, and Instance<T> / Provider<T> holders.
+//
+// Known limits:
+//   - Doop's XMLFactGenerator writes XMLNodeData only for <string> elements,
+//     so <alternatives><class> / <stereotype> text bodies in beans.xml are
+//     not available; when <alternatives> entries appear in beans.xml, matching
+//     alternatives are kept soundly alongside non-alternatives.
+//   - Runtime Portable Extensions (Extension) and Build-Compatible Extensions
+//     that programmatically register or veto beans cannot be seen statically.
+//   - Treated as a single flat bean archive (no EAR/WAR visibility boundaries).
+//   - Event.fire(...) payload flow waits for handed-over variable sources.
+//
+// Sections (one-way flow: facts -> Phase 1 -> Phase 2 resolution -> outputs):
+//   1. Annotations, API types and beans.xml descriptors
+//   2. Managed beans, @Produces, @Decorator, @Vetoed and @Specializes
+//   3. Bean names (@Named)
+//   4. Phase 1 (Registry and IoC inputs)
+//   5. Targets, enablement, constructors and slots
+//   6. Typesafe resolution
+//   7. Phase 2 (IoC outputs)
+//   8. Entry points
+// ==========================================================================
+
+
+Api("jakarta-cdi").
+ApiFamily("jakarta-cdi", "jakarta").
+
+// Jakarta EE standards hosted by a CDI container.
+Supports("jakarta-cdi", "jakarta-inject").
+Supports("jakarta-cdi", "jakarta-annotation").
+Supports("jakarta-cdi", "jakarta-persistence").
+Supports("jakarta-cdi", "jakarta-validation").
+Supports("jakarta-cdi", "jakarta-servlet").
+Supports("jakarta-cdi", "jakarta-rest").
+Supports("jakarta-cdi", "jakarta-websocket").
+Supports("jakarta-cdi", "jakarta-interceptors").
+
+
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations, API types and beans.xml descriptors
+// --------------------------------------------------------------------------
+// Static lookup tables for CDI 1.0–5.0 annotations, built-in scopes, holders
+// and beans.xml discovery settings (jakarta.* and javax.*).
+
+.decl JakartaCdi_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("jakarta-cdi", ?role, ?annotation) :-
+  JakartaCdi_Annotation(?role, ?annotation).
+
+// Meta-annotations and built-in scopes/stereotypes.
+JakartaCdi_Annotation("normal-scope", ?ann) :- JakartaOrJavaxName("enterprise.context.NormalScope", ?ann).
+JakartaCdi_Annotation("dependent", ?ann) :- JakartaOrJavaxName("enterprise.context.Dependent", ?ann).
+JakartaCdi_Annotation("singleton", ?ann) :- JakartaOrJavaxName("inject.Singleton", ?ann).
+JakartaCdi_Annotation("scope", ?ann) :- JakartaOrJavaxName("inject.Scope", ?ann).
+JakartaCdi_Annotation("stereotype", ?ann) :- JakartaOrJavaxName("enterprise.inject.Stereotype", ?ann).
+
+// Explicit built-in normal scopes and @Model so discovery still works if the CDI API jar
+// is missing from -l (where meta-annotations on ApplicationScoped etc. would be absent).
+JakartaCdi_Annotation("builtin-normal-scope", ?ann) :- JakartaOrJavaxName("enterprise.context.ApplicationScoped", ?ann).
+JakartaCdi_Annotation("builtin-normal-scope", ?ann) :- JakartaOrJavaxName("enterprise.context.RequestScoped", ?ann).
+JakartaCdi_Annotation("builtin-normal-scope", ?ann) :- JakartaOrJavaxName("enterprise.context.SessionScoped", ?ann).
+JakartaCdi_Annotation("builtin-normal-scope", ?ann) :- JakartaOrJavaxName("enterprise.context.ConversationScoped", ?ann).
+JakartaCdi_Annotation("builtin-stereotype", ?ann) :- JakartaOrJavaxName("enterprise.inject.Model", ?ann).
+
+// Bean definition, producers, disposers, observers, qualifiers and resolution annotations.
+JakartaCdi_Annotation("vetoed", ?ann) :- JakartaOrJavaxName("enterprise.inject.Vetoed", ?ann).
+JakartaCdi_Annotation("typed", ?ann) :- JakartaOrJavaxName("enterprise.inject.Typed", ?ann).
+JakartaCdi_Annotation("produces", ?ann) :- JakartaOrJavaxName("enterprise.inject.Produces", ?ann).
+JakartaCdi_Annotation("disposes", ?ann) :- JakartaOrJavaxName("enterprise.inject.Disposes", ?ann).
+JakartaCdi_Annotation("observes", ?ann) :- JakartaOrJavaxName("enterprise.event.Observes", ?ann).
+JakartaCdi_Annotation("observes-async", ?ann) :- JakartaOrJavaxName("enterprise.event.ObservesAsync", ?ann).
+JakartaCdi_Annotation("default", ?ann) :- JakartaOrJavaxName("enterprise.inject.Default", ?ann).
+JakartaCdi_Annotation("any", ?ann) :- JakartaOrJavaxName("enterprise.inject.Any", ?ann).
+JakartaCdi_Annotation("alternative", ?ann) :- JakartaOrJavaxName("enterprise.inject.Alternative", ?ann).
+JakartaCdi_Annotation("specializes", ?ann) :- JakartaOrJavaxName("enterprise.inject.Specializes", ?ann).
+JakartaCdi_Annotation("nonbinding", ?ann) :- JakartaOrJavaxName("enterprise.util.Nonbinding", ?ann).
+JakartaCdi_Annotation("decorator", ?ann) :- JakartaOrJavaxName("decorator.Decorator", ?ann).
+JakartaCdi_Annotation("delegate", ?ann) :- JakartaOrJavaxName("decorator.Delegate", ?ann).
+
+// CDI 5.0 additions (jakarta.* only; match nothing on older CDI versions).
+JakartaCdi_Annotation("reserve", "jakarta.enterprise.inject.Reserve").
+JakartaCdi_Annotation("eager", "jakarta.enterprise.context.Eager").
+JakartaCdi_Annotation("auto-close", "jakarta.enterprise.context.AutoClose").
+
+// Build-Compatible Extension phase annotations (CDI 4.0+ Lite + Full).
+JakartaCdi_Annotation("bce-phase", "jakarta.enterprise.inject.build.compatible.spi.Discovery").
+JakartaCdi_Annotation("bce-phase", "jakarta.enterprise.inject.build.compatible.spi.Enhancement").
+JakartaCdi_Annotation("bce-phase", "jakarta.enterprise.inject.build.compatible.spi.Registration").
+JakartaCdi_Annotation("bce-phase", "jakarta.enterprise.inject.build.compatible.spi.Synthesis").
+JakartaCdi_Annotation("bce-phase", "jakarta.enterprise.inject.build.compatible.spi.Validation").
+
+// Local wrappers for external EnvironmentAnnotation roles that are negated in Section 6d
+// (avoids negating EnvironmentAnnotation directly per annotations.dl).
+.decl JakartaCdi_NamedAnnotation(?ann:Annotation)
+JakartaCdi_NamedAnnotation(?ann) :- EnvironmentAnnotation("jakarta-inject", "named", ?ann).
+
+.decl JakartaCdi_AllAnnotation(?ann:Annotation)
+JakartaCdi_AllAnnotation(?ann) :- EnvironmentAnnotation("quarkus", "all", ?ann).
+
+// CDI Extension interfaces (excluded from managed bean discovery; invoked via ServiceProvider).
+.decl JakartaCdi_PortableExtensionInterface(?iface:ReferenceType)
+JakartaCdi_PortableExtensionInterface(?iface) :- JakartaOrJavaxName("enterprise.inject.spi.Extension", ?iface).
+
+.decl JakartaCdi_BuildCompatibleExtensionInterface(?iface:ReferenceType)
+JakartaCdi_BuildCompatibleExtensionInterface("jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension").
+
+.decl JakartaCdi_ExtensionInterface(?iface:ReferenceType)
+JakartaCdi_ExtensionInterface(?iface) :- JakartaCdi_PortableExtensionInterface(?iface).
+JakartaCdi_ExtensionInterface(?iface) :- JakartaCdi_BuildCompatibleExtensionInterface(?iface).
+
+// Built-in metadata parameter types that are not regular bean injection points.
+.decl JakartaCdi_ObserverMetadataType(?type:ReferenceType)
+JakartaCdi_ObserverMetadataType(?type) :- JakartaOrJavaxName("enterprise.inject.spi.EventMetadata", ?type).
+
+// Holder wrapper types for CDI programmatic/deferred lookup.
+.decl JakartaCdi_InstanceHolderType(?type:ReferenceType)
+JakartaCdi_InstanceHolderType(?type) :- JakartaOrJavaxName("enterprise.inject.Instance", ?type).
+JakartaCdi_InstanceHolderType(?type) :- JakartaOrJavaxName("inject.Provider", ?type).
+JakartaCdi_InstanceHolderType("io.quarkus.arc.InjectableInstance").
+
+// Primitive <-> wrapper pairs (CDI spec §5.2.4: primitives and wrapper types are identical).
+.decl JakartaCdi_PrimitiveWrapper(?prim:Type, ?wrap:Type)
+JakartaCdi_PrimitiveWrapper("boolean", "java.lang.Boolean").
+JakartaCdi_PrimitiveWrapper("byte", "java.lang.Byte").
+JakartaCdi_PrimitiveWrapper("short", "java.lang.Short").
+JakartaCdi_PrimitiveWrapper("int", "java.lang.Integer").
+JakartaCdi_PrimitiveWrapper("long", "java.lang.Long").
+JakartaCdi_PrimitiveWrapper("char", "java.lang.Character").
+JakartaCdi_PrimitiveWrapper("float", "java.lang.Float").
+JakartaCdi_PrimitiveWrapper("double", "java.lang.Double").
+
+// --- beans.xml parsing ---
+.decl JakartaCdi_BeansXmlNamespace(?ns:symbol)
+JakartaCdi_BeansXmlNamespace("").
+JakartaCdi_BeansXmlNamespace("http://java.sun.com/xml/ns/javaee").
+JakartaCdi_BeansXmlNamespace("http://xmlns.jcp.org/xml/ns/javaee").
+JakartaCdi_BeansXmlNamespace("https://jakarta.ee/xml/ns/jakartaee").
+
+.decl JakartaCdi_BeansXmlRoot(?file:symbol, ?root:symbol)
+JakartaCdi_BeansXmlRoot(?file, ?root) :-
+  XMLNode(?file, ?root, "-1", ?ns, "beans", _),
+  JakartaCdi_BeansXmlNamespace(?ns),
+  match(".*(meta-inf|web-inf)_beans\\.xml$", ?file).
+
+.decl JakartaCdi_XmlHasExplicitDiscoveryMode(?file:symbol)
+JakartaCdi_XmlHasExplicitDiscoveryMode(?file) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNodeAttribute(?file, ?root, _, "bean-discovery-mode", _, _).
+
+.decl JakartaCdi_XmlIsCdi4OrNewer(?file:symbol)
+JakartaCdi_XmlIsCdi4OrNewer(?file) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNodeAttribute(?file, ?root, _, "version", _, ?ver),
+  ( ?ver = "4.0" ; ?ver = "4.1" ; ?ver = "5.0" ).
+JakartaCdi_XmlIsCdi4OrNewer(?file) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNodeAttribute(?file, ?root, _, "schemaLocation", _, ?loc),
+  ( contains("beans_4_", ?loc) ; contains("beans_5_", ?loc) ).
+
+// Per-file discovery mode "all": explicit bean-discovery-mode="all", OR pre-CDI-4.0 empty
+// <beans> element (CDI 1.0–3.0 spec default; CDI 4.0+ changed empty beans.xml to "annotated").
+// Note: truly 0-byte beans.xml files are currently skipped by XMLFactGenerator's SAX parser.
+.decl JakartaCdi_XmlAllModeFile(?file:symbol)
+JakartaCdi_XmlAllModeFile(?file) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNodeAttribute(?file, ?root, _, "bean-discovery-mode", _, "all").
+JakartaCdi_XmlAllModeFile(?file) :-
+  JakartaCdi_BeansXmlRoot(?file, _),
+  !JakartaCdi_XmlHasExplicitDiscoveryMode(?file),
+  !JakartaCdi_XmlIsCdi4OrNewer(?file).
+
+// Per-file <trim/> in beans.xml (keeps classes with a BDA or any @Scope such as @Singleton).
+.decl JakartaCdi_XmlTrimFile(?file:symbol)
+JakartaCdi_XmlTrimFile(?file) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNode(?file, _, ?root, _, "trim", _).
+
+// Presence of <alternatives><class> or <alternatives><stereotype> in beans.xml
+// (text content is unavailable in Doop's XMLNodeData; used for sound fallback).
+.decl JakartaCdi_XmlHasAltClass()
+JakartaCdi_XmlHasAltClass() :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNode(?file, ?alt, ?root, _, "alternatives", _),
+  XMLNode(?file, _, ?alt, _, "class", _).
+
+.decl JakartaCdi_XmlHasAltStereotype()
+JakartaCdi_XmlHasAltStereotype() :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNode(?file, ?alt, ?root, _, "alternatives", _),
+  XMLNode(?file, _, ?alt, _, "stereotype", _).
+
+// Unconditional <scan><exclude name="..."/> filters (skips excludes with <if-*> conditions).
+.decl JakartaCdi_XmlExcludeConditional(?file:symbol, ?excl:symbol)
+JakartaCdi_XmlExcludeConditional(?file, ?excl) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNode(?file, ?scan, ?root, _, "scan", _),
+  XMLNode(?file, ?excl, ?scan, _, "exclude", _),
+  XMLNode(?file, _, ?excl, _, _, _).
+
+.decl JakartaCdi_XmlExcludePattern(?pattern:symbol)
+JakartaCdi_XmlExcludePattern(?pattern) :-
+  JakartaCdi_BeansXmlRoot(?file, ?root),
+  XMLNode(?file, ?scan, ?root, _, "scan", _),
+  XMLNode(?file, ?excl, ?scan, _, "exclude", _),
+  !JakartaCdi_XmlExcludeConditional(?file, ?excl),
+  XMLNodeAttribute(?file, ?excl, _, "name", _, ?pattern),
+  ?pattern != "".
+
+.decl JakartaCdi_XmlExcludedClass(?class:ClassType)
+// Exact class FQN.
+JakartaCdi_XmlExcludedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_XmlExcludePattern(?class).
+// Package and subpackages (pkg.**).
+JakartaCdi_XmlExcludedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_XmlExcludePattern(?pat),
+  strlen(?pat) > 3,
+  substr(?pat, strlen(?pat) - 3, 3) = ".**",
+  ?prefix = substr(?pat, 0, strlen(?pat) - 2),
+  strlen(?class) > strlen(?prefix),
+  substr(?class, 0, strlen(?prefix)) = ?prefix.
+// Direct package only (pkg.*).
+JakartaCdi_XmlExcludedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_XmlExcludePattern(?pat),
+  strlen(?pat) > 2,
+  substr(?pat, strlen(?pat) - 2, 2) = ".*",
+  !contains(".**", ?pat),
+  ?prefix = substr(?pat, 0, strlen(?pat) - 1),
+  TypeNameWithoutPackage(?class, ?simple),
+  strlen(?class) = strlen(?prefix) + strlen(?simple),
+  substr(?class, 0, strlen(?prefix)) = ?prefix.
+
+
+
+
+// --------------------------------------------------------------------------
+// 2. Managed beans, @Produces, @Decorator, @Vetoed and @Specializes
+// --------------------------------------------------------------------------
+// Discovers CDI managed beans, decorators, producer methods/fields and
+// @Specializes relationships (CDI spec §3.1–3.4, §4.3; Weld Beans.java;
+// OWB BeansDeployer.java). Bridge and synthetic methods are excluded.
+
+// Vetoed via @Vetoed on the class, @Vetoed on its package-info, or unconditional beans.xml exclude.
+.decl JakartaCdi_VetoedClass(?class:ClassType)
+JakartaCdi_VetoedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_Annotation("vetoed", ?ann),
+  Type_Annotation(?class, ?ann).
+JakartaCdi_VetoedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  TypeNameWithoutPackage(?class, ?simple),
+  strlen(?class) > strlen(?simple) + 1,
+  ?pkgInfo = cat(substr(?class, 0, strlen(?class) - strlen(?simple)), "package-info"),
+  JakartaCdi_Annotation("vetoed", ?ann),
+  Type_Annotation(?pkgInfo, ?ann).
+JakartaCdi_VetoedClass(?class) :-
+  JakartaCdi_XmlExcludedClass(?class).
+
+// A class has a valid CDI bean constructor: no-arg constructor OR @Inject constructor
+// (CDI spec §3.1.1: single parameterized constructor without @Inject is NOT valid in standard CDI).
+.decl JakartaCdi_HasInjectConstructor(?class:ClassType)
+JakartaCdi_HasInjectConstructor(?class) :-
+  ConstructorOf(?ctor, ?class),
+  EnvironmentAnnotation("jakarta-inject", "inject", ?ann),
+  MethodCarries(?ctor, ?ann).
+
+.decl JakartaCdi_HasBeanConstructor(?class:ClassType)
+JakartaCdi_HasBeanConstructor(?class) :- NoArgConstructor(_, ?class).
+JakartaCdi_HasBeanConstructor(?class) :- JakartaCdi_HasInjectConstructor(?class).
+
+// Excluded non-bean classes (enums, extensions, package-info, anonymous classes, interceptors, decorators).
+.decl JakartaCdi_ExcludedFromManagedBean(?class:ClassType)
+JakartaCdi_ExcludedFromManagedBean(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  basic.SubtypeOf(?class, "java.lang.Enum").
+JakartaCdi_ExcludedFromManagedBean(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_ExtensionInterface(?ext),
+  basic.SubtypeOf(?class, ?ext).
+JakartaCdi_ExcludedFromManagedBean(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  ( ?class = "package-info" ; match(".*\\.package-info$", ?class) ; match(".*\\$[0-9]+$", ?class) ).
+JakartaCdi_ExcludedFromManagedBean(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  EnvironmentAnnotation("jakarta-interceptors", "interceptor", ?ann),
+  TypeCarries(?class, ?ann).
+JakartaCdi_ExcludedFromManagedBean(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_Annotation("decorator", ?ann),
+  TypeCarries(?class, ?ann).
+
+.decl JakartaCdi_EligibleClass(?class:ClassType)
+JakartaCdi_EligibleClass(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaCdi_HasBeanConstructor(?class),
+  !JakartaCdi_VetoedClass(?class),
+  !JakartaCdi_ExcludedFromManagedBean(?class).
+
+// Bean-defining annotations (CDI spec §2.5.1): @NormalScope (built-in or custom),
+// @Dependent, and @Stereotype (including @Model). Note: @Singleton is a pseudo-scope
+// (@Scope) and is NOT a bean-defining annotation in standard CDI annotated mode.
+.decl JakartaCdi_HasBeanDefiningAnnotation(?class:ClassType)
+JakartaCdi_HasBeanDefiningAnnotation(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  ( JakartaCdi_Annotation("normal-scope", ?root)
+  ; JakartaCdi_Annotation("builtin-normal-scope", ?root)
+  ; JakartaCdi_Annotation("dependent", ?root)
+  ; JakartaCdi_Annotation("stereotype", ?root)
+  ; JakartaCdi_Annotation("builtin-stereotype", ?root) ),
+  TypeCarriesInherited(?class, ?root).
+
+// Any @Scope (including @Singleton) — used only for beans.xml <trim/>.
+.decl JakartaCdi_HasAnyScope(?class:ClassType)
+JakartaCdi_HasAnyScope(?class) :- JakartaCdi_HasBeanDefiningAnnotation(?class).
+JakartaCdi_HasAnyScope(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  ( JakartaCdi_Annotation("scope", ?root)
+  ; JakartaCdi_Annotation("singleton", ?root) ),
+  TypeCarriesInherited(?class, ?root).
+
+// Discovered CDI managed beans (per-file all/trim so one archive's <trim/> does not hide another's all-mode).
+.decl JakartaCdi_ManagedBean(?class:ClassType)
+JakartaCdi_ManagedBean(?class) :-
+  JakartaCdi_EligibleClass(?class),
+  JakartaCdi_HasBeanDefiningAnnotation(?class).
+JakartaCdi_ManagedBean(?class) :-
+  JakartaCdi_XmlAllModeFile(?file),
+  !JakartaCdi_XmlTrimFile(?file),
+  JakartaCdi_EligibleClass(?class).
+JakartaCdi_ManagedBean(?class) :-
+  JakartaCdi_XmlAllModeFile(?file),
+  JakartaCdi_XmlTrimFile(?file),
+  JakartaCdi_EligibleClass(?class),
+  JakartaCdi_HasAnyScope(?class).
+
+// CDI Full @Decorator classes (may be abstract; not registered as injectable beans).
+.decl JakartaCdi_Decorator(?class:ClassType)
+JakartaCdi_Decorator(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  JakartaCdi_Annotation("decorator", ?ann),
+  TypeCarries(?class, ?ann),
+  JakartaCdi_HasBeanConstructor(?class),
+  !JakartaCdi_VetoedClass(?class),
+  !basic.SubtypeOf(?class, "java.lang.Enum").
+
+// @Produces methods and fields declared directly on a managed bean (not inherited;
+// Weld AbstractBeanDeployer, OWB ProducerMethodBeansBuilder).
+// Bridge and synthetic methods are skipped (javac copies annotations onto bridge methods).
+.decl JakartaCdi_VetoedProducerMember(?member:Source)
+JakartaCdi_VetoedProducerMember(?method) :-
+  EnvironmentAnnotation("quarkus", "vetoed-producer", ?ann),
+  MethodCarries(?method, ?ann).
+JakartaCdi_VetoedProducerMember(?field) :-
+  EnvironmentAnnotation("quarkus", "vetoed-producer", ?ann),
+  FieldCarries(?field, ?ann).
+
+.decl JakartaCdi_ProducerMethod(?method:Method, ?declClass:ClassType)
+JakartaCdi_ProducerMethod(?method, ?declClass) :-
+  JakartaCdi_ManagedBean(?declClass),
+  Method_DeclaringType(?method, ?declClass),
+  !Method_Modifier("abstract", ?method),
+  !Method_Modifier("synthetic", ?method),
+  !Method_Modifier("bridge", ?method),
+  !ConstructorOf(?method, _),
+  JakartaCdi_Annotation("produces", ?ann),
+  MethodCarries(?method, ?ann),
+  !JakartaCdi_VetoedProducerMember(?method).
+
+.decl JakartaCdi_ProducerField(?field:Field, ?declClass:ClassType)
+JakartaCdi_ProducerField(?field, ?declClass) :-
+  JakartaCdi_ManagedBean(?declClass),
+  Field_DeclaringType(?field, ?declClass),
+  JakartaCdi_Annotation("produces", ?ann),
+  FieldCarries(?field, ?ann),
+  !JakartaCdi_VetoedProducerMember(?field).
+
+// @Specializes relationships (CDI Full §4.3): managed bean -> direct superclass,
+// and non-static @Produces method -> directly overridden @Produces method.
+.decl JakartaCdi_DirectSpecializes(?sub:Source, ?sup:Source)
+JakartaCdi_DirectSpecializes(?sub, ?sup) :-
+  JakartaCdi_ManagedBean(?sub),
+  JakartaCdi_Annotation("specializes", ?ann),
+  Type_Annotation(?sub, ?ann),
+  DirectSuperclass(?sub, ?sup),
+  JakartaCdi_ManagedBean(?sup).
+JakartaCdi_DirectSpecializes(?subM, ?supM) :-
+  JakartaCdi_ProducerMethod(?subM, ?subCls),
+  !Method_Modifier("static", ?subM),
+  JakartaCdi_Annotation("specializes", ?ann),
+  Method_Annotation(?subM, ?ann),
+  DirectSuperclass(?subCls, ?supCls),
+  JakartaCdi_ProducerMethod(?supM, ?supCls),
+  !Method_Modifier("static", ?supM),
+  Method_SimpleName(?subM, ?name),
+  Method_SimpleName(?supM, ?name),
+  Method_Descriptor(?subM, ?desc),
+  Method_Descriptor(?supM, ?desc).
+
+.decl JakartaCdi_Specializes(?sub:Source, ?sup:Source)
+JakartaCdi_Specializes(?sub, ?sup) :- JakartaCdi_DirectSpecializes(?sub, ?sup).
+JakartaCdi_Specializes(?sub, ?sup) :-
+  JakartaCdi_DirectSpecializes(?sub, ?mid),
+  JakartaCdi_Specializes(?mid, ?sup).
+
+// @Disposes methods declared directly on any class registered in "jakarta-cdi"
+// (covers both standard CDI managed beans and Quarkus @Singleton / unscoped producer classes;
+// ArC BeanDeployment.java:1283-1286).
+.decl JakartaCdi_DisposerMethod(?method:Method, ?declClass:ClassType, ?disposedParam:Var)
+JakartaCdi_DisposerMethod(?method, ?declClass, ?disposedParam) :-
+  RegistryEntry(_, "jakarta-cdi", ?declClass),
+  isClassType(?declClass),
+  Method_DeclaringType(?method, ?declClass),
+  !Method_Modifier("abstract", ?method),
+  !Method_Modifier("synthetic", ?method),
+  !Method_Modifier("bridge", ?method),
+  !ConstructorOf(?method, _),
+  FormalParam(_, ?method, ?disposedParam),
+  JakartaCdi_Annotation("disposes", ?ann),
+  ParamCarries(?disposedParam, ?ann).
+
+// @Observes / @ObservesAsync methods (non-static inherited via MethodRunOn unless overridden;
+// static declared directly on the bean).
+.decl JakartaCdi_ObserverMethod(?method:Method, ?eventParam:Var)
+JakartaCdi_ObserverMethod(?method, ?eventParam) :-
+  !Method_Modifier("abstract", ?method),
+  !Method_Modifier("synthetic", ?method),
+  !Method_Modifier("bridge", ?method),
+  !ConstructorOf(?method, _),
+  FormalParam(_, ?method, ?eventParam),
+  ( JakartaCdi_Annotation("observes", ?ann)
+  ; JakartaCdi_Annotation("observes-async", ?ann) ),
+  ParamCarries(?eventParam, ?ann).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Bean names (@Named)
+// --------------------------------------------------------------------------
+// CDI spec §3.1.5 / §3.3.8 / §3.4.5:
+//   - Managed bean default name: unqualified class name with ONLY the first
+//     character lowercased (URLService -> uRLService, not JavaBeans rule).
+//   - Producer method default name: JavaBeans getter property name (get/is)
+//     or the method name.
+//   - Producer field default name: exact field name.
+//   - Stereotypes carrying @Named (such as @Model) give an EL bean name in
+//     RegistryEntryName, NOT a @Named qualifier on the bean (CDI §2.7.1.3).
+
+.decl _JakartaCdi_Lower(?upper:symbol, ?lower:symbol)
+_JakartaCdi_Lower("A", "a"). _JakartaCdi_Lower("B", "b"). _JakartaCdi_Lower("C", "c"). _JakartaCdi_Lower("D", "d").
+_JakartaCdi_Lower("E", "e"). _JakartaCdi_Lower("F", "f"). _JakartaCdi_Lower("G", "g"). _JakartaCdi_Lower("H", "h").
+_JakartaCdi_Lower("I", "i"). _JakartaCdi_Lower("J", "j"). _JakartaCdi_Lower("K", "k"). _JakartaCdi_Lower("L", "l").
+_JakartaCdi_Lower("M", "m"). _JakartaCdi_Lower("N", "n"). _JakartaCdi_Lower("O", "o"). _JakartaCdi_Lower("P", "p").
+_JakartaCdi_Lower("Q", "q"). _JakartaCdi_Lower("R", "r"). _JakartaCdi_Lower("S", "s"). _JakartaCdi_Lower("T", "t").
+_JakartaCdi_Lower("U", "u"). _JakartaCdi_Lower("V", "v"). _JakartaCdi_Lower("W", "w"). _JakartaCdi_Lower("X", "x").
+_JakartaCdi_Lower("Y", "y"). _JakartaCdi_Lower("Z", "z").
+
+// Simple name of a class registered in "jakarta-cdi" (substring after last "$", else TypeNameWithoutPackage).
+.decl _JakartaCdi_ScanDollar(?type:ReferenceType, ?raw:symbol, ?pos:number)
+_JakartaCdi_ScanDollar(?type, ?raw, strlen(?raw) - 1) :-
+  RegistryEntry(_, "jakarta-cdi", ?type),
+  isClassOrInterfaceType(?type),
+  TypeNameWithoutPackage(?type, ?raw),
+  contains("$", ?raw),
+  strlen(?raw) > 0.
+_JakartaCdi_ScanDollar(?type, ?raw, ?pos - 1) :-
+  _JakartaCdi_ScanDollar(?type, ?raw, ?pos),
+  ?pos > 0,
+  substr(?raw, ?pos, 1) != "$".
+
+.decl _JakartaCdi_SimpleClassName(?type:ReferenceType, ?simple:symbol)
+_JakartaCdi_SimpleClassName(?type, ?raw) :-
+  RegistryEntry(_, "jakarta-cdi", ?type),
+  isClassOrInterfaceType(?type),
+  TypeNameWithoutPackage(?type, ?raw),
+  !contains("$", ?raw).
+_JakartaCdi_SimpleClassName(?type, ?simple) :-
+  _JakartaCdi_ScanDollar(?type, ?raw, ?pos),
+  substr(?raw, ?pos, 1) = "$",
+  ?simple = substr(?raw, ?pos + 1, strlen(?raw) - ?pos - 1).
+
+// Managed bean default name: lowercase ONLY the first character.
+.decl JakartaCdi_DefaultClassName(?type:ReferenceType, ?name:symbol)
+JakartaCdi_DefaultClassName(?type, ?name) :-
+  _JakartaCdi_SimpleClassName(?type, ?simple),
+  strlen(?simple) > 0,
+  _JakartaCdi_Lower(substr(?simple, 0, 1), ?lo),
+  ?name = cat(?lo, substr(?simple, 1, strlen(?simple) - 1)).
+JakartaCdi_DefaultClassName(?type, ?simple) :-
+  _JakartaCdi_SimpleClassName(?type, ?simple),
+  strlen(?simple) > 0,
+  !_JakartaCdi_Lower(substr(?simple, 0, 1), _).
+
+// Producer method getter property name (getFoo -> foo, isFoo -> foo; JavaBeans rule).
+.decl _JakartaCdi_GetterRaw(?method:Method, ?raw:symbol)
+_JakartaCdi_GetterRaw(?method, ?raw) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  Method_SimpleName(?method, ?mname),
+  strlen(?mname) > 3,
+  substr(?mname, 0, 3) = "get",
+  ?raw = substr(?mname, 3, strlen(?mname) - 3).
+_JakartaCdi_GetterRaw(?method, ?raw) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  Method_SimpleName(?method, ?mname),
+  strlen(?mname) > 2,
+  substr(?mname, 0, 2) = "is",
+  ?raw = substr(?mname, 2, strlen(?mname) - 2).
+
+.decl JakartaCdi_DefaultProducerMethodName(?method:Method, ?name:symbol)
+JakartaCdi_DefaultProducerMethodName(?method, ?raw) :-
+  _JakartaCdi_GetterRaw(?method, ?raw),
+  strlen(?raw) > 1,
+  _JakartaCdi_Lower(substr(?raw, 0, 1), _),
+  _JakartaCdi_Lower(substr(?raw, 1, 1), _).
+JakartaCdi_DefaultProducerMethodName(?method, ?name) :-
+  _JakartaCdi_GetterRaw(?method, ?raw),
+  strlen(?raw) > 0,
+  _JakartaCdi_Lower(substr(?raw, 0, 1), ?lo),
+  ( strlen(?raw) = 1 ; !_JakartaCdi_Lower(substr(?raw, 1, 1), _) ),
+  ?name = cat(?lo, substr(?raw, 1, strlen(?raw) - 1)).
+JakartaCdi_DefaultProducerMethodName(?method, ?raw) :-
+  _JakartaCdi_GetterRaw(?method, ?raw),
+  strlen(?raw) > 0,
+  !_JakartaCdi_Lower(substr(?raw, 0, 1), _).
+JakartaCdi_DefaultProducerMethodName(?method, ?mname) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  !_JakartaCdi_GetterRaw(?method, _),
+  Method_SimpleName(?method, ?mname).
+
+// Explicit @Named("...") value on a source (direct @Named qualifier only).
+.decl JakartaCdi_ExplicitNamedQualifier(?source:Source, ?name:symbol)
+JakartaCdi_ExplicitNamedQualifier(?cls, ?name) :-
+  JakartaCdi_ManagedBean(?cls),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  TypeAnnotationValue(?cls, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+JakartaCdi_ExplicitNamedQualifier(?method, ?name) :-
+  JakartaCdi_ProducerMethod(?method, _),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+JakartaCdi_ExplicitNamedQualifier(?field, ?name) :-
+  JakartaCdi_ProducerField(?field, _),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  FieldAnnotationValue(?field, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+
+// Direct @Named qualifier name on a source (used for @Inject @Named(...) matching).
+.decl JakartaCdi_DirectNamedQualifier(?source:Source, ?name:symbol)
+JakartaCdi_DirectNamedQualifier(?source, ?name) :-
+  JakartaCdi_ExplicitNamedQualifier(?source, ?name).
+JakartaCdi_DirectNamedQualifier(?cls, ?name) :-
+  JakartaCdi_ManagedBean(?cls),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  Type_Annotation(?cls, ?ann),
+  !JakartaCdi_ExplicitNamedQualifier(?cls, _),
+  JakartaCdi_DefaultClassName(?cls, ?name).
+JakartaCdi_DirectNamedQualifier(?method, ?name) :-
+  JakartaCdi_ProducerMethod(?method, _),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  Method_Annotation(?method, ?ann),
+  !JakartaCdi_ExplicitNamedQualifier(?method, _),
+  JakartaCdi_DefaultProducerMethodName(?method, ?name).
+JakartaCdi_DirectNamedQualifier(?field, ?name) :-
+  JakartaCdi_ProducerField(?field, _),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  Field_Annotation(?field, ?ann),
+  !JakartaCdi_ExplicitNamedQualifier(?field, _),
+  Field_SimpleName(?field, ?name).
+
+// Full EL bean name (includes @Named via stereotypes such as @Model and @Specializes inheritance).
+.decl JakartaCdi_BeanName(?source:Source, ?name:symbol)
+JakartaCdi_BeanName(?source, ?name) :- JakartaCdi_DirectNamedQualifier(?source, ?name).
+JakartaCdi_BeanName(?cls, ?name) :-
+  JakartaCdi_ManagedBean(?cls),
+  EnvironmentAnnotation("jakarta-inject", "named", ?named),
+  ( TypeCarries(?cls, ?named)
+  ; ( JakartaCdi_Annotation("builtin-stereotype", ?model), TypeCarries(?cls, ?model) ) ),
+  !JakartaCdi_DirectNamedQualifier(?cls, _),
+  JakartaCdi_DefaultClassName(?cls, ?name).
+JakartaCdi_BeanName(?method, ?name) :-
+  JakartaCdi_ProducerMethod(?method, _),
+  EnvironmentAnnotation("jakarta-inject", "named", ?named),
+  ( MethodCarries(?method, ?named)
+  ; ( JakartaCdi_Annotation("builtin-stereotype", ?model), MethodCarries(?method, ?model) ) ),
+  !JakartaCdi_DirectNamedQualifier(?method, _),
+  JakartaCdi_DefaultProducerMethodName(?method, ?name).
+JakartaCdi_BeanName(?field, ?name) :-
+  JakartaCdi_ProducerField(?field, _),
+  EnvironmentAnnotation("jakarta-inject", "named", ?named),
+  ( FieldCarries(?field, ?named)
+  ; ( JakartaCdi_Annotation("builtin-stereotype", ?model), FieldCarries(?field, ?model) ) ),
+  !JakartaCdi_DirectNamedQualifier(?field, _),
+  Field_SimpleName(?field, ?name).
+JakartaCdi_BeanName(?sub, ?name) :-
+  JakartaCdi_Specializes(?sub, ?sup),
+  JakartaCdi_BeanName(?sup, ?name).
+
+
+
+
+// --------------------------------------------------------------------------
+// 4. Phase 1 (Registry and IoC inputs)
+// --------------------------------------------------------------------------
+// Publishes CDI beans and names into the "jakarta-cdi" registry and marks
+// CDI-specific injection points (@Produces, @Disposes, @Observes extra params,
+// and @Delegate slots). Strictly independent of Phase 2 outputs.
+
+RegistryEntry("jakarta-cdi", "jakarta-cdi", ?cls) :- JakartaCdi_ManagedBean(?cls).
+RegistryEntry("jakarta-cdi", "jakarta-cdi", ?method) :- JakartaCdi_ProducerMethod(?method, _).
+RegistryEntry("jakarta-cdi", "jakarta-cdi", ?field) :- JakartaCdi_ProducerField(?field, _).
+
+RegistryEntryName("jakarta-cdi", "jakarta-cdi", ?source, ?name) :-
+  JakartaCdi_BeanName(?source, ?name).
+
+// All parameters of a @Produces method are injection points (CDI §3.3.2).
+InjectionPoint("jakarta-cdi", "jakarta-cdi", ?param) :-
+  JakartaCdi_ProducerMethod(?method, _),
+  FormalParam(_, ?method, ?param).
+
+// All parameters of a @Disposes method except the @Disposes parameter are injection points (CDI §3.5.2).
+InjectionPoint("jakarta-cdi", "jakarta-cdi", ?param) :-
+  JakartaCdi_DisposerMethod(?method, _, ?disposedParam),
+  FormalParam(_, ?method, ?param),
+  ?param != ?disposedParam.
+
+// All parameters of an @Observes / @ObservesAsync method except the event parameter
+// (and EventMetadata) are injection points (CDI §10.4.2).
+InjectionPoint("jakarta-cdi", "jakarta-cdi", ?param) :-
+  JakartaCdi_ObserverMethod(?method, ?eventParam),
+  FormalParam(_, ?method, ?param),
+  ?param != ?eventParam,
+  !JakartaCdi_IsEventMetadataSlot(?param).
+
+.decl JakartaCdi_IsEventMetadataSlot(?param:Var)
+JakartaCdi_IsEventMetadataSlot(?param) :-
+  JakartaCdi_ObserverMetadataType(?meta),
+  SlotType(?param, ?meta).
+
+// @Delegate fields and parameters on @Decorator classes (CDI Full §8.1.2).
+InjectionPoint("jakarta-cdi", "jakarta-cdi", ?field) :-
+  JakartaCdi_Decorator(?dec),
+  FieldOf(?field, ?dec),
+  !Field_Modifier("static", ?field),
+  JakartaCdi_Annotation("delegate", ?ann),
+  FieldCarries(?field, ?ann).
+InjectionPoint("jakarta-cdi", "jakarta-cdi", ?param) :-
+  JakartaCdi_Decorator(?dec),
+  ( ParamOf(?param, ?dec)
+  ; ( ConstructorOf(?ctor, ?dec), FormalParam(_, ?ctor, ?param) ) ),
+  JakartaCdi_Annotation("delegate", ?ann),
+  ParamCarries(?param, ?ann).
+
+
+
+
+// --------------------------------------------------------------------------
+// 5. Targets, enablement, constructors and slots
+// --------------------------------------------------------------------------
+// Reads Phase 1 inputs (including Quarkus extensions and delegated Jakarta
+// components) and computes which registered sources are enabled before
+// running typesafe resolution.
+
+// Declaring class of a producer registered in "jakarta-cdi" (covers both CDI and Quarkus producers).
+.decl JakartaCdi_ProducerDeclaringClass(?source:Source, ?declClass:ClassType)
+JakartaCdi_ProducerDeclaringClass(?method, ?declClass) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  Method_DeclaringType(?method, ?declClass).
+JakartaCdi_ProducerDeclaringClass(?field, ?declClass) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  Field_DeclaringType(?field, ?declClass).
+
+// Direct @Priority value on a source, via stereotype (CDI 4.0+), or via Quarkus @AlternativePriority.
+.decl JakartaCdi_OwnPriority(?source:Source, ?priority:number)
+JakartaCdi_OwnPriority(?cls, to_number(?val)) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  ( EnvironmentAnnotation("jakarta-annotation", "priority", ?ann)
+  ; EnvironmentAnnotation("quarkus", "alternative-priority", ?ann) ),
+  TypeAnnotationValue(?cls, ?ann, "value", _, "int", ?val, _).
+JakartaCdi_OwnPriority(?method, to_number(?val)) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  ( EnvironmentAnnotation("jakarta-annotation", "priority", ?ann)
+  ; EnvironmentAnnotation("quarkus", "alternative-priority", ?ann) ),
+  MethodAnnotationValue(?method, ?ann, "value", _, "int", ?val, _).
+JakartaCdi_OwnPriority(?field, to_number(?val)) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  ( EnvironmentAnnotation("jakarta-annotation", "priority", ?ann)
+  ; EnvironmentAnnotation("quarkus", "alternative-priority", ?ann) ),
+  FieldAnnotationValue(?field, ?ann, "value", _, "int", ?val, _).
+
+// Stereotype-declared @Priority (CDI 4.0+ §2.7.1.5), used when the bean declares no @Priority itself.
+.decl JakartaCdi_StereotypePriority(?source:Source, ?priority:number)
+JakartaCdi_StereotypePriority(?cls, to_number(?val)) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  Type_Annotation(?cls, ?direct),
+  CarriesAnnotation(?direct, ?st),
+  JakartaCdi_Annotation("stereotype", ?stRoot),
+  CarriesAnnotation(?st, ?stRoot),
+  EnvironmentAnnotation("jakarta-annotation", "priority", ?pAnn),
+  TypeAnnotationValue(?st, ?pAnn, "value", _, "int", ?val, _).
+JakartaCdi_StereotypePriority(?method, to_number(?val)) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  Method_Annotation(?method, ?direct),
+  CarriesAnnotation(?direct, ?st),
+  JakartaCdi_Annotation("stereotype", ?stRoot),
+  CarriesAnnotation(?st, ?stRoot),
+  EnvironmentAnnotation("jakarta-annotation", "priority", ?pAnn),
+  TypeAnnotationValue(?st, ?pAnn, "value", _, "int", ?val, _).
+JakartaCdi_StereotypePriority(?field, to_number(?val)) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  Field_Annotation(?field, ?direct),
+  CarriesAnnotation(?direct, ?st),
+  JakartaCdi_Annotation("stereotype", ?stRoot),
+  CarriesAnnotation(?st, ?stRoot),
+  EnvironmentAnnotation("jakarta-annotation", "priority", ?pAnn),
+  TypeAnnotationValue(?st, ?pAnn, "value", _, "int", ?val, _).
+
+// Effective @Priority for alternatives (own > stereotype > declaring class for producers; CDI 4.1 §5.1.2).
+.decl JakartaCdi_HasOwnPriority(?source:Source)
+JakartaCdi_HasOwnPriority(?source) :- JakartaCdi_OwnPriority(?source, _).
+
+.decl JakartaCdi_HasOwnOrStereoPriority(?source:Source)
+JakartaCdi_HasOwnOrStereoPriority(?source) :- JakartaCdi_HasOwnPriority(?source).
+JakartaCdi_HasOwnOrStereoPriority(?source) :- JakartaCdi_StereotypePriority(?source, _).
+
+.decl JakartaCdi_AlternativePriority(?source:Source, ?priority:number)
+JakartaCdi_AlternativePriority(?source, ?p) :- JakartaCdi_OwnPriority(?source, ?p).
+JakartaCdi_AlternativePriority(?source, ?p) :-
+  !JakartaCdi_HasOwnPriority(?source),
+  JakartaCdi_StereotypePriority(?source, ?p).
+JakartaCdi_AlternativePriority(?prod, ?p) :-
+  JakartaCdi_ProducerDeclaringClass(?prod, ?decl),
+  !JakartaCdi_HasOwnOrStereoPriority(?prod),
+  JakartaCdi_AlternativePriority(?decl, ?p).
+
+// @Alternative marking (direct, via stereotype, via Quarkus @AlternativePriority,
+// or producer declared on an @Alternative class; CDI §5.2.2).
+.decl JakartaCdi_IsDirectAlternative(?source:Source)
+JakartaCdi_IsDirectAlternative(?cls) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  ( JakartaCdi_Annotation("alternative", ?ann)
+  ; EnvironmentAnnotation("quarkus", "alternative-priority", ?ann) ),
+  TypeCarries(?cls, ?ann).
+JakartaCdi_IsDirectAlternative(?method) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  ( JakartaCdi_Annotation("alternative", ?ann)
+  ; EnvironmentAnnotation("quarkus", "alternative-priority", ?ann) ),
+  MethodCarries(?method, ?ann).
+JakartaCdi_IsDirectAlternative(?field) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  ( JakartaCdi_Annotation("alternative", ?ann)
+  ; EnvironmentAnnotation("quarkus", "alternative-priority", ?ann) ),
+  FieldCarries(?field, ?ann).
+
+.decl JakartaCdi_IsStereotypeAlternative(?source:Source)
+JakartaCdi_IsStereotypeAlternative(?cls) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  Type_Annotation(?cls, ?direct),
+  JakartaCdi_Annotation("alternative", ?alt),
+  ?direct != ?alt,
+  CarriesAnnotation(?direct, ?alt).
+JakartaCdi_IsStereotypeAlternative(?method) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  Method_Annotation(?method, ?direct),
+  JakartaCdi_Annotation("alternative", ?alt),
+  ?direct != ?alt,
+  CarriesAnnotation(?direct, ?alt).
+JakartaCdi_IsStereotypeAlternative(?field) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  Field_Annotation(?field, ?direct),
+  JakartaCdi_Annotation("alternative", ?alt),
+  ?direct != ?alt,
+  CarriesAnnotation(?direct, ?alt).
+
+.decl JakartaCdi_IsAlternative(?source:Source)
+JakartaCdi_IsAlternative(?source) :- JakartaCdi_IsDirectAlternative(?source).
+JakartaCdi_IsAlternative(?prod) :-
+  JakartaCdi_ProducerDeclaringClass(?prod, ?decl),
+  JakartaCdi_IsDirectAlternative(?decl).
+
+// Globally enabled alternatives (via @Priority or @AlternativePriority) vs. potentially
+// beans.xml-enabled alternatives (where XMLFactGenerator omits <class>/<stereotype> text).
+.decl JakartaCdi_GloballyEnabledAlternative(?source:Source)
+JakartaCdi_GloballyEnabledAlternative(?source) :-
+  JakartaCdi_IsAlternative(?source),
+  JakartaCdi_AlternativePriority(?source, _).
+
+.decl JakartaCdi_XmlPotentiallyEnabledAlternative(?source:Source)
+JakartaCdi_XmlPotentiallyEnabledAlternative(?source) :-
+  JakartaCdi_IsAlternative(?source),
+  !JakartaCdi_GloballyEnabledAlternative(?source),
+  JakartaCdi_XmlHasAltClass().
+JakartaCdi_XmlPotentiallyEnabledAlternative(?source) :-
+  JakartaCdi_IsStereotypeAlternative(?source),
+  !JakartaCdi_GloballyEnabledAlternative(?source),
+  JakartaCdi_XmlHasAltStereotype().
+
+.decl JakartaCdi_IsDisabledAlternative(?source:Source)
+JakartaCdi_IsDisabledAlternative(?source) :-
+  JakartaCdi_IsAlternative(?source),
+  !JakartaCdi_GloballyEnabledAlternative(?source),
+  !JakartaCdi_XmlPotentiallyEnabledAlternative(?source).
+
+// CDI 5.0 @Reserve and Quarkus @DefaultBean fallback beans.
+// Reserve producers do NOT inherit priority from their declaring class (CDI 5.0 §5.1.2; ArC Beans.java).
+.decl JakartaCdi_IsDefaultBean(?source:Source)
+JakartaCdi_IsDefaultBean(?cls) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  EnvironmentAnnotation("quarkus", "default-bean", ?ann),
+  TypeCarries(?cls, ?ann).
+JakartaCdi_IsDefaultBean(?method) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  EnvironmentAnnotation("quarkus", "default-bean", ?ann),
+  MethodCarries(?method, ?ann).
+JakartaCdi_IsDefaultBean(?field) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  EnvironmentAnnotation("quarkus", "default-bean", ?ann),
+  FieldCarries(?field, ?ann).
+
+.decl JakartaCdi_IsReserveOnly(?source:Source)
+JakartaCdi_IsReserveOnly(?cls) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_Annotation("reserve", ?ann),
+  TypeCarries(?cls, ?ann).
+JakartaCdi_IsReserveOnly(?method) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  JakartaCdi_Annotation("reserve", ?ann),
+  MethodCarries(?method, ?ann).
+JakartaCdi_IsReserveOnly(?field) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  JakartaCdi_Annotation("reserve", ?ann),
+  FieldCarries(?field, ?ann).
+
+.decl JakartaCdi_IsReserve(?source:Source)
+JakartaCdi_IsReserve(?source) :- JakartaCdi_IsDefaultBean(?source).
+JakartaCdi_IsReserve(?source) :- JakartaCdi_IsReserveOnly(?source).
+
+// Reserve priority: own > stereotype > 0 for @DefaultBean (@Reserve without priority is disabled).
+.decl JakartaCdi_ReservePriority(?source:Source, ?priority:number)
+JakartaCdi_ReservePriority(?source, ?p) :-
+  JakartaCdi_IsReserve(?source),
+  JakartaCdi_OwnPriority(?source, ?p).
+JakartaCdi_ReservePriority(?source, ?p) :-
+  JakartaCdi_IsReserve(?source),
+  !JakartaCdi_HasOwnPriority(?source),
+  JakartaCdi_StereotypePriority(?source, ?p).
+JakartaCdi_ReservePriority(?source, 0) :-
+  JakartaCdi_IsDefaultBean(?source),
+  !JakartaCdi_HasOwnOrStereoPriority(?source).
+
+.decl JakartaCdi_IsDisabledReserve(?source:Source)
+JakartaCdi_IsDisabledReserve(?source) :-
+  JakartaCdi_IsReserveOnly(?source),
+  !JakartaCdi_IsDefaultBean(?source),
+  !JakartaCdi_ReservePriority(?source, _).
+
+// Conditional beans (e.g. Quarkus @IfBuildProfile / @IfBuildProperty / @LookupIfProperty)
+// may be absent at runtime, so they must never suppress @DefaultBean/@Reserve fallbacks.
+.decl JakartaCdi_IsConditional(?source:Source)
+JakartaCdi_IsConditional(?cls) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  EnvironmentAnnotation("quarkus", "conditional", ?ann),
+  TypeCarries(?cls, ?ann).
+JakartaCdi_IsConditional(?method) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  EnvironmentAnnotation("quarkus", "conditional", ?ann),
+  MethodCarries(?method, ?ann).
+JakartaCdi_IsConditional(?field) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  EnvironmentAnnotation("quarkus", "conditional", ?ann),
+  FieldCarries(?field, ?ann).
+JakartaCdi_IsConditional(?prod) :-
+  JakartaCdi_ProducerDeclaringClass(?prod, ?decl),
+  JakartaCdi_IsConditional(?decl).
+
+// Specialization disables the specialized bean only when the specializing bean is enabled.
+.decl JakartaCdi_DisabledBySpecializes(?sup:Source)
+JakartaCdi_DisabledBySpecializes(?sup) :-
+  JakartaCdi_Specializes(?sub, ?sup),
+  !JakartaCdi_IsDisabledAlternative(?sub),
+  !JakartaCdi_IsDisabledReserve(?sub).
+
+// Producers on a disabled declaring bean are also disabled.
+.decl JakartaCdi_DisabledProducerByOwner(?prod:Source)
+JakartaCdi_DisabledProducerByOwner(?prod) :-
+  JakartaCdi_ProducerDeclaringClass(?prod, ?decl),
+  ( JakartaCdi_IsDisabledAlternative(?decl)
+  ; JakartaCdi_IsDisabledReserve(?decl)
+  ; JakartaCdi_DisabledBySpecializes(?decl) ).
+
+// Enabled registered sources participating in CDI typesafe resolution.
+.decl JakartaCdi_EnabledSource(?source:Source)
+JakartaCdi_EnabledSource(?source) :-
+  RegistryEntry(_, "jakarta-cdi", ?source),
+  !JakartaCdi_IsDisabledAlternative(?source),
+  !JakartaCdi_IsDisabledReserve(?source),
+  !JakartaCdi_DisabledBySpecializes(?source),
+  !JakartaCdi_DisabledProducerByOwner(?source).
+
+// Classes created and injected by CDI: enabled class beans, delegated Jakarta components
+// (JPA listeners/converters, validators, servlets, REST resources/providers, WebSocket
+// endpoints, interceptors, Quarkus components) and @Decorator classes.
+.decl JakartaCdi_Target(?class:ClassType)
+JakartaCdi_Target(?class) :-
+  JakartaCdi_EnabledSource(?class),
+  isClassType(?class).
+JakartaCdi_Target(?class) :-
+  DelegatedClass(_, "jakarta-cdi", ?class),
+  isClassType(?class),
+  !JakartaCdi_IsDisabledAlternative(?class),
+  !JakartaCdi_IsDisabledReserve(?class),
+  !JakartaCdi_DisabledBySpecializes(?class).
+JakartaCdi_Target(?class) :-
+  JakartaCdi_Decorator(?class).
+
+// Bean constructor selection (CDI §3.7.1):
+//   1. Constructor with injected parameters (@Inject, or Quarkus single-param ctor via InjectionPoint);
+//   2. Else the no-arg constructor (any visibility).
+.decl JakartaCdi_InjectedConstructor(?class:ClassType, ?ctor:Method)
+JakartaCdi_InjectedConstructor(?class, ?ctor) :-
+  JakartaCdi_Target(?class),
+  ConstructorOf(?ctor, ?class),
+  FormalParam(_, ?ctor, ?param),
+  InjectionPoint(_, "jakarta-cdi", ?param).
+JakartaCdi_InjectedConstructor(?class, ?ctor) :-
+  JakartaCdi_Target(?class),
+  ConstructorOf(?ctor, ?class),
+  EnvironmentAnnotation("jakarta-inject", "inject", ?ann),
+  MethodCarries(?ctor, ?ann).
+
+.decl JakartaCdi_BeanConstructor(?class:ClassType, ?ctor:Method)
+JakartaCdi_BeanConstructor(?class, ?ctor) :-
+  JakartaCdi_InjectedConstructor(?class, ?ctor).
+JakartaCdi_BeanConstructor(?class, ?ctor) :-
+  JakartaCdi_Target(?class),
+  !JakartaCdi_InjectedConstructor(?class, _),
+  NoArgConstructor(?ctor, ?class).
+
+// Slots to resolve on each CDI target class.
+.decl JakartaCdi_Slot(?class:ClassType, ?slot:Slot)
+JakartaCdi_Slot(?class, ?field) :-
+  JakartaCdi_Target(?class),
+  FieldOf(?field, ?class),
+  InjectionPoint(_, "jakarta-cdi", ?field).
+JakartaCdi_Slot(?class, ?param) :-
+  JakartaCdi_Target(?class),
+  ParamOf(?param, ?class),
+  InjectionPoint(_, "jakarta-cdi", ?param).
+JakartaCdi_Slot(?class, ?param) :-
+  JakartaCdi_BeanConstructor(?class, ?ctor),
+  FormalParam(_, ?ctor, ?param),
+  InjectionPoint(_, "jakarta-cdi", ?param).
+
+
+
+
+// --------------------------------------------------------------------------
+// 6. Typesafe resolution
+// --------------------------------------------------------------------------
+// Models CDI §5.2 (Weld AbstractTypeSafeBeanResolver, OWB InjectionResolver,
+// ArC Beans.resolveAmbiguity):
+//   bean types (@Typed) -> holders -> generics -> qualifiers (@Any/@Default/@Named/
+//   custom + @Nonbinding) -> @Reserve/@DefaultBean -> @Alternative -> highest @Priority.
+
+// --- 6a. Bean types and @Typed restriction (CDI §2.2.2) ---
+.decl JakartaCdi_HasTyped(?source:Source)
+JakartaCdi_HasTyped(?cls) :-
+  JakartaCdi_EnabledSource(?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_Annotation("typed", ?ann),
+  Type_Annotation(?cls, ?ann).
+JakartaCdi_HasTyped(?method) :-
+  JakartaCdi_EnabledSource(?method),
+  isMethod(?method),
+  JakartaCdi_Annotation("typed", ?ann),
+  Method_Annotation(?method, ?ann).
+JakartaCdi_HasTyped(?field) :-
+  JakartaCdi_EnabledSource(?field),
+  isField(?field),
+  JakartaCdi_Annotation("typed", ?ann),
+  Field_Annotation(?field, ?ann).
+
+.decl JakartaCdi_TypedValue(?source:Source, ?type:Type)
+JakartaCdi_TypedValue(?cls, ?type) :-
+  JakartaCdi_HasTyped(?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_Annotation("typed", ?ann),
+  TypeAnnotationValue(?cls, ?ann, "value", _, "class", ?type, _),
+  isType(?type).
+JakartaCdi_TypedValue(?method, ?type) :-
+  JakartaCdi_HasTyped(?method),
+  isMethod(?method),
+  JakartaCdi_Annotation("typed", ?ann),
+  MethodAnnotationValue(?method, ?ann, "value", _, "class", ?type, _),
+  isType(?type).
+JakartaCdi_TypedValue(?field, ?type) :-
+  JakartaCdi_HasTyped(?field),
+  isField(?field),
+  JakartaCdi_Annotation("typed", ?ann),
+  FieldAnnotationValue(?field, ?ann, "value", _, "class", ?type, _),
+  isType(?type).
+
+// Erased bean types of an enabled source (includes primitive <-> wrapper identity).
+.decl JakartaCdi_BeanType(?source:Source, ?type:Type)
+// Unrestricted closure (no @Typed): all supertypes of SourceType.
+JakartaCdi_BeanType(?source, ?type) :-
+  JakartaCdi_EnabledSource(?source),
+  !JakartaCdi_HasTyped(?source),
+  SourceType(?source, ?srcType),
+  basic.SubtypeOf(?srcType, ?type).
+JakartaCdi_BeanType(?source, ?type) :-
+  JakartaCdi_EnabledSource(?source),
+  !JakartaCdi_HasTyped(?source),
+  SourceType(?source, ?type).
+// Restricted by @Typed: listed types + java.lang.Object (@Typed({}) yields Object only).
+JakartaCdi_BeanType(?source, "java.lang.Object") :-
+  JakartaCdi_HasTyped(?source).
+JakartaCdi_BeanType(?source, ?type) :-
+  JakartaCdi_TypedValue(?source, ?type).
+// Primitive <-> wrapper equivalence (CDI §5.2.4).
+JakartaCdi_BeanType(?source, ?wrap) :-
+  JakartaCdi_EnabledSource(?source),
+  SourceType(?source, ?prim),
+  JakartaCdi_PrimitiveWrapper(?prim, ?wrap).
+JakartaCdi_BeanType(?source, ?prim) :-
+  JakartaCdi_EnabledSource(?source),
+  SourceType(?source, ?wrap),
+  JakartaCdi_PrimitiveWrapper(?prim, ?wrap).
+
+// --- 6b. Holder slots (Instance<T>, Provider<T>, InjectableInstance<T>, @All List<T>) ---
+.decl JakartaCdi_SlotHasAllQualifier(?slot:Slot)
+JakartaCdi_SlotHasAllQualifier(?field) :-
+  EnvironmentAnnotation("quarkus", "all", ?ann),
+  Field_Annotation(?field, ?ann).
+JakartaCdi_SlotHasAllQualifier(?param) :-
+  EnvironmentAnnotation("quarkus", "all", ?ann),
+  Param_Annotation(?method, ?idx, ?ann),
+  FormalParam(?idx, ?method, ?param).
+
+// Raw target type and full generic target type for each slot (direct or unwrapped holder).
+.decl JakartaCdi_HolderSlot(?class:ClassType, ?slot:Slot, ?elemFullType:symbol, ?elemType:Type)
+// Instance<T>, Provider<T>, InjectableInstance<T> (and ? extends T).
+JakartaCdi_HolderSlot(?class, ?slot, ?arg, ?elemType) :-
+  JakartaCdi_Slot(?class, ?slot),
+  SlotType(?slot, ?raw),
+  JakartaCdi_InstanceHolderType(?raw),
+  SlotTypeArgument(?slot, 0, ?arg, ?bound),
+  ( ?bound = "=" ; ?bound = "extends" ),
+  ?arg != "-",
+  GenericErasure(?arg, ?elemType).
+// Quarkus @All List<T> (where T is not InstanceHandle).
+JakartaCdi_HolderSlot(?class, ?slot, ?arg, ?elemType) :-
+  JakartaCdi_Slot(?class, ?slot),
+  SlotType(?slot, "java.util.List"),
+  JakartaCdi_SlotHasAllQualifier(?slot),
+  SlotTypeArgument(?slot, 0, ?arg, "="),
+  ?arg != "-",
+  GenericErasure(?arg, ?elemType),
+  ?elemType != "io.quarkus.arc.InstanceHandle".
+// Quarkus @All List<InstanceHandle<T>>.
+JakartaCdi_HolderSlot(?class, ?slot, ?innerArg, ?elemType) :-
+  JakartaCdi_Slot(?class, ?slot),
+  SlotType(?slot, "java.util.List"),
+  JakartaCdi_SlotHasAllQualifier(?slot),
+  SlotTypeArgument(?slot, 0, ?handleArg, "="),
+  GenericType(?handleArg, "io.quarkus.arc.InstanceHandle"),
+  GenericType_Argument(?handleArg, 0, ?innerArg, "="),
+  ?innerArg != "-",
+  GenericErasure(?innerArg, ?elemType).
+
+.decl JakartaCdi_IsHolderSlot(?class:ClassType, ?slot:Slot)
+JakartaCdi_IsHolderSlot(?class, ?slot) :- JakartaCdi_HolderSlot(?class, ?slot, _, _).
+
+// Required type of a slot (after unwrapping holder or resolving class type variable).
+.decl JakartaCdi_RequiredType(?class:ClassType, ?slot:Slot, ?reqFullType:symbol, ?reqType:Type)
+JakartaCdi_RequiredType(?class, ?slot, ?elemFull, ?elemType) :-
+  JakartaCdi_HolderSlot(?class, ?slot, ?elemFull, ?elemType).
+JakartaCdi_RequiredType(?class, ?slot, ?full, ?erased) :-
+  JakartaCdi_Slot(?class, ?slot),
+  !JakartaCdi_IsHolderSlot(?class, ?slot),
+  SlotResolvedFullType(?class, ?slot, ?full),
+  GenericErasure(?full, ?erased).
+
+// Type-fitting candidates (erased bean type matches required type).
+.decl JakartaCdi_TypeCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
+JakartaCdi_TypeCandidate(?class, ?slot, ?source) :-
+  JakartaCdi_RequiredType(?class, ?slot, _, ?reqType),
+  JakartaCdi_BeanType(?source, ?reqType).
+
+// --- 6c. Generic assignability narrowing (generics.dl) ---
+.decl JakartaCdi_GenericMismatch(?class:ClassType, ?slot:Slot, ?source:Source)
+JakartaCdi_GenericMismatch(?class, ?slot, ?source) :-
+  JakartaCdi_TypeCandidate(?class, ?slot, ?source),
+  JakartaCdi_RequiredType(?class, ?slot, ?reqFull, ?reqType),
+  isReferenceType(?reqType),
+  GenericType(?reqFull, ?reqType),
+  GenericType_Argument(?reqFull, ?idx, ?eArg, ?eBound),
+  SourceGenericArg(?source, ?reqType, ?idx, ?aArg, ?aBound),
+  GenericArgMismatch(?eArg, ?eBound, ?aArg, ?aBound).
+
+.decl JakartaCdi_AfterGenerics(?class:ClassType, ?slot:Slot, ?source:Source)
+JakartaCdi_AfterGenerics(?class, ?slot, ?source) :-
+  JakartaCdi_TypeCandidate(?class, ?slot, ?source),
+  !JakartaCdi_GenericMismatch(?class, ?slot, ?source).
+
+// --- 6d. Qualifiers (@Any, @Default, @Named, custom + repeatable qualifiers + @Nonbinding) ---
+// A CDI qualifier is an annotation DIRECTLY meta-annotated with @Qualifier (CDI §2.3.2).
+// Do NOT use transitive CarriesAnnotation here: a @Stereotype carrying @Named (such as @Model)
+// is NOT a qualifier (CDI §2.7.1.3). Quarkus @All is included directly so it works even
+// without the ArC jar on -l.
+.decl JakartaCdi_QualifierType(?q:Annotation)
+JakartaCdi_QualifierType(?q) :-
+  EnvironmentAnnotation("jakarta-inject", "qualifier", ?root),
+  Type_Annotation(?q, ?root),
+  ?q != ?root.
+JakartaCdi_QualifierType(?q) :- JakartaCdi_Annotation("default", ?q).
+JakartaCdi_QualifierType(?q) :- JakartaCdi_Annotation("any", ?q).
+JakartaCdi_QualifierType(?q) :- JakartaCdi_NamedAnnotation(?q).
+JakartaCdi_QualifierType(?q) :- JakartaCdi_AllAnnotation(?q).
+
+// Custom qualifiers (everything other than @Any, @Default, @Named and Quarkus @All).
+.decl JakartaCdi_CustomQualifierType(?q:Annotation)
+JakartaCdi_CustomQualifierType(?q) :-
+  JakartaCdi_QualifierType(?q),
+  !JakartaCdi_Annotation("default", ?q),
+  !JakartaCdi_Annotation("any", ?q),
+  !JakartaCdi_NamedAnnotation(?q),
+  !JakartaCdi_AllAnnotation(?q).
+
+// Repeatable qualifier unpacking (CDI 2.0+): maps a source or slot carrying a container
+// annotation (e.g. @Tag.List({@Tag("a"), @Tag("b")})) to each nested qualifier id and type.
+.decl JakartaCdi_DeclaredRepeatedQualifier(?source:Source, ?q:Annotation, ?nestedId:symbol)
+JakartaCdi_DeclaredRepeatedQualifier(?cls, ?q, ?nestedId) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  TypeAnnotationValue(?cls, _, "value", _, "annotation", ?nestedId, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+JakartaCdi_DeclaredRepeatedQualifier(?method, ?q, ?nestedId) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  MethodAnnotationValue(?method, _, "value", _, "annotation", ?nestedId, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+JakartaCdi_DeclaredRepeatedQualifier(?field, ?q, ?nestedId) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  FieldAnnotationValue(?field, _, "value", _, "annotation", ?nestedId, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+
+.decl JakartaCdi_SlotRepeatedQualifier(?slot:Slot, ?q:Annotation, ?nestedId:symbol)
+JakartaCdi_SlotRepeatedQualifier(?field, ?q, ?nestedId) :-
+  JakartaCdi_Slot(_, ?field),
+  isField(?field),
+  FieldAnnotationValue(?field, _, "value", _, "annotation", ?nestedId, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+JakartaCdi_SlotRepeatedQualifier(?param, ?q, ?nestedId) :-
+  JakartaCdi_Slot(_, ?param),
+  ParamAnnotationValue(?param, _, "value", _, "annotation", ?nestedId, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+
+// Declared custom qualifiers on ANY registered source (direct, @Inherited, repeatable,
+// computed before @Specializes disabling so specializing beans inherit them).
+.decl JakartaCdi_DeclaredCustomQualifier(?source:Source, ?q:Annotation)
+JakartaCdi_DeclaredCustomQualifier(?cls, ?q) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_CustomQualifierType(?q),
+  ( Type_Annotation(?cls, ?q)
+  ; ( basic.Subclass(?super, ?cls), Type_Annotation(?q, "java.lang.annotation.Inherited"),
+      Type_Annotation(?super, ?q) ) ).
+JakartaCdi_DeclaredCustomQualifier(?method, ?q) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  JakartaCdi_CustomQualifierType(?q),
+  Method_Annotation(?method, ?q).
+JakartaCdi_DeclaredCustomQualifier(?field, ?q) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  JakartaCdi_CustomQualifierType(?q),
+  Field_Annotation(?field, ?q).
+JakartaCdi_DeclaredCustomQualifier(?source, ?q) :-
+  JakartaCdi_DeclaredRepeatedQualifier(?source, ?q, _).
+
+// Custom qualifiers on enabled sources (direct, @Inherited, repeatable or via @Specializes).
+.decl JakartaCdi_SourceCustomQualifier(?source:Source, ?q:Annotation)
+JakartaCdi_SourceCustomQualifier(?source, ?q) :-
+  JakartaCdi_EnabledSource(?source),
+  JakartaCdi_DeclaredCustomQualifier(?source, ?q).
+JakartaCdi_SourceCustomQualifier(?sub, ?q) :-
+  JakartaCdi_EnabledSource(?sub),
+  JakartaCdi_Specializes(?sub, ?sup),
+  JakartaCdi_DeclaredCustomQualifier(?sup, ?q).
+
+// Bean @Named qualifier (direct @Named on ANY registered source including Quarkus beans,
+// or inherited via @Specializes; NOT from @Model/stereotypes per CDI §2.7.1.3).
+.decl JakartaCdi_DeclaredExplicitNamed(?source:Source, ?name:symbol)
+JakartaCdi_DeclaredExplicitNamed(?cls, ?name) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_NamedAnnotation(?ann),
+  TypeAnnotationValue(?cls, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+JakartaCdi_DeclaredExplicitNamed(?method, ?name) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  JakartaCdi_NamedAnnotation(?ann),
+  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+JakartaCdi_DeclaredExplicitNamed(?field, ?name) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  JakartaCdi_NamedAnnotation(?ann),
+  FieldAnnotationValue(?field, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+
+.decl JakartaCdi_DeclaredNamedQualifier(?source:Source, ?name:symbol)
+JakartaCdi_DeclaredNamedQualifier(?source, ?name) :- JakartaCdi_DeclaredExplicitNamed(?source, ?name).
+JakartaCdi_DeclaredNamedQualifier(?cls, ?name) :-
+  RegistryEntry(_, "jakarta-cdi", ?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_NamedAnnotation(?ann),
+  Type_Annotation(?cls, ?ann),
+  !JakartaCdi_DeclaredExplicitNamed(?cls, _),
+  JakartaCdi_DefaultClassName(?cls, ?name).
+JakartaCdi_DeclaredNamedQualifier(?method, ?name) :-
+  RegistryEntry(_, "jakarta-cdi", ?method),
+  isMethod(?method),
+  JakartaCdi_NamedAnnotation(?ann),
+  Method_Annotation(?method, ?ann),
+  !JakartaCdi_DeclaredExplicitNamed(?method, _),
+  JakartaCdi_DefaultProducerMethodName(?method, ?name).
+JakartaCdi_DeclaredNamedQualifier(?field, ?name) :-
+  RegistryEntry(_, "jakarta-cdi", ?field),
+  isField(?field),
+  JakartaCdi_NamedAnnotation(?ann),
+  Field_Annotation(?field, ?ann),
+  !JakartaCdi_DeclaredExplicitNamed(?field, _),
+  Field_SimpleName(?field, ?name).
+
+.decl JakartaCdi_SourceNamedQualifier(?source:Source, ?name:symbol)
+JakartaCdi_SourceNamedQualifier(?source, ?name) :-
+  JakartaCdi_EnabledSource(?source),
+  JakartaCdi_DeclaredNamedQualifier(?source, ?name).
+JakartaCdi_SourceNamedQualifier(?sub, ?name) :-
+  JakartaCdi_EnabledSource(?sub),
+  JakartaCdi_Specializes(?sub, ?sup),
+  JakartaCdi_DeclaredNamedQualifier(?sup, ?name).
+
+// Bean has @Default iff it declares NO qualifier other than @Named or @Any (CDI §2.3.1).
+.decl JakartaCdi_SourceHasCustomQualifier(?source:Source)
+JakartaCdi_SourceHasCustomQualifier(?source) :- JakartaCdi_SourceCustomQualifier(?source, _).
+
+.decl JakartaCdi_SourceHasDefault(?source:Source)
+JakartaCdi_SourceHasDefault(?source) :-
+  JakartaCdi_EnabledSource(?source),
+  !JakartaCdi_SourceHasCustomQualifier(?source).
+JakartaCdi_SourceHasDefault(?cls) :-
+  JakartaCdi_EnabledSource(?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_Annotation("default", ?def),
+  Type_Annotation(?cls, ?def).
+JakartaCdi_SourceHasDefault(?method) :-
+  JakartaCdi_EnabledSource(?method),
+  isMethod(?method),
+  JakartaCdi_Annotation("default", ?def),
+  Method_Annotation(?method, ?def).
+JakartaCdi_SourceHasDefault(?field) :-
+  JakartaCdi_EnabledSource(?field),
+  isField(?field),
+  JakartaCdi_Annotation("default", ?def),
+  Field_Annotation(?field, ?def).
+
+// Slot qualifiers (required by the injection point, including unpacked repeatable qualifiers).
+.decl JakartaCdi_SlotCustomQualifier(?slot:Slot, ?q:Annotation)
+JakartaCdi_SlotCustomQualifier(?field, ?q) :-
+  JakartaCdi_Slot(_, ?field),
+  isField(?field),
+  Field_Annotation(?field, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+JakartaCdi_SlotCustomQualifier(?param, ?q) :-
+  JakartaCdi_Slot(_, ?param),
+  FormalParam(?idx, ?method, ?param),
+  Param_Annotation(?method, ?idx, ?q),
+  JakartaCdi_CustomQualifierType(?q).
+JakartaCdi_SlotCustomQualifier(?slot, ?q) :-
+  JakartaCdi_SlotRepeatedQualifier(?slot, ?q, _).
+
+.decl JakartaCdi_SlotHasAnyExplicitQualifier(?slot:Slot)
+JakartaCdi_SlotHasAnyExplicitQualifier(?slot) :- JakartaCdi_SlotCustomQualifier(?slot, _).
+JakartaCdi_SlotHasAnyExplicitQualifier(?field) :-
+  JakartaCdi_Slot(_, ?field),
+  isField(?field),
+  Field_Annotation(?field, ?q),
+  JakartaCdi_QualifierType(?q).
+JakartaCdi_SlotHasAnyExplicitQualifier(?param) :-
+  JakartaCdi_Slot(_, ?param),
+  FormalParam(?idx, ?method, ?param),
+  Param_Annotation(?method, ?idx, ?q),
+  JakartaCdi_QualifierType(?q).
+
+// CRITICAL CDI ASYMMETRY (§3.10): an injection point requires @Default ONLY if it
+// explicitly writes @Default OR declares NO qualifier at all.
+// An injection point with ONLY @Named("x") or @Any or Quarkus @All does NOT require @Default!
+.decl JakartaCdi_SlotRequiresDefault(?slot:Slot)
+JakartaCdi_SlotRequiresDefault(?slot) :-
+  JakartaCdi_Slot(_, ?slot),
+  !JakartaCdi_SlotHasAnyExplicitQualifier(?slot).
+JakartaCdi_SlotRequiresDefault(?field) :-
+  JakartaCdi_Slot(_, ?field),
+  isField(?field),
+  JakartaCdi_Annotation("default", ?def),
+  Field_Annotation(?field, ?def).
+JakartaCdi_SlotRequiresDefault(?param) :-
+  JakartaCdi_Slot(_, ?param),
+  FormalParam(?idx, ?method, ?param),
+  JakartaCdi_Annotation("default", ?def),
+  Param_Annotation(?method, ?idx, ?def).
+
+// Slot @Named requirement (explicit value, or field/param name when @Named has no value;
+// CDI §3.11 for fields and Weld WELD-1739 for -parameters parameters).
+.decl JakartaCdi_SlotExplicitNamed(?slot:Slot, ?name:symbol)
+JakartaCdi_SlotExplicitNamed(?field, ?name) :-
+  JakartaCdi_Slot(_, ?field),
+  isField(?field),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  FieldAnnotationValue(?field, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+JakartaCdi_SlotExplicitNamed(?param, ?name) :-
+  JakartaCdi_Slot(_, ?param),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  ParamAnnotationValue(?param, ?ann, "value", _, "string", ?name, _),
+  ?name != "".
+
+.decl JakartaCdi_SlotRequiresNamed(?slot:Slot, ?name:symbol)
+JakartaCdi_SlotRequiresNamed(?slot, ?name) :- JakartaCdi_SlotExplicitNamed(?slot, ?name).
+JakartaCdi_SlotRequiresNamed(?field, ?name) :-
+  JakartaCdi_Slot(_, ?field),
+  isField(?field),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  Field_Annotation(?field, ?ann),
+  !JakartaCdi_SlotExplicitNamed(?field, _),
+  Field_SimpleName(?field, ?name).
+JakartaCdi_SlotRequiresNamed(?param, ?name) :-
+  JakartaCdi_Slot(_, ?param),
+  FormalParam(?idx, ?method, ?param),
+  EnvironmentAnnotation("jakarta-inject", "named", ?ann),
+  Param_Annotation(?method, ?idx, ?ann),
+  !JakartaCdi_SlotExplicitNamed(?param, _),
+  SlotName(?param, ?name).
+
+// Non-binding members of custom qualifier annotations (@Nonbinding, CDI §5.2.6).
+.decl JakartaCdi_NonbindingMember(?q:Annotation, ?memberName:symbol)
+JakartaCdi_NonbindingMember(?q, ?memberName) :-
+  JakartaCdi_CustomQualifierType(?q),
+  Method_DeclaringType(?m, ?q),
+  JakartaCdi_Annotation("nonbinding", ?nb),
+  MethodCarries(?m, ?nb),
+  Method_SimpleName(?m, ?memberName).
+
+// Written binding member values on custom qualifiers (defaults absent -> one-sided keeps candidate;
+// annotation-typed members are skipped because nested annotation ids encode declaration location).
+.decl JakartaCdi_SlotQualifierValue(?slot:Slot, ?q:Annotation, ?element:symbol, ?index:number, ?kind:symbol, ?val:symbol)
+JakartaCdi_SlotQualifierValue(?field, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_SlotCustomQualifier(?field, ?q),
+  FieldAnnotationValue(?field, ?q, ?el, ?idx, ?kind, ?val, _),
+  ?kind != "annotation",
+  !JakartaCdi_NonbindingMember(?q, ?el).
+JakartaCdi_SlotQualifierValue(?param, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_SlotCustomQualifier(?param, ?q),
+  ParamAnnotationValue(?param, ?q, ?el, ?idx, ?kind, ?val, _),
+  ?kind != "annotation",
+  !JakartaCdi_NonbindingMember(?q, ?el).
+JakartaCdi_SlotQualifierValue(?slot, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_SlotRepeatedQualifier(?slot, ?q, ?nestedId),
+  NestedAnnotationValue(?nestedId, ?q, ?el, ?idx, ?kind, ?val, _),
+  ?kind != "annotation",
+  !JakartaCdi_NonbindingMember(?q, ?el).
+
+.decl JakartaCdi_DeclaredQualifierValue(?source:Source, ?q:Annotation, ?element:symbol, ?index:number, ?kind:symbol, ?val:symbol)
+JakartaCdi_DeclaredQualifierValue(?cls, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_DeclaredCustomQualifier(?cls, ?q),
+  isClassOrInterfaceType(?cls),
+  !JakartaCdi_NonbindingMember(?q, ?el),
+  ?kind != "annotation",
+  ( TypeAnnotationValue(?cls, ?q, ?el, ?idx, ?kind, ?val, _)
+  ; ( !Type_Annotation(?cls, ?q), basic.Subclass(?super, ?cls),
+      Type_Annotation(?q, "java.lang.annotation.Inherited"),
+      TypeAnnotationValue(?super, ?q, ?el, ?idx, ?kind, ?val, _) ) ).
+JakartaCdi_DeclaredQualifierValue(?method, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_DeclaredCustomQualifier(?method, ?q),
+  isMethod(?method),
+  !JakartaCdi_NonbindingMember(?q, ?el),
+  MethodAnnotationValue(?method, ?q, ?el, ?idx, ?kind, ?val, _),
+  ?kind != "annotation".
+JakartaCdi_DeclaredQualifierValue(?field, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_DeclaredCustomQualifier(?field, ?q),
+  isField(?field),
+  !JakartaCdi_NonbindingMember(?q, ?el),
+  FieldAnnotationValue(?field, ?q, ?el, ?idx, ?kind, ?val, _),
+  ?kind != "annotation".
+JakartaCdi_DeclaredQualifierValue(?source, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_DeclaredRepeatedQualifier(?source, ?q, ?nestedId),
+  NestedAnnotationValue(?nestedId, ?q, ?el, ?idx, ?kind, ?val, _),
+  ?kind != "annotation",
+  !JakartaCdi_NonbindingMember(?q, ?el).
+
+// For repeated qualifiers on a source (e.g. @Tag("a") @Tag("b")), partial match succeeds
+// (slot @Tag("b") matches if ANY repeated instance on the source matches, CDI §5.2.6).
+.decl JakartaCdi_HasRepeatedQualifier(?source:Source, ?q:Annotation)
+JakartaCdi_HasRepeatedQualifier(?source, ?q) :- JakartaCdi_DeclaredRepeatedQualifier(?source, ?q, _).
+JakartaCdi_HasRepeatedQualifier(?sub, ?q) :-
+  JakartaCdi_Specializes(?sub, ?sup),
+  JakartaCdi_DeclaredRepeatedQualifier(?sup, ?q, _).
+
+.decl JakartaCdi_SourceQualifierValue(?source:Source, ?q:Annotation, ?element:symbol, ?index:number, ?kind:symbol, ?val:symbol)
+JakartaCdi_SourceQualifierValue(?source, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_EnabledSource(?source),
+  JakartaCdi_DeclaredQualifierValue(?source, ?q, ?el, ?idx, ?kind, ?val).
+JakartaCdi_SourceQualifierValue(?sub, ?q, ?el, ?idx, ?kind, ?val) :-
+  JakartaCdi_EnabledSource(?sub),
+  JakartaCdi_Specializes(?sub, ?sup),
+  JakartaCdi_DeclaredQualifierValue(?sup, ?q, ?el, ?idx, ?kind, ?val).
+
+.decl JakartaCdi_QualifierValueMismatch(?slot:Slot, ?source:Source, ?q:Annotation)
+JakartaCdi_QualifierValueMismatch(?slot, ?source, ?q) :-
+  JakartaCdi_AfterGenerics(_, ?slot, ?source),
+  JakartaCdi_SlotQualifierValue(?slot, ?q, ?el, ?idx, ?kind, ?val),
+  JakartaCdi_SourceQualifierValue(?source, ?q, ?el, _, _, _),
+  !JakartaCdi_SourceQualifierValue(?source, ?q, ?el, ?idx, ?kind, ?val).
+JakartaCdi_QualifierValueMismatch(?slot, ?source, ?q) :-
+  JakartaCdi_AfterGenerics(_, ?slot, ?source),
+  !JakartaCdi_HasRepeatedQualifier(?source, ?q),
+  JakartaCdi_SourceQualifierValue(?source, ?q, ?el, ?idx, ?kind, ?val),
+  JakartaCdi_SlotQualifierValue(?slot, ?q, ?el, _, _, _),
+  !JakartaCdi_SlotQualifierValue(?slot, ?q, ?el, ?idx, ?kind, ?val).
+
+// Disqualify a candidate if any required qualifier is missing or has conflicting binding values.
+.decl JakartaCdi_QualifierMismatch(?slot:Slot, ?source:Source)
+JakartaCdi_QualifierMismatch(?slot, ?source) :-
+  JakartaCdi_AfterGenerics(_, ?slot, ?source),
+  JakartaCdi_SlotRequiresDefault(?slot),
+  !JakartaCdi_SourceHasDefault(?source).
+JakartaCdi_QualifierMismatch(?slot, ?source) :-
+  JakartaCdi_AfterGenerics(_, ?slot, ?source),
+  JakartaCdi_SlotRequiresNamed(?slot, ?name),
+  !JakartaCdi_SourceNamedQualifier(?source, ?name).
+JakartaCdi_QualifierMismatch(?slot, ?source) :-
+  JakartaCdi_AfterGenerics(_, ?slot, ?source),
+  JakartaCdi_SlotCustomQualifier(?slot, ?q),
+  !JakartaCdi_SourceCustomQualifier(?source, ?q).
+JakartaCdi_QualifierMismatch(?slot, ?source) :-
+  JakartaCdi_QualifierValueMismatch(?slot, ?source, _).
+
+.decl JakartaCdi_AfterQualifier(?class:ClassType, ?slot:Slot, ?source:Source)
+JakartaCdi_AfterQualifier(?class, ?slot, ?source) :-
+  JakartaCdi_AfterGenerics(?class, ?slot, ?source),
+  !JakartaCdi_QualifierMismatch(?slot, ?source).
+
+// --- 6e. Ambiguity resolution (CDI §5.2.2; Weld AbstractTypeSafeBeanResolver; ArC Beans.resolveAmbiguity) ---
+// Step 1: Eliminate @Reserve / @DefaultBean when any unconditional non-reserve candidate matches.
+.decl JakartaCdi_HasUnconditionalNonReserve(?class:ClassType, ?slot:Slot)
+JakartaCdi_HasUnconditionalNonReserve(?class, ?slot) :-
+  JakartaCdi_AfterQualifier(?class, ?slot, ?source),
+  !JakartaCdi_IsReserve(?source),
+  !JakartaCdi_IsConditional(?source).
+
+.decl JakartaCdi_HasNonReserve(?class:ClassType, ?slot:Slot)
+JakartaCdi_HasNonReserve(?class, ?slot) :-
+  JakartaCdi_AfterQualifier(?class, ?slot, ?source),
+  !JakartaCdi_IsReserve(?source).
+
+.decl JakartaCdi_MaxReservePriority(?class:ClassType, ?slot:Slot, ?maxP:number)
+JakartaCdi_MaxReservePriority(?class, ?slot, ?maxP) :-
+  JakartaCdi_AfterQualifier(?class, ?slot, ?any),
+  !JakartaCdi_HasNonReserve(?class, ?slot),
+  JakartaCdi_ReservePriority(?any, _),
+  ?maxP = max ?p : { JakartaCdi_AfterQualifier(?class, ?slot, ?s), JakartaCdi_ReservePriority(?s, ?p) }.
+
+.decl JakartaCdi_AfterReserve(?class:ClassType, ?slot:Slot, ?source:Source)
+// Non-reserves always survive Step 1.
+JakartaCdi_AfterReserve(?class, ?slot, ?source) :-
+  JakartaCdi_AfterQualifier(?class, ?slot, ?source),
+  !JakartaCdi_IsReserve(?source).
+// Reserves survive if no unconditional non-reserve exists (when conditional beans exist,
+// keep reserves soundly alongside them; when ONLY reserves exist, pick highest @Priority).
+JakartaCdi_AfterReserve(?class, ?slot, ?source) :-
+  JakartaCdi_AfterQualifier(?class, ?slot, ?source),
+  JakartaCdi_IsReserve(?source),
+  JakartaCdi_HasNonReserve(?class, ?slot),
+  !JakartaCdi_HasUnconditionalNonReserve(?class, ?slot).
+JakartaCdi_AfterReserve(?class, ?slot, ?source) :-
+  JakartaCdi_AfterQualifier(?class, ?slot, ?source),
+  JakartaCdi_IsReserve(?source),
+  !JakartaCdi_HasNonReserve(?class, ?slot),
+  JakartaCdi_MaxReservePriority(?class, ?slot, ?maxP),
+  JakartaCdi_ReservePriority(?source, ?maxP).
+
+// Step 2: Eliminate non-alternatives if any globally enabled (unconditional) @Alternative matches.
+.decl JakartaCdi_HasGlobalUnconditionalAlt(?class:ClassType, ?slot:Slot)
+JakartaCdi_HasGlobalUnconditionalAlt(?class, ?slot) :-
+  JakartaCdi_AfterReserve(?class, ?slot, ?source),
+  JakartaCdi_GloballyEnabledAlternative(?source),
+  !JakartaCdi_IsConditional(?source).
+
+.decl JakartaCdi_AfterAltElimination(?class:ClassType, ?slot:Slot, ?source:Source)
+JakartaCdi_AfterAltElimination(?class, ?slot, ?source) :-
+  JakartaCdi_AfterReserve(?class, ?slot, ?source),
+  !JakartaCdi_HasGlobalUnconditionalAlt(?class, ?slot).
+JakartaCdi_AfterAltElimination(?class, ?slot, ?source) :-
+  JakartaCdi_AfterReserve(?class, ?slot, ?source),
+  JakartaCdi_HasGlobalUnconditionalAlt(?class, ?slot),
+  JakartaCdi_IsAlternative(?source).
+
+// Step 3: If all remaining candidates are prioritized alternatives (none non-alternative,
+// none unprioritized and none conditional), keep only those with the HIGHEST @Priority value
+// (CDI §5.2.2; non-alternative @Priority beans, e.g. @All List<Handler>, are NEVER pruned).
+.decl JakartaCdi_HasUnprioritizedOrConditionalRemaining(?class:ClassType, ?slot:Slot)
+JakartaCdi_HasUnprioritizedOrConditionalRemaining(?class, ?slot) :-
+  JakartaCdi_AfterAltElimination(?class, ?slot, ?source),
+  ( !JakartaCdi_IsAlternative(?source)
+  ; !JakartaCdi_AlternativePriority(?source, _)
+  ; JakartaCdi_IsConditional(?source) ).
+
+.decl JakartaCdi_MaxAltPriority(?class:ClassType, ?slot:Slot, ?maxP:number)
+JakartaCdi_MaxAltPriority(?class, ?slot, ?maxP) :-
+  JakartaCdi_AfterAltElimination(?class, ?slot, ?any),
+  !JakartaCdi_HasUnprioritizedOrConditionalRemaining(?class, ?slot),
+  JakartaCdi_AlternativePriority(?any, _),
+  ?maxP = max ?p : { JakartaCdi_AfterAltElimination(?class, ?slot, ?s), JakartaCdi_AlternativePriority(?s, ?p) }.
+
+.decl JakartaCdi_Resolved(?class:ClassType, ?slot:Slot, ?source:Source)
+JakartaCdi_Resolved(?class, ?slot, ?source) :-
+  JakartaCdi_AfterAltElimination(?class, ?slot, ?source),
+  JakartaCdi_HasUnprioritizedOrConditionalRemaining(?class, ?slot).
+JakartaCdi_Resolved(?class, ?slot, ?source) :-
+  JakartaCdi_AfterAltElimination(?class, ?slot, ?source),
+  !JakartaCdi_HasUnprioritizedOrConditionalRemaining(?class, ?slot),
+  JakartaCdi_MaxAltPriority(?class, ?slot, ?maxP),
+  JakartaCdi_AlternativePriority(?source, ?maxP).
+
+
+
+
+// --------------------------------------------------------------------------
+// 7. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+// Projects enabled targets, direct injections, holder injections and @Disposes
+// producer wiring into patterns/ioc.dl.
+
+EnvironmentCreatedType("jakarta-cdi", ?class) :- JakartaCdi_Target(?class).
+InjectionTarget("jakarta-cdi", ?class) :- JakartaCdi_Target(?class).
+
+// Direct slot injections.
+InjectedWith("jakarta-cdi", ?class, ?slot, ?source) :-
+  JakartaCdi_Resolved(?class, ?slot, ?source),
+  !JakartaCdi_IsHolderSlot(?class, ?slot).
+
+// Holder injections: Instance<T>, Provider<T>, InjectableInstance<T> and Quarkus @All List<T>.
+// For Instance/Provider, keep all qualifier-matching enabled beans (Instance.iterator()/stream()
+// iterates over all matching beans, while Instance.get() uses resolved ambiguity rules; for
+// @All List<T>, ArC applies ambiguity resolution per All.java).
+HolderInjectedWith("jakarta-cdi", ?class, ?slot, ?source) :-
+  JakartaCdi_IsHolderSlot(?class, ?slot),
+  !JakartaCdi_SlotHasAllQualifier(?slot),
+  JakartaCdi_AfterQualifier(?class, ?slot, ?source).
+HolderInjectedWith("jakarta-cdi", ?class, ?slot, ?source) :-
+  JakartaCdi_IsHolderSlot(?class, ?slot),
+  JakartaCdi_SlotHasAllQualifier(?slot),
+  JakartaCdi_Resolved(?class, ?slot, ?source).
+
+// @Disposes parameter receives matching producer method/field declared on the same class.
+InjectedWith("jakarta-cdi", ?declClass, ?disposedParam, ?prod) :-
+  JakartaCdi_Target(?declClass),
+  JakartaCdi_DisposerMethod(_, ?declClass, ?disposedParam),
+  JakartaCdi_ProducerDeclaringClass(?prod, ?declClass),
+  JakartaCdi_EnabledSource(?prod),
+  SlotType(?disposedParam, ?reqType),
+  JakartaCdi_BeanType(?prod, ?reqType).
+
+
+
+
+// --------------------------------------------------------------------------
+// 8. Entry points
+// --------------------------------------------------------------------------
+// Marks bean constructors, enabled @Produces methods, @Disposes methods,
+// @Observes / @ObservesAsync methods and @Decorator interface methods.
+
+// Chosen bean constructors.
+EntryPoint("jakarta-cdi", ?ctor) :-
+  JakartaCdi_BeanConstructor(_, ?ctor).
+
+// Enabled @Produces methods (both static and instance).
+EntryPoint("jakarta-cdi", ?method) :-
+  JakartaCdi_EnabledSource(?method),
+  isMethod(?method).
+
+// @Disposes methods on active bean classes.
+EntryPoint("jakarta-cdi", ?method) :-
+  JakartaCdi_Target(?declClass),
+  JakartaCdi_DisposerMethod(?method, ?declClass, _).
+
+// Non-static @Observes / @ObservesAsync methods (inherited ONLY when not overridden, CDI §4.2).
+EntryPoint("jakarta-cdi", ?method) :-
+  JakartaCdi_Target(?class),
+  !JakartaCdi_Decorator(?class),
+  JakartaCdi_ObserverMethod(?method, _),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?method).
+
+// Static @Observes / @ObservesAsync methods declared directly on an active bean class.
+EntryPoint("jakarta-cdi", ?method) :-
+  JakartaCdi_Target(?class),
+  !JakartaCdi_Decorator(?class),
+  JakartaCdi_ObserverMethod(?method, _),
+  Method_Modifier("static", ?method),
+  Method_DeclaringType(?method, ?class).
+
+// @Decorator business methods implementing decorated interfaces (all interfaces except Serializable).
+EntryPoint("jakarta-cdi", ?run) :-
+  JakartaCdi_Decorator(?dec),
+  basic.SubtypeOf(?dec, ?iface),
+  isInterfaceType(?iface),
+  ?iface != "java.io.Serializable",
+  ApiMethodRunOn(?iface, ?dec, ?run).
+
+// CDI 5.0 @AutoClose: invokes AutoCloseable.close() when the contextual instance is destroyed.
+EntryPoint("jakarta-cdi", ?run) :-
+  JakartaCdi_Target(?class),
+  JakartaCdi_Annotation("auto-close", ?ann),
+  TypeCarries(?class, ?ann),
+  ApiMethodRunOn("java.lang.AutoCloseable", ?class, ?run).
+
+// Portable Extensions and Build-Compatible Extensions registered via META-INF/services
+// (CDI Full §11.5, CDI Lite §12.4): container instantiates them and calls lifecycle methods.
+.decl JakartaCdi_PortableExtensionProvider(?class:ClassType)
+JakartaCdi_PortableExtensionProvider(?class) :-
+  JakartaCdi_PortableExtensionInterface(?iface),
+  ServiceProvider(?iface, ?class),
+  ApplicationClass(?class),
+  ConcreteClassType(?class).
+
+.decl JakartaCdi_BuildCompatibleExtensionProvider(?class:ClassType)
+JakartaCdi_BuildCompatibleExtensionProvider(?class) :-
+  JakartaCdi_BuildCompatibleExtensionInterface(?iface),
+  ServiceProvider(?iface, ?class),
+  ApplicationClass(?class),
+  ConcreteClassType(?class).
+
+EnvironmentCreatedType("jakarta-cdi", ?class) :- JakartaCdi_PortableExtensionProvider(?class).
+EnvironmentCreatedType("jakarta-cdi", ?class) :- JakartaCdi_BuildCompatibleExtensionProvider(?class).
+
+EntryPoint("jakarta-cdi", ?ctor) :-
+  ( JakartaCdi_PortableExtensionProvider(?class)
+  ; JakartaCdi_BuildCompatibleExtensionProvider(?class) ),
+  NoArgConstructor(?ctor, ?class).
+
+EntryPoint("jakarta-cdi", ?method) :-
+  JakartaCdi_PortableExtensionProvider(?class),
+  JakartaCdi_ObserverMethod(?method, _),
+  MethodRunOn(?method, ?class, ?method).
+
+EntryPoint("jakarta-cdi", ?method) :-
+  JakartaCdi_BuildCompatibleExtensionProvider(?class),
+  JakartaCdi_Annotation("bce-phase", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("abstract", ?method),
+  !Method_Modifier("synthetic", ?method),
+  !Method_Modifier("bridge", ?method),
+  MethodRunOn(?method, ?class, ?method).

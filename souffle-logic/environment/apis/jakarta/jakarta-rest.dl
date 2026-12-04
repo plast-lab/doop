@@ -1,0 +1,386 @@
+// ==========================================================================
+// Jakarta REST (JAX-RS; jakarta.ws.rs and javax.ws.rs):
+//
+// Models what every REST runtime (Jersey, RESTEasy, CXF) does:
+//   - creates root resource classes (@Path), @Provider classes and Application
+//     subclasses using the JAX-RS constructor selection rule, and asks the DI
+//     container to create resources and providers (CDI/Spring integration);
+//   - calls resource methods (@GET, @POST and custom @HttpMethod annotations),
+//     sub-resource locators, provider interface methods and Application methods;
+//   - fills @Context and request-parameter (@QueryParam ...) fields, bean
+//     properties and constructor parameters directly (not via InjectionPoint,
+//     since only the REST runtime honours these annotations).
+//
+// Sections:
+//   1. Annotations and API types
+//   2. Resources, providers, applications and resource methods
+//   3. Constructors
+//   4. Phase 1 (IoC inputs)
+//   5. Phase 2 (IoC outputs)
+//   6. Taint sources and sinks
+// ==========================================================================
+
+
+Api("jakarta-rest").
+ApiFamily("jakarta-rest", "jakarta").
+
+
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations and API types
+// --------------------------------------------------------------------------
+// Static lookup tables for JAX-RS routing, parameter and provider annotations
+// plus the standard provider interfaces and Application base class.
+
+.decl JakartaRest_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("jakarta-rest", ?role, ?annotation) :-
+  JakartaRest_Annotation(?role, ?annotation).
+
+JakartaRest_Annotation("path", ?annotation) :- JakartaOrJavaxName("ws.rs.Path", ?annotation).
+JakartaRest_Annotation("http-method", ?annotation) :- JakartaOrJavaxName("ws.rs.HttpMethod", ?annotation).
+JakartaRest_Annotation("provider", ?annotation) :- JakartaOrJavaxName("ws.rs.ext.Provider", ?annotation).
+JakartaRest_Annotation("context", ?annotation) :- JakartaOrJavaxName("ws.rs.core.Context", ?annotation).
+
+// Request-parameter annotations (JAX-RS spec "Resource Method Parameters"). @FormParam
+// is kept apart: only resource method parameters may carry it.
+JakartaRest_Annotation("request-param", ?annotation) :-
+  ( ?name = "QueryParam" ; ?name = "PathParam" ; ?name = "HeaderParam" ; ?name = "CookieParam" ; ?name = "MatrixParam" ),
+  JakartaOrJavaxName(cat("ws.rs.", ?name), ?annotation).
+JakartaRest_Annotation("form-param", ?annotation) :- JakartaOrJavaxName("ws.rs.FormParam", ?annotation).
+
+// Other parameter bindings: @BeanParam aggregator POJOs (not modelled as injection)
+// and @Suspended AsyncResponse parameters.
+JakartaRest_Annotation("bean-param", ?annotation) :- JakartaOrJavaxName("ws.rs.BeanParam", ?annotation).
+JakartaRest_Annotation("suspended", ?annotation) :- JakartaOrJavaxName("ws.rs.container.Suspended", ?annotation).
+
+// Parameter annotations the REST runtime injects into constructors, fields and setters
+// (JAX-RS spec "Constructors" and "Fields and Bean Properties"): @Context and the
+// request-parameter annotations.
+JakartaRest_Annotation("injected", ?annotation) :- JakartaRest_Annotation("context", ?annotation).
+JakartaRest_Annotation("injected", ?annotation) :- JakartaRest_Annotation("request-param", ?annotation).
+
+
+// Standard provider interfaces (JAX-RS chapters "Providers", "Filters and Interceptors" and "Client API").
+.decl JakartaRest_ProviderApiName(?suffix:symbol)
+
+JakartaRest_ProviderApiName("ws.rs.ext.MessageBodyReader").
+JakartaRest_ProviderApiName("ws.rs.ext.MessageBodyWriter").
+JakartaRest_ProviderApiName("ws.rs.ext.ExceptionMapper").
+JakartaRest_ProviderApiName("ws.rs.ext.ContextResolver").
+JakartaRest_ProviderApiName("ws.rs.ext.ParamConverterProvider").
+JakartaRest_ProviderApiName("ws.rs.ext.ReaderInterceptor").
+JakartaRest_ProviderApiName("ws.rs.ext.WriterInterceptor").
+JakartaRest_ProviderApiName("ws.rs.container.ContainerRequestFilter").
+JakartaRest_ProviderApiName("ws.rs.container.ContainerResponseFilter").
+JakartaRest_ProviderApiName("ws.rs.container.DynamicFeature").
+JakartaRest_ProviderApiName("ws.rs.core.Feature").
+JakartaRest_ProviderApiName("ws.rs.client.ClientRequestFilter").
+JakartaRest_ProviderApiName("ws.rs.client.ClientResponseFilter").
+
+.decl JakartaRest_ProviderApiType(?type:ReferenceType)
+
+JakartaRest_ProviderApiType(?type) :-
+  JakartaRest_ProviderApiName(?suffix),
+  JakartaOrJavaxName(?suffix, ?type).
+
+.decl JakartaRest_ApplicationType(?type:ReferenceType)
+
+JakartaRest_ApplicationType(?type) :- JakartaOrJavaxName("ws.rs.core.Application", ?type).
+
+
+
+
+// --------------------------------------------------------------------------
+// 2. Resources, providers, applications and resource methods
+// --------------------------------------------------------------------------
+// Identifies the three component kinds the REST runtime manages (root resources,
+// @Provider classes and Application subclasses) plus annotated resource methods
+// and sub-resource locators.
+
+// Jakarta: root resource classes — concrete application classes with a class-level @Path
+// (class-level annotations are not inherited, spec "Annotation Inheritance").
+.decl JakartaRest_Resource(?class:ClassType)
+
+JakartaRest_Resource(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaRest_Annotation("path", ?ann),
+  TypeCarries(?class, ?ann).
+
+// Jakarta: concrete provider interface implementations carrying @Provider.
+.decl JakartaRest_Provider(?class:ClassType)
+
+JakartaRest_Provider(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaRest_Annotation("provider", ?ann),
+  TypeCarries(?class, ?ann),
+  JakartaRest_ProviderApiType(?iface),
+  basic.SubtypeOf(?class, ?iface).
+
+// Jakarta: concrete Application subclasses configuring the REST application.
+.decl JakartaRest_Application(?class:ClassType)
+
+JakartaRest_Application(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaRest_ApplicationType(?app),
+  basic.SubtypeOf(?class, ?app).
+
+// Union of all classes the REST runtime creates and injects into.
+.decl JakartaRest_Component(?class:ClassType)
+
+JakartaRest_Component(?class) :- JakartaRest_Resource(?class).
+JakartaRest_Component(?class) :- JakartaRest_Provider(?class).
+JakartaRest_Component(?class) :- JakartaRest_Application(?class).
+
+// Jakarta: resource methods (carrying an @HttpMethod meta-annotation such as @GET)
+// and sub-resource locators (carrying method-level @Path).
+// Objects returned by sub-resource locators are handed over and not modelled here.
+.decl JakartaRest_ResourceMethod(?method:Method)
+
+JakartaRest_ResourceMethod(?method) :-
+  ( JakartaRest_Annotation("http-method", ?ann) ; JakartaRest_Annotation("path", ?ann) ),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  !ConstructorOf(?method, _).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Constructors
+// --------------------------------------------------------------------------
+// Implements the JAX-RS constructor selection rule (spec "Constructors"):
+//   - Resources: public constructor whose parameters all carry @Context (deprecated
+//     in Jakarta REST 4.0) or a request-param annotation (@QueryParam, @PathParam ...).
+//   - Providers: public constructor whose parameters all carry @Context.
+//   - With several suitable constructors, the ones with the highest arity win (all ties kept).
+//   - Application subclasses: public no-arg constructor.
+// In CDI/Spring environments the DI container selects instead (via DelegatedClass).
+
+.decl JakartaRest_InjectedParamAnnotation(?param:Var)
+
+JakartaRest_InjectedParamAnnotation(?param) :-
+  JakartaRest_Annotation("injected", ?ann),
+  ParamCarries(?param, ?ann).
+
+.decl JakartaRest_ContextParam(?param:Var)
+
+JakartaRest_ContextParam(?param) :-
+  JakartaRest_Annotation("context", ?ann),
+  ParamCarries(?param, ?ann).
+
+// Constructors that have at least one parameter the REST runtime cannot supply.
+.decl JakartaRest_UnsuppliedParam(?ctor:Method, ?class:ClassType)
+
+JakartaRest_UnsuppliedParam(?ctor, ?class) :-
+  JakartaRest_Resource(?class),
+  ConstructorOf(?ctor, ?class),
+  FormalParam(_, ?ctor, ?param),
+  !JakartaRest_InjectedParamAnnotation(?param).
+
+JakartaRest_UnsuppliedParam(?ctor, ?class) :-
+  JakartaRest_Provider(?class),
+  ConstructorOf(?ctor, ?class),
+  FormalParam(_, ?ctor, ?param),
+  !JakartaRest_ContextParam(?param).
+
+.decl JakartaRest_SuitableCtor(?ctor:Method, ?class:ClassType, ?arity:number)
+
+JakartaRest_SuitableCtor(?ctor, ?class, ?arity) :-
+  ( JakartaRest_Resource(?class) ; JakartaRest_Provider(?class) ),
+  ConstructorOf(?ctor, ?class),
+  Method_Modifier("public", ?ctor),
+  !JakartaRest_UnsuppliedParam(?ctor, ?class),
+  ?arity = count : { FormalParam(_, ?ctor, _) }.
+
+.decl JakartaRest_Constructor(?ctor:Method, ?class:ClassType)
+
+JakartaRest_Constructor(?ctor, ?class) :-
+  JakartaRest_SuitableCtor(?ctor, ?class, ?arity),
+  ?arity = max ?n : { JakartaRest_SuitableCtor(_, ?class, ?n) }.
+
+JakartaRest_Constructor(?ctor, ?class) :-
+  JakartaRest_Application(?class),
+  NoArgConstructor(?ctor, ?class),
+  Method_Modifier("public", ?ctor).
+
+
+
+
+// --------------------------------------------------------------------------
+// 4. Phase 1 (IoC inputs)
+// --------------------------------------------------------------------------
+// In CDI-enabled (or Spring-integrated) environments, a supporting DI container
+// creates and injects into JAX-RS resources and providers (spec "Constructors").
+
+DelegatedClass("jakarta-rest", ?container, ?class) :-
+  Supports(?container, "jakarta-rest"),
+  JakartaRest_Resource(?class).
+
+DelegatedClass("jakarta-rest", ?container, ?class) :-
+  Supports(?container, "jakarta-rest"),
+  JakartaRest_Provider(?class).
+
+
+
+
+// --------------------------------------------------------------------------
+// 5. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+// Projects REST runtime creation, direct parameter/context injection and entry
+// points (constructors, resource methods, provider callbacks and Application methods).
+
+EnvironmentCreatedType("jakarta-rest", ?class) :- JakartaRest_Component(?class).
+InjectionTarget("jakarta-rest", ?class) :- JakartaRest_Component(?class).
+
+EntryPoint("jakarta-rest", ?ctor) :- JakartaRest_Constructor(?ctor, _).
+InjectedParam("jakarta-rest", ?param) :- JakartaRest_Constructor(?ctor, _), FormalParam(_, ?ctor, ?param).
+
+// Jakarta: non-static fields and bean property setters annotated with @Context or a
+// request-param annotation. No InjectedWith: the engine mocks their declared types.
+InjectedField("jakarta-rest", ?field) :-
+  JakartaRest_Component(?class),
+  FieldOf(?field, ?class),
+  JakartaRest_Annotation("injected", ?ann),
+  FieldCarries(?field, ?ann),
+  !Field_Modifier("static", ?field).
+
+InjectedParam("jakarta-rest", ?param) :-
+  JakartaRest_Component(?class),
+  ParamOf(?param, ?class),
+  JakartaRest_Annotation("injected", ?ann),
+  MethodCarries(?method, ?ann),
+  FormalParam(0, ?method, ?param),
+  !FormalParam(1, ?method, _),
+  !Method_Modifier("static", ?method),
+  !ConstructorOf(?method, _).
+
+// Jakarta: resource methods and sub-resource locators running on root resources.
+// MethodRunOn covers methods inherited from superclasses and interfaces.
+EntryPoint("jakarta-rest", ?run) :-
+  JakartaRest_Resource(?class),
+  JakartaRest_ResourceMethod(?method),
+  MethodRunOn(?method, ?class, ?run).
+
+// Jakarta: @Context parameters of resource methods.
+InjectedParam("jakarta-rest", ?param) :-
+  JakartaRest_Resource(?class),
+  JakartaRest_ResourceMethod(?method),
+  MethodRunOn(?method, ?class, ?method),
+  FormalParam(_, ?method, ?param),
+  JakartaRest_ContextParam(?param).
+
+// Jakarta: provider interface methods on every concrete application implementation
+// (covers @Provider discovery as well as programmatic registration via Application.getClasses
+// or runtime register(new Filter())).
+EntryPoint("jakarta-rest", ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaRest_ProviderApiType(?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).
+
+// Jakarta: Application.getClasses, getSingletons and getProperties.
+EntryPoint("jakarta-rest", ?run) :-
+  JakartaRest_Application(?class),
+  JakartaRest_ApplicationType(?app),
+  ApiMethodRunOn(?app, ?class, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 6. Taint sources and sinks
+// --------------------------------------------------------------------------
+// Published only when the information-flow addon is loaded (--information-flow),
+// which declares the Taint* relations (addons/information-flow/declarations.dl).
+// Entries use the owner name as label, so a leak row names the specification that
+// produced the taint and the one that consumed it. Both namespaces are covered.
+
+#ifdef INFORMATION_FLOW
+
+// Sources: the request parts the REST runtime binds to application code. Resource
+// methods have no caller in the analysed code, so the formal-parameter and field
+// sources mint a stand-in at the formal or in the field, which is the shape the
+// addon provides for container-invoked entry points.
+
+// Formals carrying a request-parameter annotation: resource method parameters and
+// the constructor and setter parameters the runtime injects.
+TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
+  JakartaRest_Annotation("request-param", ?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
+  JakartaRest_Annotation("form-param", ?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+// Fields carrying a request-parameter annotation, filled per request on resources
+// and on @BeanParam aggregator POJOs.
+TaintSourceField("jakarta-rest", ?field) :-
+  JakartaRest_Annotation("request-param", ?ann),
+  FieldCarries(?field, ?ann).
+
+// The entity parameter: the one formal of a resource method bound to the request
+// body, recognised as the formal that no JAX-RS parameter annotation binds to another
+// request part (spec "Resource Method Parameters"). Other annotations (@Valid ...)
+// do not matter.
+.decl JakartaRest_BoundParam(?param:Var)
+
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("request-param", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("form-param", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("bean-param", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("suspended", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_ContextParam(?param).
+
+TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
+  JakartaRest_ResourceMethod(?method),
+  FormalParam(?index, ?method, ?param),
+  !JakartaRest_BoundParam(?param).
+
+// Request objects reaching the code through @Context formals and fields and through
+// the filter chain. A type source also places a stand-in at the result of every
+// body-less call declared as the type. Cookie and PathSegment values arrive through
+// annotated formals or collections and get no type source; MultivaluedMap and
+// Response are built by application code too and are not sources.
+TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.core.UriInfo", ?type).
+TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.core.HttpHeaders", ?type).
+TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.container.ContainerRequestContext", ?type).
+
+// Sinks: actual parameters of JAX-RS API calls where request-controlled data is a
+// vulnerability. Nearly every id names a namespaced return type as well, so the sinks
+// are written out per namespace.
+//   - Response.seeOther / temporaryRedirect and ResponseBuilder.location: open redirect;
+//   - ResponseBuilder.header and the NewCookie constructor: header injection (name
+//     and value);
+//   - Client.target and WebTarget.path: server-side request forgery.
+// Response entities are not sinks (returning request data is what a REST API does),
+// and URIs assembled through UriBuilder are not followed: the API class delegates to
+// the runtime, so there is no body to analyse.
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder seeOther(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder seeOther(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder temporaryRedirect(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder temporaryRedirect(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder location(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder location(java.net.URI)>").
+
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 1, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 1, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 1, "<jakarta.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 1, "<javax.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
+
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.Client: jakarta.ws.rs.client.WebTarget target(java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.Client: jakarta.ws.rs.client.WebTarget target(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.WebTarget: jakarta.ws.rs.client.WebTarget path(java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.Client: javax.ws.rs.client.WebTarget target(java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.Client: javax.ws.rs.client.WebTarget target(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.WebTarget: javax.ws.rs.client.WebTarget path(java.lang.String)>").
+
+#endif // INFORMATION_FLOW

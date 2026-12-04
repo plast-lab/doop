@@ -1,0 +1,150 @@
+// ==========================================================================
+// Spring Security (Spring Security 5.x to 7.x):
+//
+// Models the authentication, authorization and web-security callbacks that
+// Spring Security invokes on concrete application implementations (such as
+// UserDetailsService, AuthenticationProvider, auth handlers, AuthorizationManager
+// and 5.x WebSecurityConfigurerAdapter).
+//
+// Filters extending OncePerRequestFilter / GenericFilterBean live in spring-web.dl
+// because those base classes belong to spring-web and are used outside Security too.
+//
+// Sections:
+//   1. Security API interfaces and template classes
+//   2. Phase 2 (IoC outputs)
+//   3. Taint sources, transfers, sanitizer and sinks
+// ==========================================================================
+
+
+Api("spring-security").
+ApiFamily("spring-security", "spring").
+
+
+
+
+// --------------------------------------------------------------------------
+// 1. Security API interfaces and template classes
+// --------------------------------------------------------------------------
+// Core Spring Security callback interfaces (all API methods invoked) and abstract
+// base classes (specific template hooks only, avoiding setters and utility methods).
+
+.decl SpringSecurity_CallbackInterface(?iface:ReferenceType)
+
+// Authentication and user lookup.
+SpringSecurity_CallbackInterface("org.springframework.security.core.userdetails.UserDetailsService").
+SpringSecurity_CallbackInterface("org.springframework.security.core.userdetails.AuthenticationUserDetailsService").
+SpringSecurity_CallbackInterface("org.springframework.security.authentication.AuthenticationProvider").
+SpringSecurity_CallbackInterface("org.springframework.security.authentication.AuthenticationManager").
+
+// Web authentication, logout and access-denied handlers.
+SpringSecurity_CallbackInterface("org.springframework.security.web.AuthenticationEntryPoint").
+SpringSecurity_CallbackInterface("org.springframework.security.web.authentication.AuthenticationSuccessHandler").
+SpringSecurity_CallbackInterface("org.springframework.security.web.authentication.AuthenticationFailureHandler").
+SpringSecurity_CallbackInterface("org.springframework.security.web.access.AccessDeniedHandler").
+SpringSecurity_CallbackInterface("org.springframework.security.web.authentication.logout.LogoutHandler").
+SpringSecurity_CallbackInterface("org.springframework.security.web.authentication.logout.LogoutSuccessHandler").
+
+// Authorization (AuthorizationManager 5.5+; PermissionEvaluator for @PreAuthorize hasPermission).
+SpringSecurity_CallbackInterface("org.springframework.security.authorization.AuthorizationManager").
+SpringSecurity_CallbackInterface("org.springframework.security.access.PermissionEvaluator").
+
+
+// Specific template hooks on abstract base classes (WebSecurityConfigurerAdapter removed in 6.0;
+// absent 5.x classes simply match nothing on 6+/7+).
+.decl SpringSecurity_TemplateHook(?base:ReferenceType, ?methodName:symbol)
+
+SpringSecurity_TemplateHook("org.springframework.security.web.authentication.AbstractAuthenticationProcessingFilter", "attemptAuthentication").
+SpringSecurity_TemplateHook("org.springframework.security.web.authentication.AbstractAuthenticationProcessingFilter", "successfulAuthentication").
+SpringSecurity_TemplateHook("org.springframework.security.web.authentication.AbstractAuthenticationProcessingFilter", "unsuccessfulAuthentication").
+
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter", "configure").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter", "init").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter", "userDetailsService").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter", "authenticationManager").
+
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "configure").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "createExpressionHandler").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "accessDecisionManager").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "customMethodSecurityMetadataSource").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "authenticationManager").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "runAsManager").
+SpringSecurity_TemplateHook("org.springframework.security.config.annotation.method.configuration.GlobalMethodSecurityConfiguration", "afterInvocationManager").
+
+
+
+
+// --------------------------------------------------------------------------
+// 2. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+// Marks security callback methods on concrete application implementations as
+// entry points. Components registered as beans are created by spring.dl;
+// servlet filters also get EnvironmentCreatedType from jakarta-servlet.dl.
+
+EntryPoint("spring-security", ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  SpringSecurity_CallbackInterface(?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).
+
+EntryPoint("spring-security", ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  SpringSecurity_TemplateHook(?base, ?name),
+  basic.SubtypeOf(?class, ?base),
+  Method_DeclaringType(?baseMethod, ?base),
+  Method_SimpleName(?baseMethod, ?name),
+  !Method_Modifier("private", ?baseMethod),
+  !Method_Modifier("static", ?baseMethod),
+  MethodRunOn(?baseMethod, ?class, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Taint sources, transfers, sanitizer and sinks
+// --------------------------------------------------------------------------
+// Published only when the information-flow addon is loaded (--information-flow),
+// which declares the Taint* relations (addons/information-flow/declarations.dl).
+// Entries use the owner name as label, so a leak row names the specification that
+// produced the taint and the one that consumed it.
+
+#ifdef INFORMATION_FLOW
+
+// Sources: the login request as it reaches application authentication code. The
+// username and the Authentication token (principal, credentials, details) are what
+// the client sent, and the callbacks have no caller in the analysed code, so the
+// formal-parameter sources mint a stand-in at the formal. The servlet request seen
+// by attemptAuthentication and the handlers is the type source of jakarta-servlet.
+.decl SpringSecurity_AuthenticationInput(?iface:ReferenceType, ?methodName:symbol, ?index:number)
+
+SpringSecurity_AuthenticationInput("org.springframework.security.core.userdetails.UserDetailsService", "loadUserByUsername", 0).
+SpringSecurity_AuthenticationInput("org.springframework.security.core.userdetails.AuthenticationUserDetailsService", "loadUserDetails", 0).
+SpringSecurity_AuthenticationInput("org.springframework.security.authentication.AuthenticationProvider", "authenticate", 0).
+SpringSecurity_AuthenticationInput("org.springframework.security.authentication.AuthenticationManager", "authenticate", 0).
+
+TaintSourceFormalParam("spring-security", ?index, ?run) :-
+  SpringSecurity_AuthenticationInput(?iface, ?name, ?index),
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  ApiMethodRunOn(?iface, ?class, ?run),
+  Method_SimpleName(?run, ?name).
+
+// Transfers: a tainted Authentication taints what its accessors return. The stand-in
+// at an Authentication formal has no concrete class, so without these the principal
+// and credentials would stay clean. getName comes from Principal.
+TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getPrincipal()>").
+TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getCredentials()>").
+TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getDetails()>").
+TaintTransferBaseToReturn("<java.security.Principal: java.lang.String getName()>").
+
+// Sanitizer: a password hash carries no injectable content, so storing or comparing
+// it is not a leak of the raw password.
+TaintSanitizer("<org.springframework.security.crypto.password.PasswordEncoder: java.lang.String encode(java.lang.CharSequence)>").
+
+// Sinks: the URL a redirect strategy sends the client to (open redirect), as used by
+// success, failure, logout and entry-point handlers. The servlet parameter types are
+// namespaced, so the id is written out per namespace.
+TaintSinkActualParam("spring-security", 2, "<org.springframework.security.web.RedirectStrategy: void sendRedirect(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,java.lang.String)>").
+TaintSinkActualParam("spring-security", 2, "<org.springframework.security.web.RedirectStrategy: void sendRedirect(javax.servlet.http.HttpServletRequest,javax.servlet.http.HttpServletResponse,java.lang.String)>").
+
+#endif // INFORMATION_FLOW
