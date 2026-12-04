@@ -1,0 +1,10 @@
+// ==========================================================================
+// spring/properties.dl: the application's Spring properties (Environment), from the
+// .properties files in the input (Properties facts, JavaFactWriter).
+// Root-level files of an archive ("...jar!name", no '/' after '!') are the defaults; files in
+// sub-directories (per-profile copies, test resources) do not multiply values.
+// ==========================================================================
+.decl PropertyValue(?key:symbol, ?value:symbol)
+PropertyValue(?key, ?value) :-
+  Properties(?path, ?key, ?value),
+  match(".*![^/]*", ?path).

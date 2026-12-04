@@ -187,8 +187,8 @@ ContainerPresent("spring") :-
   isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory"),
   !PhantomType("org.springframework.beans.factory.support.DefaultListableBeanFactory").
 
-Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring").
-Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring").
+Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
+Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
 
 Spring_ImportHolder(?type) :-
   Spring_Bean(?class),
@@ -232,7 +232,16 @@ Spring_BeanMethodClass(?bean, ?method) :-
   Method_Modifier("static", ?method),
   MethodRunOn(?method, ?bean, ?method).
 
-Spring_BeanMethod(?method) :- Spring_BeanMethodClass(_, ?method).
+// A @Bean method whose @Profile is inactive is not registered, unless every @Bean method of its
+// bean name is inactive (spring/profiles.dl: the active set may come from the deployment).
+.decl _Spring_BeanMethodNameOf(?method:Method, ?name:symbol)
+_Spring_BeanMethodNameOf(?method, ?name) :- Spring_BeanMethodClass(_, ?method), Method_SimpleName(?method, ?name).
+.decl _Spring_NameHasActiveBeanMethod(?name:symbol)
+_Spring_NameHasActiveBeanMethod(?name) :- _Spring_BeanMethodNameOf(?m, ?name), !Spring_ProfileInactive(?m).
+Spring_BeanMethod(?method) :- Spring_BeanMethodClass(_, ?method), !Spring_ProfileInactive(?method).
+Spring_BeanMethod(?method) :-
+  Spring_BeanMethodClass(_, ?method), Spring_ProfileInactive(?method),
+  _Spring_BeanMethodNameOf(?method, ?name), !_Spring_NameHasActiveBeanMethod(?name).
 
 // Spring: concrete classes a @Bean method gives — its declared concrete return class,
 // plus concrete classes allocated with `new` in its body that fit the return type.
@@ -434,9 +443,11 @@ RegistryEntry("spring", "spring", ?method) :- Spring_BeanMethod(?method).
 RegistryEntry("spring", "spring", ?getObj) :- Spring_FactoryBeanGetObject(_, ?getObj).
 
 RegistryEntryName("spring", "spring", ?source, ?name) :-
+  RegistryEntry("spring", "spring", ?source),
   Spring_BeanName(?source, ?name),
   !Spring_IsOwnFactoryBeanSource(?source).
 RegistryEntryName("spring", "spring", ?source, cat("&", ?name)) :-
+  RegistryEntry("spring", "spring", ?source),
   Spring_BeanName(?source, ?name),
   Spring_IsOwnFactoryBeanSource(?source).
 RegistryEntryName("spring", "spring", ?getObj, ?name) :-

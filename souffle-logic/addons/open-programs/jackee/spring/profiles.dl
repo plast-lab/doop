@@ -1,0 +1,46 @@
+// ==========================================================================
+// spring/profiles.dl: @Profile (ConditionEvaluator / ProfileCondition).
+// A component, configuration class or @Bean method with @Profile({"a","b"}) is registered only
+// when profile a or b is active; "!x" only when x is not. The active set is the application's
+// spring.profiles.active (a comma-separated list), else Spring's implicit "default" profile.
+// A @Bean method whose profile is inactive is dropped, unless every definition of its bean name
+// is (the active set may be given at deployment, outside the program: never drop a bean entirely).
+// ==========================================================================
+#define SPRING_PROFILE "org.springframework.context.annotation.Profile"
+
+.decl Spring_ProfileToken(?element:symbol, ?token:symbol)   // element: a class or a @Bean method
+Spring_ProfileToken(?type, ?token) :- TypeAnnotationValue(?type, SPRING_PROFILE, "value", _, "string", ?token, _).
+Spring_ProfileToken(?method, ?token) :- MethodAnnotationValue(?method, SPRING_PROFILE, "value", _, "string", ?token, _).
+
+.decl Spring_ProfileRequire(?element:symbol, ?profile:symbol)
+.decl Spring_ProfileExclude(?element:symbol, ?profile:symbol)
+Spring_ProfileExclude(?e, substr(?t, 1, strlen(?t) - 1)) :- Spring_ProfileToken(?e, ?t), substr(?t, 0, 1) = "!".
+Spring_ProfileRequire(?e, ?t) :- Spring_ProfileToken(?e, ?t), substr(?t, 0, 1) != "!".
+
+// The active profiles: spring.profiles.active split at commas and trimmed, else "default".
+.decl Spring_ActiveProfile(?profile:symbol)
+.decl _Spring_ProfilesList(?list:symbol)
+_Spring_ProfilesList(?v) :- PropertyValue("spring.profiles.active", ?v), ?v != "".
+.decl _Spring_AnyProfilesList()
+_Spring_AnyProfilesList() :- _Spring_ProfilesList(_).
+Spring_ActiveProfile("default") :- !_Spring_AnyProfilesList().
+.decl _Spring_ProfileScan(?list:symbol, ?start:number, ?i:number)
+_Spring_ProfileScan(?v, 0, 0) :- _Spring_ProfilesList(?v).
+_Spring_ProfileScan(?v, ?s, ?i + 1) :- _Spring_ProfileScan(?v, ?s, ?i), ?i < strlen(?v), substr(?v, ?i, 1) != ",".
+_Spring_ProfileScan(?v, ?i + 1, ?i + 1) :- _Spring_ProfileScan(?v, _, ?i), ?i < strlen(?v), substr(?v, ?i, 1) = ",".
+.decl _Spring_ProfileItem(?item:symbol)
+_Spring_ProfileItem(substr(?v, ?s, ?i - ?s)) :- _Spring_ProfileScan(?v, ?s, ?i), ?i = strlen(?v).
+_Spring_ProfileItem(substr(?v, ?s, ?i - ?s)) :- _Spring_ProfileScan(?v, ?s, ?i), ?i < strlen(?v), substr(?v, ?i, 1) = ",".
+.decl _Spring_ProfileTrim(?raw:symbol, ?t:symbol)
+_Spring_ProfileTrim(?p, ?p) :- _Spring_ProfileItem(?p).
+_Spring_ProfileTrim(?raw, substr(?t, 1, strlen(?t) - 1)) :- _Spring_ProfileTrim(?raw, ?t), strlen(?t) > 0, substr(?t, 0, 1) = " ".
+_Spring_ProfileTrim(?raw, substr(?t, 0, strlen(?t) - 1)) :- _Spring_ProfileTrim(?raw, ?t), strlen(?t) > 0, substr(?t, strlen(?t) - 1, 1) = " ".
+Spring_ActiveProfile(?t) :- _Spring_ProfileTrim(_, ?t), ?t != "", substr(?t, 0, 1) != " ", substr(?t, strlen(?t) - 1, 1) != " ".
+
+.decl _Spring_SomeRequiredActive(?element:symbol)
+_Spring_SomeRequiredActive(?e) :- Spring_ProfileRequire(?e, ?p), Spring_ActiveProfile(?p).
+.decl _Spring_HasRequire(?element:symbol)
+_Spring_HasRequire(?e) :- Spring_ProfileRequire(?e, _).
+.decl Spring_ProfileInactive(?element:symbol)
+Spring_ProfileInactive(?e) :- _Spring_HasRequire(?e), !_Spring_SomeRequiredActive(?e).
+Spring_ProfileInactive(?e) :- Spring_ProfileExclude(?e, ?p), Spring_ActiveProfile(?p).

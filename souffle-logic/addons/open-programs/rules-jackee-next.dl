@@ -16,6 +16,8 @@
 #include "jackee/jakarta-cdi/jakarta-cdi.dl"
 
 // ---- frameworks ----
+#include "jackee/spring/properties.dl"
+#include "jackee/spring/profiles.dl"
 #include "jackee/spring/beans.dl"
 #include "jackee/spring-xml/spring-xml.dl"
 
