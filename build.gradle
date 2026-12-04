@@ -126,6 +126,13 @@ frontendGeneratorProjects.each { Project p ->
     p.with {
         version = null
     }
+    // The thin jar gets a classifier so that it does not share build/libs/<name>.jar with
+    // fatJar: writing the same file, each task saw its output changed by the other and
+    // both were rebuilt on every build. The fat jar keeps the plain name, which Doop
+    // looks up at runtime (see Resource in fact-generator-common).
+    p.tasks.jar {
+        archiveClassifier.set('thin')
+    }
     // fatJar
     p.tasks.register('fatJar', Jar)
     p.tasks.fatJar.dependsOn p.tasks.jar
@@ -342,13 +349,11 @@ tasks.register('createEmptyProperties') {
     }
 }
 
-tasks.register('resolveApktool') {
-    doLast {
-        copy {
-            from configurations.apktool.files[0]
-            into "${projectDir}/${resourcesDir}"
-        }
-    }
+// A Copy task, so that the output is declared and the task is up to date once the
+// jar is in place (a doLast with an inner copy {} re-ran on every build).
+tasks.register('resolveApktool', Copy) {
+    from configurations.apktool
+    into "${projectDir}/${resourcesDir}"
 }
 
 test {
