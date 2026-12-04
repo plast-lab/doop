@@ -78,7 +78,7 @@ JakartaInterceptors_Class(?class) :-
 // kept as an entry point (conservative over-approximation of Interceptors 2.2 §5.2).
 
 DelegatedClass("jakarta-interceptors", ?container, ?class) :-
-  Supports(?container, "jakarta-interceptors"),
+  ActiveImplements(?container, "jakarta-interceptors"),
   JakartaInterceptors_Class(?class).
 
 EnvironmentCreatedType("jakarta-interceptors", ?class) :- JakartaInterceptors_Class(?class).

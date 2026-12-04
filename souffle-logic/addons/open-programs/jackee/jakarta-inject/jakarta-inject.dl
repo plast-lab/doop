@@ -39,7 +39,7 @@ JakartaInject_Annotation("qualifier", ?annotation) :- JakartaOrJavaxName("inject
 
 // Jakarta: @Inject fields, except static and final ones (Inject Javadoc).
 InjectionPoint("jakarta-inject", ?container, ?field) :-
-  Supports(?container, "jakarta-inject"),
+  ActiveImplements(?container, "jakarta-inject"),
   JakartaInject_Annotation("inject", ?ann),
   FieldCarries(?field, ?ann),
   !Field_Modifier("static", ?field),
@@ -49,7 +49,7 @@ InjectionPoint("jakarta-inject", ?container, ?field) :-
 // Jakarta: parameters of non-static @Inject methods.
 // The pattern's ParamOf drops methods overridden without @Inject.
 InjectionPoint("jakarta-inject", ?container, ?param) :-
-  Supports(?container, "jakarta-inject"),
+  ActiveImplements(?container, "jakarta-inject"),
   JakartaInject_Annotation("inject", ?ann),
   MethodCarries(?method, ?ann),
   !Method_Modifier("static", ?method),
@@ -60,7 +60,7 @@ InjectionPoint("jakarta-inject", ?container, ?param) :-
 // Jakarta: parameters of @Inject constructors.
 // The pattern applies these only when the container also creates the object.
 InjectionPoint("jakarta-inject", ?container, ?param) :-
-  Supports(?container, "jakarta-inject"),
+  ActiveImplements(?container, "jakarta-inject"),
   JakartaInject_Annotation("inject", ?ann),
   ConstructorOf(?ctor, _),
   MethodCarries(?ctor, ?ann),

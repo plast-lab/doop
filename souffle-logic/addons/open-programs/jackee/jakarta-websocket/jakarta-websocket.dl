@@ -141,7 +141,7 @@ JakartaWebSocket_AppConfig(?class) :-
 // distinguishing anonymous Endpoint subclasses are not modelled here.
 
 DelegatedClass("jakarta-websocket", ?container, ?class) :-
-  Supports(?container, "jakarta-websocket"),
+  ActiveImplements(?container, "jakarta-websocket"),
   JakartaWebSocket_Endpoint(?class).
 
 EnvironmentCreatedType("jakarta-websocket", ?class) :- JakartaWebSocket_Endpoint(?class).

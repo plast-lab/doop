@@ -43,14 +43,14 @@ Api("jakarta-cdi").
 ApiFamily("jakarta-cdi", "jakarta").
 
 // Jakarta EE standards hosted by a CDI container.
-Supports("jakarta-cdi", "jakarta-inject").
-Supports("jakarta-cdi", "jakarta-annotation").
-Supports("jakarta-cdi", "jakarta-persistence").
-Supports("jakarta-cdi", "jakarta-validation").
-Supports("jakarta-cdi", "jakarta-servlet").
-Supports("jakarta-cdi", "jakarta-rest").
-Supports("jakarta-cdi", "jakarta-websocket").
-Supports("jakarta-cdi", "jakarta-interceptors").
+Implements("jakarta-cdi", "jakarta-inject").
+Implements("jakarta-cdi", "jakarta-annotation").
+Implements("jakarta-cdi", "jakarta-persistence").
+Implements("jakarta-cdi", "jakarta-validation").
+Implements("jakarta-cdi", "jakarta-servlet").
+Implements("jakarta-cdi", "jakarta-rest").
+Implements("jakarta-cdi", "jakarta-websocket").
+Implements("jakarta-cdi", "jakarta-interceptors").
 
 
 
@@ -357,8 +357,22 @@ JakartaCdi_ExcludedFromManagedBean(?class) :-
   JakartaCdi_Annotation("decorator", ?ann),
   TypeCarries(?class, ?ann).
 
+// A CDI container is present (contract C3) when an implementation is in the program (Weld,
+// OpenWebBeans, Quarkus ArC), when the application has a beans.xml, or when application classes
+// use CDI scopes or stereotypes and no Spring container is present: a deployment for a Jakarta
+// EE server not given, where the specification stands for the server's implementation.
+ContainerPresent("jakarta-cdi") :-
+  ( ?impl = "org.jboss.weld.bootstrap.WeldBootstrap" ; ?impl = "org.apache.webbeans.config.WebBeansContext"
+  ; ?impl = "io.quarkus.arc.Arc" ),
+  isClassType(?impl), !PhantomType(?impl).
+ContainerPresent("jakarta-cdi") :- JakartaCdi_BeansXmlRoot(?file, _), JakartaCdi_XmlGoverns(?file, _).
+ContainerPresent("jakarta-cdi") :-
+  JakartaCdi_HasBeanDefiningAnnotation(_),
+  !isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory").
+
 .decl JakartaCdi_EligibleClass(?class:ClassType)
 JakartaCdi_EligibleClass(?class) :-
+  ContainerPresent("jakarta-cdi"),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   JakartaCdi_HasBeanConstructor(?class),

@@ -24,11 +24,11 @@ ApiFamily("spring", "spring").
 
 // Standards Spring natively supports in Phase 1 (DI annotations, lifecycle
 // callbacks, JPA persistence injection/listeners, Bean Validation and servlets).
-Supports("spring", "jakarta-inject").
-Supports("spring", "jakarta-annotation").
-Supports("spring", "jakarta-persistence").
-Supports("spring", "jakarta-validation").
-Supports("spring", "jakarta-servlet").
+Implements("spring", "jakarta-inject").
+Implements("spring", "jakarta-annotation").
+Implements("spring", "jakarta-persistence").
+Implements("spring", "jakarta-validation").
+Implements("spring", "jakarta-servlet").
 
 
 
@@ -179,8 +179,13 @@ Spring_IsImportHelperType(?class) :-
   Spring_ImportHelperInterface(?iface),
   basic.SubtypeOf(?class, ?iface).
 
-Spring_Bean(?class) :- Spring_ScannedBean(?class).
-Spring_Bean(?class) :- Spring_ImportedBean(?class).
+// Spring is present when its bean factory is in the program (contract C3).
+ContainerPresent("spring") :-
+  isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory"),
+  !PhantomType("org.springframework.beans.factory.support.DefaultListableBeanFactory").
+
+Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring").
+Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring").
 
 Spring_ImportHolder(?type) :-
   Spring_Bean(?class),

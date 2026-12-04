@@ -217,11 +217,11 @@ JakartaRest_Constructor(?ctor, ?class) :-
 // creates and injects into JAX-RS resources and providers (spec "Constructors").
 
 DelegatedClass("jakarta-rest", ?container, ?class) :-
-  Supports(?container, "jakarta-rest"),
+  ActiveImplements(?container, "jakarta-rest"),
   JakartaRest_Resource(?class).
 
 DelegatedClass("jakarta-rest", ?container, ?class) :-
-  Supports(?container, "jakarta-rest"),
+  ActiveImplements(?container, "jakarta-rest"),
   JakartaRest_Provider(?class).
 
 

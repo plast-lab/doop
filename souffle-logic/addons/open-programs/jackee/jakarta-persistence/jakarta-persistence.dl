@@ -363,14 +363,14 @@ JakartaPersistence_PropertyAccessor(?setter, ?class) :-
 // setters (honoured by Jakarta EE containers and Spring's PersistenceAnnotationBeanPostProcessor).
 // No registry entries are emitted; slots get a mock EntityManager / EntityManagerFactory unless registered.
 InjectionPoint("jakarta-persistence", ?container, ?field) :-
-  Supports(?container, "jakarta-persistence"),
+  ActiveImplements(?container, "jakarta-persistence"),
   ( JakartaPersistence_Annotation("persistence-context", ?ann)
   ; JakartaPersistence_Annotation("persistence-unit", ?ann) ),
   FieldCarries(?field, ?ann),
   !Field_Modifier("static", ?field).
 
 InjectionPoint("jakarta-persistence", ?container, ?param) :-
-  Supports(?container, "jakarta-persistence"),
+  ActiveImplements(?container, "jakarta-persistence"),
   ( JakartaPersistence_Annotation("persistence-context", ?ann)
   ; JakartaPersistence_Annotation("persistence-unit", ?ann) ),
   MethodCarries(?method, ?ann),
@@ -381,7 +381,7 @@ InjectionPoint("jakarta-persistence", ?container, ?param) :-
 
 // Jakarta: entity listeners and attribute converters are delegated to any supporting DI container.
 DelegatedClass("jakarta-persistence", ?container, ?class) :-
-  Supports(?container, "jakarta-persistence"),
+  ActiveImplements(?container, "jakarta-persistence"),
   JakartaPersistence_ListenerOrConverter(?class).
 
 

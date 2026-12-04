@@ -26,7 +26,7 @@
 // 1. Phase 1 — Discovery inputs (internal to environment/):
 //
 // Program elements discovered by APIs for a specific IoC container (?container).
-// Portable standards project into every active container that Supports them;
+// Portable standards project into every present container that implements them (ActiveImplements);
 // extensions and containers write directly to their own ?container.
 // Rules writing here never read Phase 2 outputs, so containers can safely use
 // negation in Phase 2 without breaking stratification.
@@ -210,11 +210,11 @@ EntryPoint(?api, ?method) :-
 .decl EntryPointReceiver(?api:symbol, ?method:Method, ?target:symbol)
 
 // ?api's entry points run on ?container's objects: the container itself, an API of its
-// family (spring-web on spring's beans), or a standard it implements (Supports).
+// family (spring-web on spring's beans), or a standard it implements (ActiveImplements).
 .decl RunsIn(?api:symbol, ?container:symbol)
 RunsIn(?api, ?api) :- IsInjectionTarget(?api, _).
 RunsIn(?api, ?container) :- ApiFamily(?api, ?family), ApiFamily(?container, ?family), IsInjectionTarget(?container, _).
-RunsIn(?api, ?container) :- Supports(?container, ?api), IsInjectionTarget(?container, _).
+RunsIn(?api, ?container) :- ActiveImplements(?container, ?api), IsInjectionTarget(?container, _).
 
 EntryPointReceiver(?api, ?method, ?target) :-
   EntryPoint(?api, ?method),

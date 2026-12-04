@@ -134,7 +134,7 @@ JakartaServlet_InjectedComponent(?class) :-
 // Delegates container-managed servlet components to any supporting DI container.
 
 DelegatedClass("jakarta-servlet", ?container, ?class) :-
-  Supports(?container, "jakarta-servlet"),
+  ActiveImplements(?container, "jakarta-servlet"),
   JakartaServlet_InjectedComponent(?class).
 
 

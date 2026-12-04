@@ -59,7 +59,7 @@ JakartaValidation_Validator(?class) :-
 // (e.g. SpringConstraintValidatorFactory, CDI ConstraintValidatorFactory).
 
 DelegatedClass("jakarta-validation", ?container, ?class) :-
-  Supports(?container, "jakarta-validation"),
+  ActiveImplements(?container, "jakarta-validation"),
   JakartaValidation_Validator(?class).
 
 

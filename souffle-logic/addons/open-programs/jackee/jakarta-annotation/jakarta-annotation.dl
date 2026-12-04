@@ -44,7 +44,7 @@ JakartaAnnotation_Annotation("priority", ?annotation) :- JakartaOrJavaxName("ann
 // Jakarta: non-static no-arg @PostConstruct and @PreDestroy methods
 // (PostConstruct Javadoc; static ones are a Spring extra in spring.dl).
 LifecycleCallback("jakarta-annotation", ?container, ?method) :-
-  Supports(?container, "jakarta-annotation"),
+  ActiveImplements(?container, "jakarta-annotation"),
   ( JakartaAnnotation_Annotation("post-construct", ?ann)
   ; JakartaAnnotation_Annotation("pre-destroy", ?ann) ),
   MethodCarries(?method, ?ann),
@@ -54,7 +54,7 @@ LifecycleCallback("jakarta-annotation", ?container, ?method) :-
 
 // Jakarta: non-static @Resource fields.
 InjectionPoint("jakarta-annotation", ?container, ?field) :-
-  Supports(?container, "jakarta-annotation"),
+  ActiveImplements(?container, "jakarta-annotation"),
   JakartaAnnotation_Annotation("resource", ?ann),
   FieldCarries(?field, ?ann),
   !Field_Modifier("static", ?field).
@@ -62,7 +62,7 @@ InjectionPoint("jakarta-annotation", ?container, ?field) :-
 
 // Jakarta: the single parameter of a non-static @Resource method.
 InjectionPoint("jakarta-annotation", ?container, ?param) :-
-  Supports(?container, "jakarta-annotation"),
+  ActiveImplements(?container, "jakarta-annotation"),
   JakartaAnnotation_Annotation("resource", ?ann),
   MethodCarries(?method, ?ann),
   !Method_Modifier("static", ?method),

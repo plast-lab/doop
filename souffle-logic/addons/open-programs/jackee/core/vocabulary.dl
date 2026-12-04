@@ -11,7 +11,7 @@
 //              ┌──────────────────┴──────────────────┐
 //              ▼                                     ▼
 //      APIs: discovery                      APIs: direct outputs
-//      (standards via Supports,              (callbacks, entry points,
+//      (standards via Implements,            (callbacks, entry points,
 //       extensions, containers)               standalone creation, taint)
 //              │                                     │
 //              ▼                                     │
@@ -55,12 +55,20 @@
 // so downstream queries can filter by ecosystem without string matching on Api names.
 .decl ApiFamily(?api:symbol, ?family:symbol)
 
-// Declares that ?api supports ?supported (e.g. Supports("spring", "jakarta-inject")).
-// Standalone standards do not know which framework is running, so they emit their
-// pattern facts for every ?api that supports them. Extensions that already know
-// their target write to it directly without using Supports.
-// Supports(A, B) and Supports(B, C) does not imply Supports(A, C).
-.decl Supports(?api:symbol, ?supported:symbol)
+// Implements(implementation, specification): ?impl implements standard ?spec, e.g.
+// Implements("spring", "jakarta-inject"). A standard emits its pattern facts for the
+// implementations that implement it AND are present in the program (ActiveImplements);
+// extensions that already know their target write to it directly.
+// Implements(A, B) and Implements(B, C) does not imply Implements(A, C).
+.decl Implements(?impl:symbol, ?spec:symbol)
+
+// A container whose classes are in the program (contract C3, notes/jackee-design.md): each
+// container module states its own evidence. Only present containers discover beans, and
+// standards are routed only to present containers.
+.decl ContainerPresent(?container:symbol)
+
+.decl ActiveImplements(?impl:symbol, ?spec:symbol)
+ActiveImplements(?impl, ?spec) :- Implements(?impl, ?spec), ContainerPresent(?impl).
 
 // Tuples the pattern checks report as wrong, with their producing API.
 // The checks list such tuples in the output (EnvironmentWarning.csv) without failing,
@@ -77,6 +85,7 @@
     !Api(?api).
 
 API_CHECK(ApiFamily, ?family, (?api, ?family))
+API_CHECK(Implements, ?spec, (?api, ?spec))
 
 EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
   ApiFamily(?api, "").
