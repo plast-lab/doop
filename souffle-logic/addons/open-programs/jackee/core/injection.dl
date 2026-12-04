@@ -558,19 +558,19 @@ UnresolvedInjectionOutsideBeans(?site, ?kind, ?reason) :- InjectionGap(?site, ?k
 
 // (Rules per framework, in each framework's folder.)
 
-// A DI-receiving constructor is either explicitly @Autowired/@Inject, or is
-// the ctor of a Spring-managed class (has a MockObject) -- covering the
-// idiomatic Spring 4.3+ implicit-injection pattern.
+// A DI-receiving constructor is either explicitly @Autowired/@Inject, or the
+// constructor Spring picks for a class it instantiates (spring/constructors.dl:
+// the only constructor, Spring 4.3+ implicit injection). Constructors of other
+// mocked classes (entities, @Bean products, ...) receive no injection: their
+// creator is not a DI container.
 .decl DIConstructor(?method:Method)
 
-DIConstructor(?method) :-
-  Method_SimpleName(?method, "<init>"),
-  Method_DeclaringType(?method, ?class),
-  MockObject(_, ?class).
+DIConstructor(?method) :- SpringChosenCtor(_, ?method).
 
 DIConstructor(?method) :-
   InjectionAnnotatedMethod(?method),
-  Method_SimpleName(?method, "<init>").
+  Method_SimpleName(?method, "<init>"),
+  !CtorNotRun(?method).
 
 .decl DIMethod(?method:Method)
 

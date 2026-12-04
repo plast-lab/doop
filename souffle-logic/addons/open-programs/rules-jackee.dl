@@ -26,6 +26,7 @@
 #include "jackee/spring/application-context.dl"
 #include "jackee/spring/bean-methods.dl"
 #include "jackee/spring/component-scan.dl"
+#include "jackee/spring/constructors.dl"
 #include "jackee/spring/container-lookup.dl"
 #include "jackee/spring/injection.dl"
 #include "jackee/spring/per-instance-mocking.dl"

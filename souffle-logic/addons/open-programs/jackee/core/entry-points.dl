@@ -25,7 +25,8 @@ mainAnalysis.EntryPointMethod(?method) :-
   ApplicationMethod(?method),
    MockObject(_, ?type),
    Method_DeclaringType(?method, ?type),
-   Method_SimpleName(?method, "<init>").
+   Method_SimpleName(?method, "<init>"),
+   !CtorNotRun(?method).   // only the constructor its creator calls (spring/constructors.dl)
 
 /**
  *  For every entry point class we make its methods entry points
@@ -33,7 +34,8 @@ mainAnalysis.EntryPointMethod(?method) :-
 mainAnalysis.EntryPointMethod(?method) :-
   ApplicationMethod(?method),
   EntryPointClass(?type),
-  Method_DeclaringType(?method, ?type).
+  Method_DeclaringType(?method, ?type),
+  !CtorNotRun(?method).
 
 DependencyInjectedMethod(?method),
 mainAnalysis.EntryPointMethod(?method) :-

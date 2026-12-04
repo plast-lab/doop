@@ -47,4 +47,5 @@ mainAnalysis.EntryPointMethod(?ctor) :-
   FrameworkInstantiatedType(?type),
   Method_DeclaringType(?ctor, ?type),
   Method_SimpleName(?ctor, "<init>"),
-  ApplicationMethod(?ctor).
+  ApplicationMethod(?ctor),
+  !CtorNotRun(?ctor).   // only the constructor the framework calls (e.g. spring/constructors.dl)

@@ -1,0 +1,74 @@
+// jackee/spring/constructors.dl: which constructor Spring calls for a class it instantiates.
+//
+// AutowiredAnnotationBeanPostProcessor.determineCandidateConstructors, then the instantiation strategy:
+//   - the constructors annotated @Autowired (or @Inject, which Spring treats the same way), if there are any;
+//   - otherwise the only constructor, when the class declares exactly one (Spring 4.3+ implicit injection);
+//   - otherwise the no-arg constructor (BeanUtils.instantiateClass).
+// Every other constructor of the class never runs for the bean: CtorNotRun (mocking-core) keeps the central
+// mocking layer from running it, and the entry-point and injection rules skip it. Static: from the class's
+// constructors and annotations only.
+// Classes Spring itself instantiates through a constructor: application classes carrying one of Spring's
+// component annotations. (@Bean products are created by their methods, not by a constructor Spring picks.)
+
+.decl SpringConstructedClass(?class:ClassType)
+SpringConstructedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  Type_Annotation(?class, ?ann),
+  MockObjectTypeAnnotation(?ann),
+  match("org[.]springframework[.].*", ?ann).
+SpringConstructedClass(?class) :-
+  ApplicationClass(?class),
+  isClassType(?class),
+  Type_Annotation(?class, ?ann),
+  BeanStereotypeAnnotation(?ann).
+
+.decl SpringClassCtor(?class:ClassType, ?ctor:Method)
+SpringClassCtor(?class, ?ctor) :-
+  SpringConstructedClass(?class),
+  Method_DeclaringType(?ctor, ?class),
+  Method_SimpleName(?ctor, "<init>").
+
+.decl SpringAutowiredCtor(?class:ClassType, ?ctor:Method)
+SpringAutowiredCtor(?class, ?ctor) :-
+  SpringClassCtor(?class, ?ctor),
+  InjectionAnnotatedMethod(?ctor).
+
+.decl SpringHasAutowiredCtor(?class:ClassType)
+SpringHasAutowiredCtor(?class) :- SpringAutowiredCtor(?class, _).
+
+.decl SpringCtorCount(?class:ClassType, ?n:number)
+SpringCtorCount(?class, ?n) :-
+  SpringConstructedClass(?class),
+  ?n = count : SpringClassCtor(?class, _).
+
+.decl CtorHasParam(?ctor:Method)
+CtorHasParam(?ctor) :- SpringClassCtor(_, ?ctor), FormalParam(_, ?ctor, _).
+
+.decl SpringHasNoArgCtor(?class:ClassType)
+SpringHasNoArgCtor(?class) :- SpringClassCtor(?class, ?ctor), !CtorHasParam(?ctor).
+
+// The constructor Spring calls.
+.decl SpringChosenCtor(?class:ClassType, ?ctor:Method)
+SpringChosenCtor(?class, ?ctor) :- SpringAutowiredCtor(?class, ?ctor).
+SpringChosenCtor(?class, ?ctor) :-
+  SpringClassCtor(?class, ?ctor),
+  !SpringHasAutowiredCtor(?class),
+  SpringCtorCount(?class, 1).
+SpringChosenCtor(?class, ?ctor) :-
+  SpringClassCtor(?class, ?ctor),
+  !SpringHasAutowiredCtor(?class),
+  SpringCtorCount(?class, ?n), ?n > 1,
+  !CtorHasParam(?ctor).
+
+// Several constructors, none annotated and none without parameters: Spring fails to create the bean
+// (No default constructor found). Nothing is excluded then, so nothing is lost; reported for inspection.
+.decl SpringNoChosenCtor(?class:ClassType)
+SpringNoChosenCtor(?class) :- SpringConstructedClass(?class), !SpringChosenCtorOf(?class).
+.decl SpringChosenCtorOf(?class:ClassType)
+SpringChosenCtorOf(?class) :- SpringChosenCtor(?class, _).
+
+CtorNotRun(?ctor) :-
+  SpringClassCtor(?class, ?ctor),
+  SpringChosenCtorOf(?class),
+  !SpringChosenCtor(?class, ?ctor).
