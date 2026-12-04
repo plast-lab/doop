@@ -1,0 +1,90 @@
+// ==========================================================================
+// spring/contexts.dl: Spring container instances (C4), from the program's code.
+// One instance per allocation site, in an application method, of a ConfigurableApplicationContext
+// subtype; one per SpringApplication.run call site. Static: facts only (no points-to), because the
+// registries they key feed resolvers that use negation.
+//   Spring_ContextInstance(ctx)               ctx = the allocation site (or the run call site)
+//   Spring_ContextConfigClass(ctx, class)     classes passed to the constructor or to register(...)
+//   Spring_ContextScanPackage(ctx, pkg)       packages passed to the constructor or to scan(...)
+//   Spring_ContextXmlLocation(ctx, location)  locations passed to the constructor or setConfigLocation(s)
+//   Spring_ContextParent(child, parent)       setParent(p) or a constructor argument p, p another instance
+// A value is followed through the method's local copies and, for varargs, through the array the
+// call receives (stores of constants into an array allocated in the same method).
+// No instance found: membership falls back to one context, "spring" (see Spring_ContextOf).
+// ==========================================================================
+#define SPRING_CAC "org.springframework.context.ConfigurableApplicationContext"
+#define SPRING_APP "org.springframework.boot.SpringApplication"
+
+.decl Spring_ContextInstance(?ctx:symbol)
+.decl _Spring_ContextAlloc(?ctx:HeapAllocation, ?var:Var, ?method:Method)
+_Spring_ContextAlloc(?heap, ?var, ?method) :-
+  AssignHeapAllocation(?heap, ?var, ?method), ApplicationMethod(?method),
+  HeapAllocation_Type(?heap, ?class), basic.SubtypeOf(?class, SPRING_CAC).
+Spring_ContextInstance(?heap) :- _Spring_ContextAlloc(?heap, _, _).
+
+// Locals of the allocating method that hold the instance.
+.decl _Spring_ContextVar(?ctx:symbol, ?var:Var)
+_Spring_ContextVar(?heap, ?var) :- _Spring_ContextAlloc(?heap, ?var, _).
+_Spring_ContextVar(?ctx, ?to) :- _Spring_ContextVar(?ctx, ?from), AssignLocal(?from, ?to, _).
+_Spring_ContextVar(?ctx, ?to) :- _Spring_ContextVar(?ctx, ?from), AssignCast(_, ?from, ?to, _).
+
+// Calls on the instance: the constructor, register, scan, setParent, setConfigLocation(s).
+.decl _Spring_ContextCall(?ctx:symbol, ?invo:MethodInvocation, ?name:symbol)
+_Spring_ContextCall(?ctx, ?invo, ?name) :-
+  _Spring_ContextVar(?ctx, ?base),
+  ( SpecialMethodInvocation_Base(?invo, ?base) ; VirtualMethodInvocation_Base(?invo, ?base) ),
+  MethodInvocation_Method(?invo, ?m), Method_SimpleName(?m, ?name).
+
+// Constants an argument carries: directly, through a local copy, or as elements of a varargs array.
+.decl _Spring_ArgHeap(?invo:MethodInvocation, ?index:number, ?heap:HeapAllocation)
+.decl _Spring_ConstVar(?var:Var, ?heap:HeapAllocation)
+_Spring_ConstVar(?var, ?heap) :- AssignHeapAllocation(?heap, ?var, ?m), ApplicationMethod(?m), ( isClassHeap(?heap) ; isStringConstant(?heap) ).
+_Spring_ConstVar(?to, ?heap) :- _Spring_ConstVar(?from, ?heap), AssignLocal(?from, ?to, _).
+.decl _Spring_ArrayVar(?var:Var)
+_Spring_ArrayVar(?var) :- AssignHeapAllocation(?heap, ?var, ?m), ApplicationMethod(?m), HeapAllocation_Type(?heap, ?t), isArrayType(?t).
+_Spring_ArgHeap(?invo, ?i, ?heap) :-
+  _Spring_ContextCall(_, ?invo, _), ActualParam(?i, ?invo, ?arg), _Spring_ConstVar(?arg, ?heap).
+_Spring_ArgHeap(?invo, ?i, ?heap) :-
+  _Spring_ContextCall(_, ?invo, _), ActualParam(?i, ?invo, ?arr), _Spring_ArrayVar(?arr),
+  StoreArrayIndex(?from, ?arr, _), _Spring_ConstVar(?from, ?heap).
+
+.decl Spring_ContextConfigClass(?ctx:symbol, ?class:ReferenceType)
+Spring_ContextConfigClass(?ctx, ?class) :-
+  _Spring_ContextCall(?ctx, ?invo, ?name), ( ?name = "<init>" ; ?name = "register" ),
+  _Spring_ArgHeap(?invo, _, ?h), ClassHeap_InstanceType(?h, ?class).
+
+.decl Spring_ContextScanPackage(?ctx:symbol, ?pkg:symbol)
+Spring_ContextScanPackage(?ctx, ?pkg) :-
+  _Spring_ContextCall(?ctx, ?invo, ?name), ( ?name = "scan" ; ?name = "<init>" ),
+  _Spring_ContextAlloc(?ctx, _, _), HeapAllocation_Type(?ctx, ?class),
+  basic.SubtypeOf(?class, "org.springframework.context.annotation.AnnotationConfigRegistry"),
+  _Spring_ArgHeap(?invo, _, ?pkg), isStringConstant(?pkg).
+
+.decl Spring_ContextXmlLocation(?ctx:symbol, ?location:symbol)
+Spring_ContextXmlLocation(?ctx, ?loc) :-
+  _Spring_ContextCall(?ctx, ?invo, ?name), ( ?name = "<init>" ; ?name = "setConfigLocation" ; ?name = "setConfigLocations" ),
+  _Spring_ContextAlloc(?ctx, _, _), HeapAllocation_Type(?ctx, ?class),
+  !basic.SubtypeOf(?class, "org.springframework.context.annotation.AnnotationConfigRegistry"),
+  _Spring_ArgHeap(?invo, _, ?loc), isStringConstant(?loc).
+
+.decl Spring_ContextParent(?child:symbol, ?parent:symbol)
+Spring_ContextParent(?child, ?parent) :-
+  _Spring_ContextCall(?child, ?invo, ?name), ( ?name = "setParent" ; ?name = "<init>" ),
+  ActualParam(_, ?invo, ?arg), _Spring_ContextVar(?parent, ?arg), ?parent != ?child.
+
+// Spring Boot: SpringApplication.run(App.class, args) creates one context, App its primary source.
+Spring_ContextInstance(?invo) :- _Spring_BootRun(?invo, _).
+Spring_ContextConfigClass(?invo, ?class) :- _Spring_BootRun(?invo, ?class).
+.decl _Spring_BootRun(?invo:MethodInvocation, ?class:ReferenceType)
+_Spring_BootRun(?invo, ?class) :-
+  StaticMethodInvocation(?invo, ?m, ?caller), ApplicationMethod(?caller),
+  Method_DeclaringType(?m, SPRING_APP), Method_SimpleName(?m, "run"),
+  ActualParam(0, ?invo, ?arg), ( _Spring_ConstVar(?arg, ?h) ; _Spring_ArrayVar(?arg), StoreArrayIndex(?from, ?arg, _), _Spring_ConstVar(?from, ?h) ),
+  ClassHeap_InstanceType(?h, ?class).
+
+.decl Spring_ContextAncestor(?ctx:symbol, ?ancestor:symbol)
+Spring_ContextAncestor(?c, ?p) :- Spring_ContextParent(?c, ?p).
+Spring_ContextAncestor(?c, ?a) :- Spring_ContextParent(?c, ?p), Spring_ContextAncestor(?p, ?a).
+
+#undef SPRING_CAC
+#undef SPRING_APP
