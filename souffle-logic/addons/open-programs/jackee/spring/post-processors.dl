@@ -1,0 +1,60 @@
+// jackee/spring/post-processors.dl: BeanPostProcessor -- the container calls each one for every bean it
+// creates (AbstractAutowireCapableBeanFactory.applyBeanPostProcessorsBefore/AfterInitialization), and what it
+// returns becomes the bean's exposed object.
+//
+// The caller is modelled: the first argument is every object the containers create as a bean, the second the
+// bean's name. The return value replaces the bean: a post-processor that wraps a bean (returns an object of its
+// own, often of an interface the bean implements) exposes the wrapper wherever the bean is injected. Which bean a
+// given wrapper wraps is decided per call, which a context-insensitive analysis does not separate, so a wrapper the
+// post-processor allocates reaches every injection point (resolved to a bean) whose type it has, next to the bean's
+// own object (identity is the other common return). Sound; precise per bean only with per-call contexts.
+
+.decl BeanPostProcessorMethod(?method:Method)
+BeanPostProcessorMethod(?m) :-
+  ApplicationClass(?c),
+  isClassType(?c),
+  basic.SubtypeOf(?c, "org.springframework.beans.factory.config.BeanPostProcessor"),
+  Method_DeclaringType(?m, ?c),
+  Method_SimpleName(?m, ?n),
+  ( ?n = "postProcessBeforeInitialization" ; ?n = "postProcessAfterInitialization" ),
+  FormalParam(1, ?m, _),
+  !FormalParam(2, ?m, _).
+
+mainAnalysis.EntryPointMethod(?m) :- BeanPostProcessorMethod(?m).
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  BeanPostProcessorMethod(?m),
+  FormalParam(0, ?m, ?p),
+  ContainerBean(_, ?bean),
+  BeanRef(?bean, ?v),
+  mainAnalysis.isImmutableHContext(?h),
+  mainAnalysis.isImmutableContext(?ctx).
+PreciselyMockedVar(?p) :- BeanPostProcessorMethod(?m), FormalParam(0, ?m, ?p).
+NoMockSeedVar(?p) :- BeanPostProcessorMethod(?m), FormalParam(0, ?m, ?p).
+
+// Objects a post-processor allocates and returns (a real allocation site, not a bean passed through).
+.decl PostProcessedObject(?value:Value, ?type:Type)
+PostProcessedObject(?v, ?t) :-
+  BeanPostProcessorMethod(?m),
+  ReturnVar(?r, ?m),
+  mainAnalysis.VarPointsTo(_, ?v, _, ?r),
+  mainAnalysis.Value_isHeap(?v),
+  mainAnalysis.Value_Type(?v, ?t).
+
+InjectedFieldValue(?field, ?v) :-
+  ( DIFieldResolved(?field, ?bean) ; DIFieldFallback(?field, ?bean) ),
+  ContainerBean(_, ?bean),
+  PostProcessedObject(?v, ?t),
+  DIField(?field, ?required),
+  RequiredErasure(?required, ?erased),
+  basic.SubtypeOf(?t, ?erased).
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?param) :-
+  ( DIParamResolved(?param, ?bean) ; DIParamFallback(?param, ?bean) ),
+  ContainerBean(_, ?bean),
+  PostProcessedObject(?v, ?t),
+  DIParam(?param, ?required),
+  RequiredErasure(?required, ?erased),
+  basic.SubtypeOf(?t, ?erased),
+  mainAnalysis.isImmutableHContext(?h),
+  mainAnalysis.isImmutableContext(?ctx).

@@ -24,12 +24,14 @@
 
 // spring
 #include "jackee/spring/application-context.dl"
+#include "jackee/spring/aware.dl"
 #include "jackee/spring/bean-methods.dl"
 #include "jackee/spring/component-scan.dl"
 #include "jackee/spring/constructors.dl"
 #include "jackee/spring/container-lookup.dl"
 #include "jackee/spring/injection.dl"
 #include "jackee/spring/per-instance-mocking.dl"
+#include "jackee/spring/post-processors.dl"
 #include "jackee/spring/profile.dl"
 #include "jackee/spring/property-placeholder.dl"
 #include "jackee/spring/spring.dl"
@@ -52,6 +54,7 @@
 #include "jackee/spring-security/spring-security.dl"
 
 // spring-data
+#include "jackee/spring-tx/transactions.dl"
 #include "jackee/spring-data/fragments.dl"
 #include "jackee/spring-data/spring-data.dl"
 

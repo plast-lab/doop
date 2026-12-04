@@ -27,10 +27,10 @@
 //                 ServletContainer absent
 //       SERVLET   otherwise, if Servlet and ConfigurableWebApplicationContext are present
 //       NONE      otherwise
-// Not modelled yet: applications without Spring Boot (web.xml's
-// ContextLoaderListener / DispatcherServlet, XmlWebApplicationContext by default,
-// or a contextClass init-parameter), a custom ApplicationContextFactory, and child
-// contexts.
+// Without Spring Boot: the contexts the application allocates itself (below). Not modelled
+// yet: web.xml's ContextLoaderListener / DispatcherServlet (XmlWebApplicationContext by
+// default, or a contextClass init-parameter), a custom ApplicationContextFactory, and which
+// beans belong to which context (child contexts).
 // "Present" means on the classpath: in an input or platform archive, not only in
 // JPhantom's generated stubs.
 
@@ -91,6 +91,16 @@ ApplicationContextValue(?value, ?class) :-
   ApplicationContextClass(?class),
   isClassType(?class),
   ?value = cat("<spring application context ", cat(?class, ">")).
+
+// Applications without Spring Boot: the contexts the application's own code creates
+// (new AnnotationConfigApplicationContext(...), new ClassPathXmlApplicationContext(...)): each
+// such allocation site is a context object, of its own class.
+ApplicationContextValue(?heap, ?class) :-
+  !SpringBootApplicationPresent(),
+  AssignHeapAllocation(?heap, _, ?method),
+  ApplicationMethod(?method),
+  HeapAllocation_Type(?heap, ?class),
+  basic.SubtypeOf(?class, "org.springframework.context.ConfigurableApplicationContext").
 
 #define BEAN_FACTORY_CLASS "org.springframework.beans.factory.support.DefaultListableBeanFactory"
 .decl BeanFactoryValue(?value:Value)

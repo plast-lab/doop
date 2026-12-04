@@ -1,0 +1,43 @@
+// jackee/spring/aware.dl: the *Aware callbacks (AbstractAutowireCapableBeanFactory.invokeAwareMethods,
+// ApplicationContextAwareProcessor): the container calls them on a bean it creates, before initialization, with:
+//   ApplicationContextAware.setApplicationContext            the context
+//   ApplicationEventPublisherAware.setApplicationEventPublisher the context
+//   ResourceLoaderAware.setResourceLoader                     the context
+//   MessageSourceAware.setMessageSource                       the context
+//   BeanFactoryAware.setBeanFactory                           the bean factory
+// (BeanNameAware.setBeanName gets the bean's name, BeanClassLoaderAware the class loader, EnvironmentAware the
+// environment: not modelled, their arguments keep the stand-ins.)
+
+.decl AwareCallback(?method:Method, ?kind:symbol)
+AwareCallback(?m, ?kind) :-
+  ApplicationClass(?c),
+  AwareInterface(?iface, ?name, ?kind),
+  basic.SubtypeOf(?c, ?iface),
+  Method_DeclaringType(?m, ?c),
+  Method_SimpleName(?m, ?name),
+  FormalParam(0, ?m, _),
+  !FormalParam(1, ?m, _).
+
+.decl AwareInterface(?iface:ReferenceType, ?method:symbol, ?kind:symbol)
+AwareInterface("org.springframework.context.ApplicationContextAware", "setApplicationContext", "context").
+AwareInterface("org.springframework.context.ApplicationEventPublisherAware", "setApplicationEventPublisher", "context").
+AwareInterface("org.springframework.context.ResourceLoaderAware", "setResourceLoader", "context").
+AwareInterface("org.springframework.context.MessageSourceAware", "setMessageSource", "context").
+AwareInterface("org.springframework.beans.factory.BeanFactoryAware", "setBeanFactory", "factory").
+
+mainAnalysis.EntryPointMethod(?m) :- AwareCallback(?m, _), ApplicationMethod(?m).
+
+.decl AwareArgument(?kind:symbol, ?value:Value)
+AwareArgument("context", ?v) :- ApplicationContextValue(?v, _).
+AwareArgument("factory", ?v) :- BeanFactoryValue(?v).
+.decl AwareHasArgument(?kind:symbol)
+AwareHasArgument(?kind) :- AwareArgument(?kind, _).
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  AwareCallback(?m, ?kind),
+  FormalParam(0, ?m, ?p),
+  AwareArgument(?kind, ?v),
+  mainAnalysis.isImmutableHContext(?h),
+  mainAnalysis.isImmutableContext(?ctx).
+// Precise when the context (factory) is known; otherwise the parameter keeps its stand-in.
+PreciselyMockedVar(?p) :- AwareCallback(?m, ?kind), AwareHasArgument(?kind), FormalParam(0, ?m, ?p).
