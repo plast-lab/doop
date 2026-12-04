@@ -110,3 +110,35 @@ BeanMethodType(?method, ?concreteType) :-
 
 .decl BeanMethodType(?method:Method, ?type:ReferenceType)
 ContainerBean(?type, ?bean) :- BeanMethodKey(?method, ?bean), BeanMethodType(?method, ?type).
+
+// ---- FactoryBean -----------------------------------------------------------
+// A bean whose class implements FactoryBean<T> exposes, under its name, the PRODUCT:
+// what getObject() returns, typed by T (the FactoryBean type argument). The factory itself
+// answers to "&name" (BeanFactory.FACTORY_BEAN_PREFIX). The container calls getObject() on
+// the factory's object.
+.decl FactoryBeanClassBean(?class:ReferenceType, ?bean:Value)
+FactoryBeanClassBean(?class, ?bean) :-
+  ClassBean(?class, ?bean),
+  basic.SubtypeOf(?class, "org.springframework.beans.factory.FactoryBean").
+GenericSupertypeQuery(?class) :- FactoryBeanClassBean(?class, _).
+
+.decl FactoryGetObject(?class:ReferenceType, ?method:Method)
+FactoryGetObject(?class, ?method) :-
+  FactoryBeanClassBean(?class, _),
+  Method_DeclaringType(?method, ?class),
+  Method_SimpleName(?method, "getObject"),
+  !FormalParam(_, ?method, _).
+mainAnalysis.EntryPointMethod(?method) :- FactoryGetObject(_, ?method), ApplicationMethod(?method).
+
+.decl FactoryProductKey(?class:ReferenceType, ?bean:Value)
+FactoryProductKey(?class, cat("<<FactoryBean product ", cat(?class, ">>"))) :- FactoryBeanClassBean(?class, _).
+ContainerBean(?t, ?product) :-
+  FactoryProductKey(?class, ?product),
+  SupertypeArgument(?class, "org.springframework.beans.factory.FactoryBean", 0, ?t),
+  isReferenceType(?t).
+BeanRef(?product, ?value) :-
+  FactoryProductKey(?class, ?product),
+  FactoryGetObject(?class, ?method),
+  ReturnVar(?ret, ?method),
+  mainAnalysis.VarPointsTo(_, ?value, _, ?ret).
+BeanName(?product, ?id) :- FactoryProductKey(?class, ?product), BeanId(?class, ?id).

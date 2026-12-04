@@ -53,7 +53,12 @@ ClassBean(?type, ?bean) :- ContainerBean(?type, ?bean), MockObject(?bean, ?type)
 
 // The names a bean answers to (explicit ids, Spring's default id, @Bean names).
 .decl BeanName(?bean:Value, ?name:symbol)
-BeanName(?bean, ?id) :- ClassBean(?type, ?bean), BeanId(?type, ?id).
+BeanName(?bean, ?id) :- ClassBean(?type, ?bean), BeanId(?type, ?id), !FactoryBeanType(?type).
+// A FactoryBean's own object answers to "&" + its name; the name is its product's
+// (spring/bean-methods.dl).
+.decl FactoryBeanType(?type:ReferenceType)
+FactoryBeanType(?type) :- basic.SubtypeOf(?type, "org.springframework.beans.factory.FactoryBean").
+BeanName(?bean, cat("&", ?id)) :- ClassBean(?type, ?bean), BeanId(?type, ?id), FactoryBeanType(?type).
 
 // @Primary beans, by key.
 .decl PrimaryKey(?bean:Value)
@@ -212,10 +217,129 @@ RequiredErasure(?required, ?required) :- InjectionType(?required), isReferenceTy
 .decl TypeCandidate(?type:symbol, ?beanType:ReferenceType, ?beanMock:Value)
 TypeCandidate(?type, ?beanType, ?beanMock) :-
   InjectionType(?type),
+  !MultiOverride(?type),
   RequiredErasure(?type, ?erased),
   ContainerBean(?beanType, ?beanMock),
   basic.SubtypeOf(?beanType, ?erased),
   !GenericMismatch(?type, ?beanType).
+
+// ---- Collections, maps, Optional and providers of beans --------------------
+// DefaultListableBeanFactory.doResolveDependency: for a List/Collection/Iterable<T> or a
+// Map<String, T> injection point Spring first collects every bean of T (resolveMultipleBeans:
+// all of them, @Primary and names play no part) and injects a new collection of them; only
+// when there is none does it look for a bean of the collection type itself. Optional<T>
+// (createOptionalDependency) and ObjectProvider<T> / ObjectFactory<T> / Provider<T>
+// (DependencyObjectProvider) are always a wrapper around T's resolution.
+// One synthetic object per injection type stands for the collection/wrapper: it is the
+// only candidate for that type (MultiOverride), and its contents are the beans' objects.
+.decl MultiInjection(?type:symbol, ?kind:symbol, ?elem:symbol)
+MultiInjection(?t, "list", ?e) :-
+  InjectionType(?t), ParameterizedType(?t, ?raw),
+  ( ?raw = "java.util.List" ; ?raw = "java.util.Collection" ; ?raw = "java.lang.Iterable" ),
+  ParameterizedType_Argument(?t, 0, ?e).
+MultiInjection(?t, "map", ?e) :-
+  InjectionType(?t), ParameterizedType(?t, "java.util.Map"),
+  ParameterizedType_Argument(?t, 0, "java.lang.String"),
+  ParameterizedType_Argument(?t, 1, ?e).
+MultiInjection(?t, "optional", ?e) :-
+  InjectionType(?t), ParameterizedType(?t, "java.util.Optional"),
+  ParameterizedType_Argument(?t, 0, ?e).
+MultiInjection(?t, "provider", ?e) :-
+  InjectionType(?t), ParameterizedType(?t, ?raw),
+  ( ?raw = "org.springframework.beans.factory.ObjectProvider"
+  ; ?raw = "org.springframework.beans.factory.ObjectFactory"
+  ; ?raw = "javax.inject.Provider" ; ?raw = "jakarta.inject.Provider" ),
+  ParameterizedType_Argument(?t, 0, ?e).
+// The element type is resolved as a type of its own.
+InjectionType(?e) :- MultiInjection(_, _, ?e), ( isReferenceType(?e) ; ParameterizedType(?e, _) ).
+
+// The beans of an element type (as TypeCandidate, without the override, so that the
+// override does not depend on TypeCandidate).
+.decl ElemCandidate(?elem:symbol, ?bean:Value)
+ElemCandidate(?e, ?bean) :-
+  MultiInjection(_, _, ?e),
+  RequiredErasure(?e, ?erased),
+  ContainerBean(?beanType, ?bean),
+  basic.SubtypeOf(?beanType, ?erased),
+  !GenericMismatch(?e, ?beanType).
+.decl ElemHasCandidate(?elem:symbol)
+ElemHasCandidate(?e) :- ElemCandidate(?e, _).
+
+.decl MultiOverride(?type:symbol)
+MultiOverride(?t) :- MultiInjection(?t, ?kind, ?e), ( ?kind = "list" ; ?kind = "map" ), ElemHasCandidate(?e).
+MultiOverride(?t) :- MultiInjection(?t, ?kind, _), ( ?kind = "optional" ; ?kind = "provider" ).
+
+.decl MultiValue(?type:symbol, ?kind:symbol, ?elem:symbol, ?value:Value, ?class:ReferenceType)
+mainAnalysis_MockValueConsMacro(?v, ?class),
+MultiValue(?t, ?kind, ?e, ?v, ?class) :-
+  MultiInjection(?t, ?kind, ?e),
+  MultiOverride(?t),
+  ( ?kind = "list", ?class = "java.util.ArrayList"
+  ; ?kind = "map", ?class = "java.util.LinkedHashMap"
+  ; ?kind = "optional", ?class = "java.util.Optional"
+  ; ?kind = "provider", ParameterizedType(?t, ?class) ),
+  ?v = cat("<<injected ", cat(?t, ">>")).
+TypeCandidate(?t, ?class, ?v) :- MultiValue(?t, _, _, ?v, ?class).
+BeanRef(?v, ?v) :- MultiValue(_, _, _, ?v, _).
+
+// List: an ArrayList whose elementData holds every element bean's objects.
+mainAnalysis_MockValueConsMacro(?arr, "java.lang.Object[]"),
+mainAnalysis.InstanceFieldPointsTo(?h, ?arr, ?f, ?h, ?v) :-
+  MultiValue(_, "list", _, ?v, _),
+  Field_DeclaringType(?f, "java.util.ArrayList"), Field_SimpleName(?f, "elementData"),
+  ?arr = cat(?v, " elementData"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.ArrayIndexPointsTo(?h, ?o, ?h, ?arr) :-
+  MultiValue(_, "list", ?e, ?v, _),
+  ?arr = cat(?v, " elementData"),
+  ElemCandidate(?e, ?bean), BeanRef(?bean, ?o),
+  mainAnalysis.isImmutableHContext(?h).
+// Map: bean name -> bean; a LinkedHashMap whose table holds one entry per bean.
+mainAnalysis_MockValueConsMacro(?arr, "java.util.HashMap$Node[]"),
+mainAnalysis.InstanceFieldPointsTo(?h, ?arr, ?f, ?h, ?v) :-
+  MultiValue(_, "map", _, ?v, _),
+  Field_DeclaringType(?f, "java.util.HashMap"), Field_SimpleName(?f, "table"),
+  ?arr = cat(?v, " table"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?node, "java.util.LinkedHashMap$Entry"),
+mainAnalysis.ArrayIndexPointsTo(?h, ?node, ?h, ?arr) :-
+  MultiValue(_, "map", ?e, ?v, _),
+  ElemCandidate(?e, ?bean),
+  ?arr = cat(?v, " table"),
+  ?node = cat(?v, cat(" entry ", ?bean)),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.InstanceFieldPointsTo(?h, ?o, ?f, ?h, ?node) :-
+  MultiValue(_, "map", ?e, ?v, _),
+  ElemCandidate(?e, ?bean), BeanRef(?bean, ?o),
+  ?node = cat(?v, cat(" entry ", ?bean)),
+  Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+// Optional and providers: the bean T resolves to -- the only candidate, else the
+// @Primary one(s), else (ambiguous) every candidate; an Optional with none is empty.
+.decl ElemCandidateCount(?e:symbol, ?n:number)
+ElemCandidateCount(?e, ?n) :- MultiInjection(_, _, ?e), ?n = count : ElemCandidate(?e, _).
+.decl ElemHasPrimary(?e:symbol)
+ElemHasPrimary(?e) :- ElemCandidate(?e, ?bean), PrimaryKey(?bean).
+.decl SingleElem(?e:symbol, ?bean:Value)
+SingleElem(?e, ?bean) :- ElemCandidate(?e, ?bean), ElemCandidateCount(?e, 1).
+SingleElem(?e, ?bean) :- ElemCandidate(?e, ?bean), ElemCandidateCount(?e, ?n), ?n > 1, PrimaryKey(?bean).
+SingleElem(?e, ?bean) :- ElemCandidate(?e, ?bean), ElemCandidateCount(?e, ?n), ?n > 1, !ElemHasPrimary(?e).
+mainAnalysis.InstanceFieldPointsTo(?h, ?o, ?f, ?h, ?v) :-
+  MultiValue(_, "optional", ?e, ?v, _),
+  SingleElem(?e, ?bean), BeanRef(?bean, ?o),
+  Field_DeclaringType(?f, "java.util.Optional"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+// A provider's getObject()/getIfAvailable()/getIfUnique()/get() returns the bean; its
+// iteration methods (stream(), iterator()) every candidate.
+mainAnalysis.VarPointsTo(?h, ?o, ?ctx, ?ret) :-
+  MultiValue(_, "provider", ?e, ?v, _),
+  mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?base),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  VirtualMethodInvocation_SimpleName(?invo, ?n),
+  ( ?n = "getObject" ; ?n = "getIfAvailable" ; ?n = "getIfUnique" ; ?n = "get" ),
+  AssignReturnValue(?invo, ?ret),
+  SingleElem(?e, ?bean), BeanRef(?bean, ?o),
+  mainAnalysis.isImmutableHContext(?h).
 
 // A bean whose type arguments for the required type's raw type differ from the
 // required ones (Spring's ResolvableType.isAssignableFrom): a concrete argument

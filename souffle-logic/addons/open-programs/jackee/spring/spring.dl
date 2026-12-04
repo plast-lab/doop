@@ -61,3 +61,41 @@ mainAnalysis.EntryPointMethod(?method) :-
   basic.SubtypeOf(?class, "org.springframework.beans.factory.InitializingBean"),
   Method_DeclaringType(?method, ?class),
   Method_SimpleName(?method, "afterPropertiesSet").
+
+// ---- Events ----------------------------------------------------------------
+// ApplicationEventPublisher.publishEvent(event) in reachable code: every @EventListener
+// method, and every ApplicationListener.onApplicationEvent, whose event parameter type the
+// published object has receives it (SimpleApplicationEventMulticaster; a payload that is
+// not an ApplicationEvent reaches @EventListener methods of its own type unwrapped).
+.decl PublishedEvent(?value:Value, ?type:Type)
+PublishedEvent(?v, ?t) :-
+  mainAnalysis.ReachableContext(?ctx, ?m),
+  Instruction_Method(?invo, ?m),
+  VirtualMethodInvocation_SimpleName(?invo, "publishEvent"),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  Var_Type(?base, ?bt),
+  basic.SubtypeOf(?bt, "org.springframework.context.ApplicationEventPublisher"),
+  ActualParam(0, ?invo, ?a),
+  mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?a),
+  mainAnalysis.Value_Type(?v, ?t).
+
+.decl EventListenerParam(?param:Var, ?type:Type)
+EventListenerParam(?p, ?t) :-
+  Method_Annotation(?m, "org.springframework.context.event.EventListener"),
+  ApplicationMethod(?m),
+  FormalParam(0, ?m, ?p), Var_Type(?p, ?t).
+EventListenerParam(?p, ?t) :-
+  ApplicationListener(?c),
+  Method_DeclaringType(?m, ?c), Method_SimpleName(?m, "onApplicationEvent"),
+  FormalParam(0, ?m, ?p), Var_Type(?p, ?t).
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  EventListenerParam(?p, ?pt),
+  PublishedEvent(?v, ?t),
+  basic.SubtypeOf(?t, ?pt),
+  mainAnalysis.isImmutableHContext(?h),
+  mainAnalysis.isImmutableContext(?ctx).
+// An application event type is published only by the program: such a listener parameter
+// gets exactly the published objects, no stand-in. (Framework event types -- context
+// refreshed/closed, ... -- keep the stand-in: the framework publishes those.)
+PreciselyMockedVar(?p) :- EventListenerParam(?p, ?t), ApplicationClass(?t).
