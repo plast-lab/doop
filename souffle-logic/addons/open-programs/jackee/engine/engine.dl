@@ -276,6 +276,68 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
   mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
 
 // --------------------------------------------------------------------------
+// 4b. Lookups: the program asks a container for beans (the registry, not Spring's maps)
+// --------------------------------------------------------------------------
+// Spring: BeanFactory.getBean(Class | String | String, Class | Class, args), getBeansOfType(Class)
+// in reachable code. Resolved against Spring's registry: by the class constant's type (every
+// bean object of that type) or by the name constant (RegistryEntryName, "&name" included).
+.decl _E_SpringLookup(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?kind:symbol)
+_E_SpringLookup(?ctx, ?invo, ?sn) :-
+  mainAnalysis.ReachableContext(?ctx, ?method),
+  Instruction_Method(?invo, ?method),
+  VirtualMethodInvocation_SimpleName(?invo, ?sn),
+  ( ?sn = "getBean" ; ?sn = "getBeansOfType" ),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  Var_Type(?base, ?baseType),
+  basic.SubtypeOf(?baseType, "org.springframework.beans.factory.BeanFactory").
+
+.decl EngineLookupYields(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?value:Value)
+EngineLookupYields(?ctx, ?invo, ?v) :-
+  _E_SpringLookup(?ctx, ?invo, _),
+  ActualParam(_, ?invo, ?actual),
+  mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
+  ClassHeap_InstanceType(?classValue, ?requested),
+  EngineBeanObject("spring", _, ?v),
+  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
+EngineLookupYields(?ctx, ?invo, ?v) :-
+  _E_SpringLookup(?ctx, ?invo, "getBean"),
+  ActualParam(_, ?invo, ?actual),
+  mainAnalysis.VarPointsTo(_, ?name, ?ctx, ?actual),
+  RegistryEntryName(_, "spring", ?b, ?name),
+  EngineBeanObject("spring", ?b, ?v).
+// getBean(name, Class): both constraints (a name and a type) hold.
+.decl _E_LookupHasClassArg(?invo:MethodInvocation)
+_E_LookupHasClassArg(?invo) :- _E_SpringLookup(_, ?invo, _), ActualParam(_, ?invo, ?a), Var_Type(?a, "java.lang.Class").
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  EngineLookupYields(?ctx, ?invo, ?v),
+  _E_SpringLookup(?ctx, ?invo, "getBean"),
+  AssignReturnValue(?invo, ?ret),
+  mainAnalysis.isImmutableHContext(?h).
+
+// getBeansOfType: a map per call site whose values are the beans.
+mainAnalysis_MockValueConsMacro(?map, "java.util.LinkedHashMap"),
+mainAnalysis.VarPointsTo(?h, ?map, ?ctx, ?ret) :-
+  _E_SpringLookup(?ctx, ?invo, "getBeansOfType"),
+  AssignReturnValue(?invo, ?ret),
+  ?map = cat("<<getBeansOfType ", ?invo, ">>"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?arr, "java.util.HashMap$Node[]"),
+mainAnalysis.InstanceFieldPointsTo(?h, ?arr, ?f, ?h, ?map) :-
+  _E_SpringLookup(_, ?invo, "getBeansOfType"),
+  ?map = cat("<<getBeansOfType ", ?invo, ">>"), ?arr = cat(?map, " table"),
+  Field_DeclaringType(?f, "java.util.HashMap"), Field_SimpleName(?f, "table"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?node, "java.util.LinkedHashMap$Entry"),
+mainAnalysis.ArrayIndexPointsTo(?h, ?node, ?h, ?arr),
+mainAnalysis.InstanceFieldPointsTo(?h, ?v, ?f, ?h, ?node) :-
+  _E_SpringLookup(?ctx, ?invo, "getBeansOfType"),
+  EngineLookupYields(?ctx, ?invo, ?v),
+  ?map = cat("<<getBeansOfType ", ?invo, ">>"), ?arr = cat(?map, " table"), ?node = cat(?map, " entry ", ?v),
+  Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+
+// --------------------------------------------------------------------------
 // 5. Marks for the mocking core (static)
 // --------------------------------------------------------------------------
 PreciselyMockedField(?f) :- ( InjectedWith(_, _, ?f, _) ; HolderInjectedWith(_, _, ?f, _) ), isField(?f).
