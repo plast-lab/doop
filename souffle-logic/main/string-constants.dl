@@ -687,10 +687,13 @@ MinHeapOrdinalPerMethodAndType(?minHeapOrd, ?type, ?meth) :-
   MethodAndTypeToMergedHeap(_, ?type, ?meth),
   ?minHeapOrd = min ?hr : { MethodAndTypeToMergedHeap(?heap, ?type, ?meth), HeapRank(?heap, ?hr) }.
 
+// Join order (Soufflé evaluates atoms as written): start from the per-(method, type) minima (tens of
+// thousands) and look the heap up by its rank, not from every heap allocation (130 s of 400 s on a
+// Spring app, --souffle-profile).
 MethodAndTypeToRepresentative(?type, ?meth, ?representativeHeap) :-
-  isHeapAllocation(?representativeHeap),
   MinHeapOrdinalPerMethodAndType(?minHeapOrd, ?type, ?meth),
-  HeapRank(?representativeHeap, ?minHeapOrd).
+  HeapRank(?representativeHeap, ?minHeapOrd),
+  isHeapAllocation(?representativeHeap).
 
 #ifndef NO_MERGES
 HeapRepresentative(?representativeHeap, ?heap) :-
