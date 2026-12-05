@@ -84,13 +84,16 @@ MockObjectForType(?mock, ?serviceType) :-
   ProviderMockValue(?product, ?mock).
 
 // --- PRECISE TIER: bind the result of a reached registry call -----------------
-// Result shapes. An Iterable result (`for (S s : loader)` compiles to
-// loader.iterator().next()) is modelled with an ArrayList container; a bare
+// Result shapes. A ServiceLoader result is a loader value of the class
+// ServiceLoader itself (a call declared on ServiceLoader dispatches only on
+// values of a subtype, basic/method-resolution.dl, so a stand-in of another
+// class would never be iterated); iterator() on it yields the per-key iterator
+// below. Another Iterable result (`for (S s : it)` compiles to
+// it.iterator().next()) is modelled with an ArrayList container; a bare
 // Iterator gets next() modelled directly; any other result type receives the
 // products themselves. Extend these relations to teach the back-end another
 // container type.
 .decl DispatchIterableReturn(?t:Type)
-DispatchIterableReturn("java.util.ServiceLoader").
 DispatchIterableReturn("java.lang.Iterable").
 
 .decl DispatchIteratorReturn(?t:Type)
@@ -123,6 +126,34 @@ DispatchIteratorValue(?itVal, ?key) :-
   DispatchIteratorReturn(?retType),
   ?itVal = cat("<service-iterator ", cat(?key, ">")).
 
+// ServiceLoader: the loader value, and iterator() on it (whatever static type the
+// call is declared on) returns the key's iterator. The loader's own code, reached
+// by ordinary dispatch on this value, finds no fields set and adds nothing.
+.decl DispatchLoaderValue(?loader:Value, ?key:symbol)
+DispatchLoaderValue(?loader, ?key) :-
+  DispatchCall(_, _, ?key, "java.util.ServiceLoader"),
+  ?loader = cat("<service-loader ", cat(?key, ">")).
+
+mainAnalysis_MockValueConsMacro(?loader, "java.util.ServiceLoader"),
+mainAnalysis.VarPointsTo(?h, ?loader, ?ctx, ?ret) :-
+  DispatchCall(?ctx, ?ret, ?key, "java.util.ServiceLoader"),
+  DispatchLoaderValue(?loader, ?key),
+  mainAnalysis.isImmutableHContext(?h).
+
+DispatchIteratorValue(?itVal, ?key) :-
+  DispatchLoaderValue(_, ?key),
+  ?itVal = cat("<service-iterator ", cat(?key, ">")).
+
+mainAnalysis_MockValueConsMacro(?itVal, "java.util.Iterator"),
+mainAnalysis.VarPointsTo(?h, ?itVal, ?ctx, ?to) :-
+  DispatchLoaderValue(?loader, ?key),
+  DispatchIteratorValue(?itVal, ?key),
+  mainAnalysis.VarPointsTo(_, ?loader, ?ctx, ?base),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  VirtualMethodInvocation_SimpleName(?invo, "iterator"),
+  AssignReturnValue(?invo, ?to),
+  mainAnalysis.isImmutableHContext(?h).
+
 mainAnalysis_MockValueConsMacro(?itVal, ?retType),
 mainAnalysis.VarPointsTo(?h, ?itVal, ?ctx, ?ret) :-
   DispatchCall(?ctx, ?ret, ?key, ?retType),
@@ -147,6 +178,7 @@ mainAnalysis.VarPointsTo(?h, ?mock, ?callerCtx, ?to) :-
 // subtypes of it (a factory returning the product itself).
 mainAnalysis.VarPointsTo(?h, ?mock, ?ctx, ?ret) :-
   DispatchCall(?ctx, ?ret, ?key, ?retType),
+  ?retType != "java.util.ServiceLoader",
   !DispatchIterableReturn(?retType),
   !DispatchIteratorReturn(?retType),
   DispatchProduct(?key, _, ?provider),

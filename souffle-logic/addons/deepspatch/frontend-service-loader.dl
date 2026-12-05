@@ -108,7 +108,7 @@ ServiceLoadCall(?ctx, ?ret, ?iface, ?retType) :-
   Var_Type(?ret, ?retType).
 
 // A loader's result is a collection of providers: hand the back-end only the
-// Iterable- and Iterator-typed results (the shapes a loader returns).
+// ServiceLoader-, Iterable- and Iterator-typed results (the shapes a loader returns).
 DispatchCall(?ctx, ?ret, ?iface, ?retType) :-
   ServiceLoadCall(?ctx, ?ret, ?iface, ?retType),
-  ( DispatchIterableReturn(?retType) ; DispatchIteratorReturn(?retType) ).
+  ( ?retType = "java.util.ServiceLoader" ; DispatchIterableReturn(?retType) ; DispatchIteratorReturn(?retType) ).
