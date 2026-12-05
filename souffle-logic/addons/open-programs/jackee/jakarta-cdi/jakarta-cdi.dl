@@ -18,10 +18,6 @@
 //     highest-@Priority disambiguation, and Instance<T> / Provider<T> holders.
 //
 // Known limits:
-//   - Doop's XMLFactGenerator writes XMLNodeData only for <string> elements,
-//     so <alternatives><class> / <stereotype> text bodies in beans.xml are
-//     not available; when <alternatives> entries appear in beans.xml, matching
-//     alternatives are kept soundly alongside non-alternatives.
 //   - Runtime Portable Extensions (Extension) and Build-Compatible Extensions
 //     that programmatically register or veto beans cannot be seen statically.
 //   - Treated as a single flat bean archive (no EAR/WAR visibility boundaries).
@@ -231,19 +227,21 @@ JakartaCdi_XmlTrimFile(?file) :-
   JakartaCdi_BeansXmlRoot(?file, ?root),
   XMLNode(?file, _, ?root, _, "trim", _).
 
-// Presence of <alternatives><class> or <alternatives><stereotype> in beans.xml
-// (text content is unavailable in Doop's XMLNodeData; used for sound fallback).
-.decl JakartaCdi_XmlHasAltClass()
-JakartaCdi_XmlHasAltClass() :-
+// The classes and stereotypes beans.xml selects: <alternatives><class>C</class> and
+// <alternatives><stereotype>S</stereotype> (XMLNodeData holds a leaf element's trimmed text).
+.decl JakartaCdi_XmlAltClass(?class:symbol)
+JakartaCdi_XmlAltClass(?class) :-
   JakartaCdi_BeansXmlRoot(?file, ?root),
   XMLNode(?file, ?alt, ?root, _, "alternatives", _),
-  XMLNode(?file, _, ?alt, _, "class", _).
+  XMLNode(?file, ?node, ?alt, _, "class", _),
+  XMLNodeData(?file, ?node, ?class).
 
-.decl JakartaCdi_XmlHasAltStereotype()
-JakartaCdi_XmlHasAltStereotype() :-
+.decl JakartaCdi_XmlAltStereotype(?stereotype:symbol)
+JakartaCdi_XmlAltStereotype(?stereotype) :-
   JakartaCdi_BeansXmlRoot(?file, ?root),
   XMLNode(?file, ?alt, ?root, _, "alternatives", _),
-  XMLNode(?file, _, ?alt, _, "stereotype", _).
+  XMLNode(?file, ?node, ?alt, _, "stereotype", _),
+  XMLNodeData(?file, ?node, ?stereotype).
 
 // Unconditional <scan><exclude name="..."/> filters (skips excludes with <if-*> conditions).
 .decl JakartaCdi_XmlExcludeConditional(?file:symbol, ?excl:symbol)
@@ -884,28 +882,45 @@ JakartaCdi_IsAlternative(?prod) :-
   JakartaCdi_ProducerDeclaringClass(?prod, ?decl),
   JakartaCdi_IsDirectAlternative(?decl).
 
-// Globally enabled alternatives (via @Priority or @AlternativePriority) vs. potentially
-// beans.xml-enabled alternatives (where XMLFactGenerator omits <class>/<stereotype> text).
+// Alternatives selected for the application (@Priority or @AlternativePriority) and for the
+// bean archive (listed in beans.xml, by class or by stereotype; CDI 4.1 §5.1.1). Known limit: one
+// flat bean archive, so an archive's selection applies to the whole program.
 .decl JakartaCdi_GloballyEnabledAlternative(?source:Source)
 JakartaCdi_GloballyEnabledAlternative(?source) :-
   JakartaCdi_IsAlternative(?source),
   JakartaCdi_AlternativePriority(?source, _).
 
-.decl JakartaCdi_XmlPotentiallyEnabledAlternative(?source:Source)
-JakartaCdi_XmlPotentiallyEnabledAlternative(?source) :-
-  JakartaCdi_IsAlternative(?source),
-  !JakartaCdi_GloballyEnabledAlternative(?source),
-  JakartaCdi_XmlHasAltClass().
-JakartaCdi_XmlPotentiallyEnabledAlternative(?source) :-
-  JakartaCdi_IsStereotypeAlternative(?source),
-  !JakartaCdi_GloballyEnabledAlternative(?source),
-  JakartaCdi_XmlHasAltStereotype().
+.decl JakartaCdi_XmlEnabledAlternative(?source:Source)
+JakartaCdi_XmlEnabledAlternative(?cls) :-
+  JakartaCdi_IsAlternative(?cls),
+  isClassOrInterfaceType(?cls),
+  JakartaCdi_XmlAltClass(?cls).
+// a producer of a selected alternative class (CDI §5.1.1: "the bean class of the producer")
+JakartaCdi_XmlEnabledAlternative(?prod) :-
+  JakartaCdi_IsAlternative(?prod),
+  JakartaCdi_ProducerDeclaringClass(?prod, ?decl),
+  JakartaCdi_XmlAltClass(?decl).
+JakartaCdi_XmlEnabledAlternative(?cls) :-
+  JakartaCdi_IsStereotypeAlternative(?cls),
+  isClassOrInterfaceType(?cls),
+  Type_Annotation(?cls, ?st), JakartaCdi_XmlAltStereotype(?st).
+JakartaCdi_XmlEnabledAlternative(?m) :-
+  JakartaCdi_IsStereotypeAlternative(?m),
+  isMethod(?m),
+  Method_Annotation(?m, ?st), JakartaCdi_XmlAltStereotype(?st).
+JakartaCdi_XmlEnabledAlternative(?f) :-
+  JakartaCdi_IsStereotypeAlternative(?f),
+  isField(?f),
+  Field_Annotation(?f, ?st), JakartaCdi_XmlAltStereotype(?st).
+
+.decl JakartaCdi_SelectedAlternative(?source:Source)
+JakartaCdi_SelectedAlternative(?s) :- JakartaCdi_GloballyEnabledAlternative(?s).
+JakartaCdi_SelectedAlternative(?s) :- JakartaCdi_XmlEnabledAlternative(?s).
 
 .decl JakartaCdi_IsDisabledAlternative(?source:Source)
 JakartaCdi_IsDisabledAlternative(?source) :-
   JakartaCdi_IsAlternative(?source),
-  !JakartaCdi_GloballyEnabledAlternative(?source),
-  !JakartaCdi_XmlPotentiallyEnabledAlternative(?source).
+  !JakartaCdi_SelectedAlternative(?source).
 
 // CDI 5.0 @Reserve and Quarkus @DefaultBean fallback beans.
 // Reserve producers do NOT inherit priority from their declaring class (CDI 5.0 §5.1.2; ArC Beans.java).
@@ -1609,11 +1624,12 @@ JakartaCdi_AfterReserve(?class, ?slot, ?source) :-
   JakartaCdi_MaxReservePriority(?class, ?slot, ?maxP),
   JakartaCdi_ReservePriority(?source, ?maxP).
 
-// Step 2: Eliminate non-alternatives if any globally enabled (unconditional) @Alternative matches.
+// Step 2: Eliminate non-alternatives if any selected (unconditional) alternative matches: selected
+// for the application or for the bean archive (CDI 4.1 §5.2.2).
 .decl JakartaCdi_HasGlobalUnconditionalAlt(?class:ClassType, ?slot:Slot)
 JakartaCdi_HasGlobalUnconditionalAlt(?class, ?slot) :-
   JakartaCdi_AfterReserve(?class, ?slot, ?source),
-  JakartaCdi_GloballyEnabledAlternative(?source),
+  JakartaCdi_SelectedAlternative(?source),
   !JakartaCdi_IsConditional(?source).
 
 .decl JakartaCdi_AfterAltElimination(?class:ClassType, ?slot:Slot, ?source:Source)
