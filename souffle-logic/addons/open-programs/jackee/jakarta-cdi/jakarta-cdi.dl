@@ -21,7 +21,7 @@
 //   - Runtime Portable Extensions (Extension) and Build-Compatible Extensions
 //     that programmatically register or veto beans cannot be seen statically.
 //   - Treated as a single flat bean archive (no EAR/WAR visibility boundaries).
-//   - Event.fire(...) payload flow waits for handed-over variable sources.
+//   - Event qualifiers do not narrow which observers receive a fired object (by type only).
 //
 // Sections (one-way flow: facts -> Phase 1 -> Phase 2 resolution -> outputs):
 //   1. Annotations, API types and beans.xml descriptors
@@ -1810,6 +1810,15 @@ EntryPoint("jakarta-cdi", ?method) :-
   JakartaCdi_ObserverMethod(?method, _),
   !Method_Modifier("static", ?method),
   MethodRunOn(?method, ?class, ?method).
+
+// The event objects the program fires (Event.fire / fireAsync, CDI 4.1 10.2 and 10.5; BeanManager.fireEvent before
+// CDI 4.0) reach an observer method's event parameter; the engine keeps only objects of the parameter's type, which is
+// observer resolution by event type (10.3.1). Qualifiers do not narrow it yet: an observer whose qualifiers the firing
+// Event lacks may also receive the object (an over-approximation, never a missed observer).
+CallbackArgumentFromCall("jakarta-cdi", ?method, ?idx, ?api, ?name, 0) :-
+  JakartaCdi_ObserverMethod(?method, ?eventParam), FormalParam(?idx, ?method, ?eventParam),
+  ( JakartaOrJavaxName("enterprise.event.Event", ?api), ( ?name = "fire" ; ?name = "fireAsync" )
+  ; JakartaOrJavaxName("enterprise.inject.spi.BeanManager", ?api), ?name = "fireEvent" ).
 
 // Static @Observes / @ObservesAsync methods declared directly on an active bean class.
 EntryPoint("jakarta-cdi", ?method) :-
