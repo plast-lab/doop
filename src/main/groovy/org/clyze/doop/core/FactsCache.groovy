@@ -12,10 +12,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import org.clyze.doop.util.filter.GlobClassFilter
 import org.objectweb.asm.ClassReader
-import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.commons.ClassRemapper
 import org.objectweb.asm.commons.Remapper
+import org.objectweb.asm.tree.ClassNode
 
 import static org.apache.commons.io.FileUtils.deleteQuietly
 
@@ -52,7 +52,7 @@ import static org.apache.commons.io.FileUtils.deleteQuietly
 class FactsCache {
 
     /** Bumped when the contents or meaning of entries change. */
-    static final String LAYOUT_VERSION = "1"
+    static final String LAYOUT_VERSION = "2"
     /** The directory of the database that holds the links to the entries. */
     static final String SLOTS_DIR = "facts-cache"
     static final String MANIFEST = "MANIFEST.txt"
@@ -124,7 +124,12 @@ class FactsCache {
         return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8")).encodeHex().toString()
     }
 
-    /** Records every class name a class file uses, except in generic signatures. */
+    /**
+     * Records every class name a class file uses, except in generic signatures.
+     * The remapper visits into a ClassNode: with a visitor that returns no
+     * method, field or annotation visitors, ClassRemapper would skip method
+     * bodies (instructions, constants, handlers) and annotation values.
+     */
     private static class RefRecorder extends Remapper {
         final Set<String> names
         RefRecorder(Set<String> names) { this.names = names }
@@ -162,7 +167,7 @@ class FactsCache {
                 z.getInputStream(e).withCloseable { InputStream in0 ->
                     ClassReader cr = new ClassReader(in0)
                     s.defined << cr.className.replace('/' as char, '.' as char)
-                    cr.accept(new ClassRemapper(new ClassVisitor(Opcodes.ASM9) {}, new RefRecorder(s.referenced)), 0)
+                    cr.accept(new ClassRemapper(new ClassNode(), new RefRecorder(s.referenced)), 0)
                 }
             }
         }
