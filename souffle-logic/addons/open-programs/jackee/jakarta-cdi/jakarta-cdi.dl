@@ -18,8 +18,9 @@
 //     highest-@Priority disambiguation, and Instance<T> / Provider<T> holders.
 //
 // Known limits:
-//   - Runtime Portable Extensions (Extension) and Build-Compatible Extensions
-//     that programmatically register or veto beans cannot be seen statically.
+//   - Portable extensions: vetoes (ProcessAnnotatedType.veto) and beans added through
+//     AfterBeanDiscovery.addBean() are read from the extension's code; other programmatic
+//     changes and Build-Compatible Extensions' registrations are not.
 //   - Treated as a single flat bean archive (no EAR/WAR visibility boundaries).
 //   - Event qualifiers do not narrow which observers receive a fired object (by type only).
 //
@@ -1860,6 +1861,88 @@ JakartaCdi_BuildCompatibleExtensionProvider(?class) :-
   ConcreteClassType(?class).
 
 EnvironmentCreatedType("jakarta-cdi", ?class) :- JakartaCdi_PortableExtensionProvider(?class).
+
+// Beans a portable extension adds in code (CDI 4.1 11.5.3: AfterBeanDiscovery.addBean() and its BeanConfigurator).
+// Read from the observer's own code: addBean() on its event parameter (or a local copy), then the configurator calls
+// chained on the result (each returns the configurator). The bean is the implementation method of the function given
+// to createWith / produceWith (a lambda or method reference), so the engine's objects of the bean are what that method
+// returns. Its types are the class constants given to types / addType / addTypes, plus Object (a configurator without
+// types() has Object only). Its qualifiers are @Default and @Any (none are read). Anything else -- a configurator
+// passed to another method, types not given as class constants, qualifiers, names, read(...) -- is reported
+// (EnvironmentWarning), not guessed.
+.decl JakartaCdi_AbdEventVar(?method:Method, ?var:Var)
+JakartaCdi_AbdEventVar(?method, ?param) :-
+  JakartaCdi_PortableExtensionProvider(?ext),
+  JakartaCdi_ObserverMethod(?method, ?param),
+  Method_DeclaringType(?method, ?ext),
+  Var_Type(?param, ?type),
+  JakartaOrJavaxName("enterprise.inject.spi.AfterBeanDiscovery", ?type).
+JakartaCdi_AbdEventVar(?method, ?to) :- JakartaCdi_AbdEventVar(?method, ?from), AssignLocal(?from, ?to, ?method).
+JakartaCdi_AbdEventVar(?method, ?to) :- JakartaCdi_AbdEventVar(?method, ?from), AssignCast(_, ?from, ?to, ?method).
+
+// ?cfg: the addBean() invocation that made the configurator; ?var: a variable holding it
+.decl JakartaCdi_ConfiguratorVar(?cfg:MethodInvocation, ?var:Var, ?method:Method)
+JakartaCdi_ConfiguratorVar(?invo, ?ret, ?method) :-
+  JakartaCdi_AbdEventVar(?method, ?abd),
+  VirtualMethodInvocation_Base(?invo, ?abd),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, "addBean"),
+  Method_DeclaringType(?sig, ?t), JakartaOrJavaxName("enterprise.inject.spi.AfterBeanDiscovery", ?t),
+  AssignReturnValue(?invo, ?ret).
+JakartaCdi_ConfiguratorVar(?cfg, ?ret, ?method) :-
+  JakartaCdi_ConfiguratorCall(?cfg, ?invo, _),
+  AssignReturnValue(?invo, ?ret), Var_Type(?ret, ?t),
+  JakartaOrJavaxName("enterprise.inject.spi.configurator.BeanConfigurator", ?t),
+  Instruction_Method(?invo, ?method).
+JakartaCdi_ConfiguratorVar(?cfg, ?to, ?method) :- JakartaCdi_ConfiguratorVar(?cfg, ?from, ?method), AssignLocal(?from, ?to, ?method).
+JakartaCdi_ConfiguratorVar(?cfg, ?to, ?method) :- JakartaCdi_ConfiguratorVar(?cfg, ?from, ?method), AssignCast(_, ?from, ?to, ?method).
+
+.decl JakartaCdi_ConfiguratorCall(?cfg:MethodInvocation, ?invo:MethodInvocation, ?name:symbol)
+JakartaCdi_ConfiguratorCall(?cfg, ?invo, ?name) :-
+  JakartaCdi_ConfiguratorVar(?cfg, ?var, _),
+  VirtualMethodInvocation_Base(?invo, ?var),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, ?name),
+  Method_DeclaringType(?sig, ?t), JakartaOrJavaxName("enterprise.inject.spi.configurator.BeanConfigurator", ?t).
+
+// the bean: the implementation method of the function given to createWith / produceWith
+.decl JakartaCdi_SyntheticBean(?cfg:MethodInvocation, ?impl:Method)
+JakartaCdi_SyntheticBean(?cfg, ?impl) :-
+  JakartaCdi_ConfiguratorCall(?cfg, ?invo, ?name), ( ?name = "createWith" ; ?name = "produceWith" ),
+  ActualParam(0, ?invo, ?fn),
+  AssignReturnValue(?indy, ?fn),
+  DynamicMethodInvocation_Bootstrap(?indy, ?boot), Method_DeclaringType(?boot, "java.lang.invoke.LambdaMetafactory"),
+  BootstrapParam(1, ?indy, ?mhVar),
+  AssignHeapAllocation(?mh, ?mhVar, _),
+  MethodHandleConstant_Method(?mh, ?impl).
+
+// its types: class constants given directly (addType) or in the varargs array (types, addTypes)
+.decl JakartaCdi_SyntheticBeanTypeVar(?cfg:MethodInvocation, ?var:Var)
+JakartaCdi_SyntheticBeanTypeVar(?cfg, ?arg) :-
+  JakartaCdi_ConfiguratorCall(?cfg, ?invo, "addType"), ActualParam(0, ?invo, ?arg).
+JakartaCdi_SyntheticBeanTypeVar(?cfg, ?elem) :-
+  JakartaCdi_ConfiguratorCall(?cfg, ?invo, ?name), ( ?name = "types" ; ?name = "addTypes" ),
+  ActualParam(0, ?invo, ?arr), Var_Type(?arr, ?at), isArrayType(?at),
+  StoreArrayIndex(?elem, ?arr, _).
+.decl JakartaCdi_SyntheticBeanTypeConst(?cfg:MethodInvocation, ?var:Var, ?type:Type)
+JakartaCdi_SyntheticBeanTypeConst(?cfg, ?var, ?type) :-
+  JakartaCdi_SyntheticBeanTypeVar(?cfg, ?var),
+  AssignHeapAllocation(?h, ?var, _), ClassHeap_InstanceType(?h, ?type).
+
+RegistryEntry("jakarta-cdi", "jakarta-cdi", ?impl) :- JakartaCdi_SyntheticBean(_, ?impl).
+JakartaCdi_HasTyped(?impl) :- JakartaCdi_SyntheticBean(_, ?impl).
+JakartaCdi_TypedValue(?impl, ?type) :- JakartaCdi_SyntheticBean(?cfg, ?impl), JakartaCdi_SyntheticBeanTypeConst(?cfg, _, ?type).
+
+EnvironmentWarning("jakarta-cdi", "JakartaCdi_SyntheticBean", ?method, "BeanConfigurator passed to another method: its configuration there is not read") :-
+  JakartaCdi_ConfiguratorVar(_, ?var, ?method), ActualParam(_, _, ?var).
+EnvironmentWarning("jakarta-cdi", "JakartaCdi_SyntheticBean", ?method, cat("BeanConfigurator.", ?name, " not read")) :-
+  JakartaCdi_ConfiguratorCall(?cfg, ?invo, ?name), Instruction_Method(?invo, ?method),
+  ?name != "types", ?name != "addType", ?name != "addTypes", ?name != "createWith", ?name != "produceWith",
+  ?name != "scope", ?name != "beanClass".
+EnvironmentWarning("jakarta-cdi", "JakartaCdi_SyntheticBean", ?method, "bean type not given as a class constant") :-
+  JakartaCdi_SyntheticBeanTypeVar(?cfg, ?var), !JakartaCdi_SyntheticBeanTypeConst(?cfg, ?var, _),
+  JakartaCdi_ConfiguratorVar(?cfg, _, ?method).
+EnvironmentWarning("jakarta-cdi", "JakartaCdi_SyntheticBean", ?method, "added bean's instances not from a lambda or method reference") :-
+  JakartaCdi_ConfiguratorCall(?cfg, ?invo, ?name), ( ?name = "createWith" ; ?name = "produceWith" ),
+  !JakartaCdi_SyntheticBean(?cfg, _), Instruction_Method(?invo, ?method).
 EnvironmentCreatedType("jakarta-cdi", ?class) :- JakartaCdi_BuildCompatibleExtensionProvider(?class).
 
 EntryPoint("jakarta-cdi", ?ctor) :-
