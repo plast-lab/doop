@@ -26,12 +26,16 @@ import static org.apache.commons.io.FileUtils.deleteQuietly
  * <p>Only jars whose facts do not depend on the rest of the program are cached.
  * The platform (the JDK) is one unit. A library jar J is cached if every class
  * it references (anywhere in its class files except generic signatures) is
- * defined by J, the platform or other cached library jars, and if its classes
- * are defined nowhere else and none of them is an application class (--regex).
- * A jar that references a missing class (one jphantom generates) or an
- * application class is never cached, nor is any jar that depends on it: their
- * facts, and the application's, are generated for each run, with the whole
- * program visible, as without the cache.
+ * defined by J, the platform, other cached library jars, jphantom (a missing
+ * class) or nothing at all, if the jphantom classes it needs reference nothing
+ * else either, and if its classes are defined nowhere else and none of them is
+ * an application class (--regex). The jphantom classes J sees are part of its
+ * key, byte for byte: jphantom builds them from every use in the whole program,
+ * so a run whose program uses them differently gets another entry. A jar that
+ * references an application class is never cached, nor is any jar that
+ * depends on it: their facts, and the application's, are generated for each
+ * run, with the whole program visible, as without the cache. jphantom's own
+ * classes are never cached.
  *
  * <p>An entry is keyed by the jar's content and file name, the keys of the
  * entries it depends on (so, transitively, the platform), the options that
@@ -88,6 +92,8 @@ class FactsCache {
         File dir
         List<File> classpath     // what else must be visible to generate it
         List<String> description = []
+        File phantomsJar         // the run's jphantom jar, if the entry needs classes of it
+        SortedSet<String> phantomClasses = new TreeSet<>()   // those classes
     }
 
     /** What a run takes from the cache. */
@@ -183,6 +189,28 @@ class FactsCache {
         return s
     }
 
+    /**
+     * The classes of jphantom's jar: for each, the hash of its bytes and the
+     * classes it references (except in generic signatures).
+     */
+    static void scanClasses(File jar, Map<String, String> shas, Map<String, Set<String>> refs) {
+        new ZipFile(jar).withCloseable { ZipFile z ->
+            for (ZipEntry e : Collections.list(z.entries())) {
+                if (e.directory || !e.name.endsWith('.class'))
+                    continue
+                byte[] bytes = z.getInputStream(e).withCloseable { InputStream in0 -> in0.bytes }
+                ClassReader cr = new ClassReader(bytes)
+                String name = cr.className.replace('/' as char, '.' as char)
+                Set<String> r = new TreeSet<>()
+                cr.accept(new ClassRemapper(new ClassNode(), new RefRecorder(r)), 0)
+                r.removeIf { String x -> x.startsWith('[') }
+                MessageDigest md = MessageDigest.getInstance("SHA-256")
+                shas[name] = md.digest(bytes).encodeHex().toString()
+                refs[name] = r
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- planning
 
     /**
@@ -244,13 +272,24 @@ class FactsCache {
                                  dir: new File(new File(new File(root, 'jdk'), safe(platformName)), pKey))
         platform.each { File f -> pEntry.description << "${f.name} sha256=${scans[f].sha256}".toString() }
 
-        // Library jars: direct dependencies on other libraries, or a reason not to cache.
+        // jphantom's classes (generated from the whole program, never cached).
+        Map<String, String> phSha = new HashMap<>()
+        Map<String, Set<String>> phRefs = new HashMap<>()
+        if (phantoms)
+            scanClasses(phantoms, phSha, phRefs)
+
+        // Library jars: direct dependencies on other libraries, the jphantom
+        // classes they see, or a reason not to cache.
         GlobClassFilter appFilter = appRegex ? new GlobClassFilter(appRegex) : null
         Map<File, Set<File>> deps = new LinkedHashMap<>()
+        Map<File, SortedSet<String>> phOf = new LinkedHashMap<>()
+        Map<File, String> phSig = new HashMap<>()
         Map<File, String> reason = new LinkedHashMap<>()
         for (File j : libs) {
             JarScan s = scans[j]
             Set<File> d = new LinkedHashSet<>()
+            SortedSet<String> ph = new TreeSet<>(), absent = new TreeSet<>()
+            Deque<String> phTodo = new ArrayDeque<>()
             String why = null
             if (fileNames[j.name] > 1)
                 why = "another jar is also named ${j.name}"
@@ -264,15 +303,31 @@ class FactsCache {
                     if (s.defined.contains(r) || pDefined.contains(r))
                         continue
                     List<File> o = owners[r]
-                    if (!o) { why = "it references ${r}, which no jar defines"; break }
+                    if (!o) { absent << r; continue }      // Soot makes a phantom class, as in a full run
                     File k = o[0]
-                    if (k == phantoms) { why = "it references ${r}, which no jar defines (jphantom generates it)"; break }
+                    if (k == phantoms) { if (ph.add(r)) phTodo << r; continue }
                     if (!libs.contains(k)) { why = "it references application class ${r}"; break }
                     d << k
                 }
+            // The jphantom classes J sees, and what they reference in turn.
+            while (!why && !phTodo.isEmpty()) {
+                String c = phTodo.poll()
+                for (String r : phRefs[c]) {
+                    if (r == c || pDefined.contains(r) || s.defined.contains(r))
+                        continue
+                    List<File> o = owners[r]
+                    if (!o) { absent << r; continue }
+                    File k = o[0]
+                    if (k == phantoms) { if (ph.add(r)) phTodo << r; continue }
+                    if (!libs.contains(k)) { why = "it references ${c} (jphantom), which references application class ${r}"; break }
+                    d << k
+                }
+            }
             if (why)
                 reason[j] = why.toString()
             deps[j] = d
+            phOf[j] = ph
+            phSig[j] = (ph.collect { String c -> "${c}:${phSha[c]}".toString() } + ["absent:" + absent.join(',')]).join(',')
         }
         // A jar that depends on a jar generated per run is generated per run too.
         boolean changed = true
@@ -300,7 +355,7 @@ class FactsCache {
             SortedSet<String> depKeys = new TreeSet<>()
             members.each { File m -> deps[m].each { File o -> if (comp[o] != ci) depKeys << (keyOf(comp[o]) as String) } }
             k = sha256(["libraries", LAYOUT_VERSION, pKey,
-                        members.collect { File f -> f.name + ':' + scans[f].sha256 }.sort().join(','),
+                        members.collect { File f -> f.name + ':' + scans[f].sha256 + ':' + sha256(phSig[f]) }.sort().join(','),
                         depKeys.join(',')].join('\n'))
             compKey[ci] = k
             return k
@@ -308,7 +363,7 @@ class FactsCache {
         plan.entries << pEntry
         plan.cachedJars.addAll(platform)
         for (File j : cacheable) {
-            String key = sha256(["library", keyOf(comp[j]), j.name, scans[j].sha256].join('\n'))
+            String key = sha256(["library", keyOf(comp[j]), j.name, scans[j].sha256, phSig[j]].join('\n'))
             // Everything the jar's code may reach: its component and dependencies, transitively.
             Set<File> closure = new LinkedHashSet<>()
             Deque<File> todo = new ArrayDeque<>(deps[j])
@@ -322,6 +377,12 @@ class FactsCache {
                                 dir: new File(new File(new File(root, safe(coords[0])), safe(coords[1])), key))
             e.description << "${j.name} sha256=${scans[j].sha256}".toString()
             closure.each { File o -> e.description << "depends on ${o.name} sha256=${scans[o].sha256}".toString() }
+            // jphantom classes visible when generating it: its own and those of its dependencies.
+            ([j] + (closure as List<File>)).each { File o -> e.phantomClasses.addAll(phOf[o]) }
+            if (e.phantomClasses) {
+                e.phantomsJar = phantoms
+                e.phantomClasses.each { String c -> e.description << "sees jphantom class ${c} sha256=${phSha[c]}".toString() }
+            }
             plan.entries << e
             plan.cachedJars << j
         }
@@ -462,6 +523,28 @@ class FactsCache {
             Files.move(tmp.toPath(), jar.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         }
         return jar
+    }
+
+    /**
+     * A jar of the given classes of jphantom's jar, to generate an entry with
+     * exactly the jphantom classes its key names.
+     */
+    static void phantomSubset(File phantoms, Set<String> classes, File out) {
+        Set<String> wanted = classes.collect { String c -> c.replace('.' as char, '/' as char) + '.class' } as Set<String>
+        int n = 0
+        new ZipFile(phantoms).withCloseable { ZipFile z ->
+            new java.util.jar.JarOutputStream(new FileOutputStream(out)).withCloseable { java.util.jar.JarOutputStream jout ->
+                for (ZipEntry e : Collections.list(z.entries()).sort { ZipEntry x -> x.name })
+                    if (wanted.contains(e.name)) {
+                        jout.putNextEntry(new java.util.jar.JarEntry(e.name))
+                        jout.write(z.getInputStream(e).withCloseable { InputStream in0 -> in0.bytes })
+                        jout.closeEntry()
+                        n++
+                    }
+            }
+        }
+        if (n != wanted.size())
+            throw new RuntimeException("facts cache: ${wanted.size() - n} jphantom class(es) missing from ${phantoms}")
     }
 
     /** The relations' file names (R.facts) of an entry, from its .facts or .parquet files. */

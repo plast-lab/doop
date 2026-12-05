@@ -1117,13 +1117,24 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
         else
             params += ["-i", factsCache.emptyJar().toString(), "--skip-facts-of", factsCache.emptyJar().toString()]
         e.classpath.each { File d -> params += ["-ld", d.toString(), "--skip-facts-of", d.toString()] }
+        // The jphantom classes of the run that the entry's key names (their facts are per run).
+        File phantomSubset = null
+        if (e.phantomClasses) {
+            phantomSubset = new File(this.outDir, "jphantom-subset-" + e.key + ".jar")   // in the run directory
+            FactsCache.phantomSubset(e.phantomsJar, e.phantomClasses, phantomSubset)
+            params += ["-ld", phantomSubset.toString(), "--skip-facts-of", phantomSubset.toString()]
+        }
         platforms.each { File p -> params += ["-l", p.toString()] }
         if (e.kind == 'library')
             platforms.each { File p -> params += ["--skip-facts-of", p.toString()] }
         log.debug "Params of soot (facts cache entry): ${params.join(' ')}"
         String extraJvm = System.getenv("DOOP_FACTGEN_JVM_ARGS")
         String[] jvmArgs = ([ "-Dfile.encoding=UTF-8" ] + (extraJvm ? extraJvm.tokenize(' ') : [])) as String[]
-        invokeFactGenerator('SOOT_FACT_GEN', Resource.SOOT_FACT_GENERATOR, jvmArgs, params, "org.clyze.doop.soot.Main")
+        try {
+            invokeFactGenerator('SOOT_FACT_GEN', Resource.SOOT_FACT_GENERATOR, jvmArgs, params, "org.clyze.doop.soot.Main")
+        } finally {
+            phantomSubset?.delete()
+        }
         if (parquetFacts)
             ParquetFacts.finishDir(outDir, ParquetFacts.codec(options.FACTS_COMPRESSION.value as String))
     }
