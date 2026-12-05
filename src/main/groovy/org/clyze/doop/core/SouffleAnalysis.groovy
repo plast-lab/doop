@@ -62,6 +62,7 @@ class SouffleAnalysis extends DoopAnalysis {
 		boolean runInterpreted = options.SOUFFLE_MODE.value == DoopAnalysisFamily.SOUFFLE_INTERPRETED
 		long monitorInterval = (options.X_MONITORING_INTERVAL.value as long) * 1000
 		SouffleOptions souffleOpts = new SouffleOptions(options)
+		prepareFactsCache(souffleOpts)
 
 		if (!options.FACTS_ONLY.value && !analysisBinaryPath && !runInterpreted) {
 			if (options.VIA_DDLOG.value) {
@@ -119,6 +120,7 @@ class SouffleAnalysis extends DoopAnalysis {
 				}
 				runtimeMetricsFile.append("analysis compilation time (sec)\t${script.compilationTime}\n")
 			}
+			checkFactsCacheCoverage(souffleOpts.factsCacheSkipped)
 
 			if (!options.DRY_RUN.value) {
 				if (runInterpreted) {

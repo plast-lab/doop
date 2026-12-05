@@ -76,7 +76,8 @@ public abstract class JavaFactWriter {
     /** The artifacts that are the platform (the JDK, android.jar): not inputs, not libraries. */
     private void writePlatformArtifacts(BasicJavaSupport java, ArtifactScanner artScanner) {
         for (String lib : new TreeSet<>(java.getPlatformLibs()))
-            _db.add(PLATFORM_ARTIFACT, artScanner.artifactName(lib));
+            if (!java.skipsFactsOf(lib))
+                _db.add(PLATFORM_ARTIFACT, artScanner.artifactName(lib));
     }
 
     private void writePackageArtifact(String artifact, Set<String> packageNames) {
@@ -207,6 +208,8 @@ public abstract class JavaFactWriter {
             Map<String, Set<String>> packagesByArtifact = new LinkedHashMap<>();
             System.out.println("Generating artifact-to-class and artifact-to-package maps for " + artifactToClassMap.size() + " artifacts.");
             for (String artifact : artifactToClassMap.keySet()) {
+                if (java.isSkippedArtifact(artifact))
+                    continue;
                 for (ArtifactEntry ae : artifactToClassMap.get(artifact)) {
                     String packageName = extractPackageName(ae.className);
                     if (packageName != null) {

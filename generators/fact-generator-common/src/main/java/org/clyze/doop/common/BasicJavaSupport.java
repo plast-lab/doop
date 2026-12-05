@@ -29,6 +29,10 @@ public class BasicJavaSupport {
     // Executor for async big tasks such as apk decoding or library scanning.
     private final ExecutorService exec = Executors.newFixedThreadPool(3);
     public final Collection<String> xmlRoots = ConcurrentHashMap.newKeySet();
+    // Classes and artifact names of the archives whose facts are not
+    // generated (--skip-facts-of): Doop takes them from its facts cache.
+    protected final Set<String> classesInSkippedArchives = ConcurrentHashMap.newKeySet();
+    private final Set<String> skippedArtifacts = ConcurrentHashMap.newKeySet();
 
     public BasicJavaSupport(Parameters parameters, ArtifactScanner artScanner) {
         this.parameters = parameters;
@@ -80,6 +84,15 @@ public class BasicJavaSupport {
      */
     private void preprocessInput(Database db, Set<String> tmpDirs,
                                  Collection<String> classSet, String filename) throws IOException {
+        if (parameters.skipsFactsOf(filename)) {
+            // Only register the classes (Soot still loads them): no facts for
+            // the archive's resources, and no Class-Artifact facts (see
+            // JavaFactWriter.writeLastFacts).
+            System.out.println("Facts of " + filename + " are cached, not generated.");
+            skippedArtifacts.add(artScanner.artifactName(filename));
+            artScanner.processArchive(filename, c -> { classSet.add(c); classesInSkippedArchives.add(c); }, null);
+            return;
+        }
         String filenameL = filename.toLowerCase();
         boolean isAar = filenameL.endsWith(".aar");
         boolean isJar = filenameL.endsWith(".jar");
@@ -234,6 +247,21 @@ public class BasicJavaSupport {
                     db.add(PredicateFile.SERVICE_PROVIDER, key, line);
             }
         }
+    }
+
+    /** True if the class is in an archive whose facts are not generated (--skip-facts-of). */
+    public boolean isInSkippedArchive(String className) {
+        return classesInSkippedArchives.contains(className);
+    }
+
+    /** True if the facts of the archive with this artifact name are not generated. */
+    public boolean isSkippedArtifact(String artifact) {
+        return skippedArtifacts.contains(artifact);
+    }
+
+    /** True if the facts of this archive (a path as given to the fact generator) are not generated. */
+    public boolean skipsFactsOf(String archive) {
+        return parameters.skipsFactsOf(archive);
     }
 
     public PropertyProvider getPropertyProvider() {

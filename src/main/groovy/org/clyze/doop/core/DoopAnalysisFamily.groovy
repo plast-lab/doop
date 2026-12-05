@@ -1179,6 +1179,13 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					forCacheID: true
 			),
 			new AnalysisOption<String>(
+					id: "FACTS_CACHE",
+					name: "facts-cache",
+					group: GROUP_FACTS,
+					description: "Cache the facts of the platform and of the library jars whose facts do not depend on the rest of the program in DIR, and reuse them in later runs; only the other facts are generated per run. Needs --full-facts.",
+					argName: "DIR"
+			),
+			new AnalysisOption<String>(
 					id: "FACTS_FORMAT",
 					name: "facts-format",
 					group: GROUP_FACTS,

@@ -270,6 +270,20 @@ public class Main {
             }
         }
 
+        // Classes of archives whose facts Doop has cached (--skip-facts-of):
+        // loaded, so the cached facts and these describe the same Scene, but
+        // given no facts here. Application classes are still recorded for all.
+        Set<SootClass> allClasses = classes;
+        Set<SootClass> skippedClasses = new HashSet<>();
+        if (sootParameters.hasSkippedArchives()) {
+            allClasses = new HashSet<>(classes);
+            for (SootClass c : classes)
+                if (java.isInSkippedArchive(c.getName()))
+                    skippedClasses.add(c);
+            classes.removeAll(skippedClasses);
+            System.out.println("Classes of cached archives (no facts generated): " + skippedClasses.size() + ", classes with facts: " + classes.size());
+        }
+
         // Bodies are built lazily, one method at a time, during fact
         // generation and released after their facts are written (see
         // SootDriver.generateFacts).
@@ -288,7 +302,7 @@ public class Main {
             // components below are read from their output: wait for them.
             if (android != null)
                 android.awaitInputsProcessed();
-            writer.writePreliminaryFacts(classes, java, sootParameters._debug);
+            writer.writePreliminaryFacts(allClasses, java, sootParameters._debug);
             db.flush();
 
             if (android != null && sootParameters._legacyAndroidProcessing)
@@ -317,6 +331,11 @@ public class Main {
                                " (" + refs[1] + " unresolvable), members created: " + (membersClosed - membersBefore));
 
             driver.generateFacts(classes);
+            // Members that resolving the references of these classes added to
+            // the classes of cached archives (phantom members, Soot's
+            // unresolved-call stubs): the cached facts cannot have them.
+            if (!skippedClasses.isEmpty())
+                driver.generateAddedMembers(skippedClasses, openMembers);
 
             List<String> lateMembers = MemberRefResolver.newMembers(scene, closedMembers);
             System.out.println("Members created during body construction: " + lateMembers.size());

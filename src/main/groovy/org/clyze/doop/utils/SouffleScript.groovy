@@ -56,6 +56,9 @@ class SouffleScript {
 		CPreprocessor cpp = new CPreprocessor(executor)
 		cpp.disableLineMarkers().enableLogOutput()
 		cpp.preprocessIfExists(output.canonicalPath, input.canonicalPath)
+		if (options != null && options.factsCacheSlots > 0)
+			output.setText(SouffleIODirectives.addFactsCacheInputs(output.getText('UTF-8'),
+					options.factsCacheSlots, options.factsCacheFiles, options.factsCacheSkipped), 'UTF-8')
 		if (options != null && (options.parquetFacts || options.parquetOutputs)) {
 			String text = output.getText('UTF-8')
 			String rewritten = SouffleIODirectives.rewrite(text, options.parquetFacts,

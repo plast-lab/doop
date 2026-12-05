@@ -32,6 +32,12 @@ class SouffleOptions {
     boolean parquetOutputs
     /** Compression of Parquet outputs (none, snappy, zstd). */
     String outputCompression
+    /** Facts cache (--facts-cache): the number of entry slots every fact relation is also read from. */
+    int factsCacheSlots
+    /** Facts cache: the facts files (R.facts) read from the slots. */
+    Set<String> factsCacheFiles
+    /** Facts cache: the facts files the logic reads, but not from the slots (inside components, or not entry relations). */
+    Set<String> factsCacheSkipped = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     SouffleOptions() {}
 

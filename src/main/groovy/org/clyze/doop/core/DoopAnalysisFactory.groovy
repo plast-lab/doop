@@ -233,6 +233,28 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		}
 	}
 
+	/**
+	 * The facts cache (--facts-cache) caches the facts of whole jars, so it
+	 * needs facts for every class (--full-facts), the Soot front end on Java,
+	 * and the facts in Doop's facts directory, read by Souffle only.
+	 */
+	static void checkFactsCacheOptions(Map<String, AnalysisOption<?>> options) {
+		if (!options.FACTS_CACHE.value)
+			return
+		String opt = "--${options.FACTS_CACHE.name}"
+		if (!options.FULL_FACTS.value)
+			throw new RuntimeException("ERROR: Option ${opt} needs --${options.FULL_FACTS.name}.")
+		if (!(options.PLATFORM.value as String)?.startsWith('java_'))
+			throw new RuntimeException("ERROR: Option ${opt} supports Java platforms (java_N) only.")
+		for (AnalysisOption o : [options.CACHE, options.INPUT_ID, options.X_FACTS_SUBSET, options.WALA_FACT_GEN,
+								 options.X_DEX_FACT_GEN, options.PYTHON, options.X_LB3, options.VIA_DDLOG,
+								 options.USER_DEFINED_PARTITIONS, options.GENERATE_TAC, options.GENERATE_JIMPLE,
+								 options.X_SERVER_CHA, options.SCAN_NATIVE_CODE, options.USE_ANALYSIS_BINARY]) {
+			if (o?.value)
+				throw new RuntimeException("ERROR: Option --${o.name} is not supported with ${opt}.")
+		}
+	}
+
 	// Throw an error when two incompatible options are set.
 	static void throwIfBothSet(AnalysisOption opt1, AnalysisOption opt2) {
 		if (opt1?.value && opt2?.value)
@@ -495,6 +517,7 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		throwIfBothSet(options.SOUFFLE_PROVENANCE, options.SOUFFLE_LIVE_PROFILE)
 
 		checkParquetOptions(options)
+		checkFactsCacheOptions(options)
 
 		if (options.INFORMATION_FLOW.value == 'android' && !options.ANDROID.value) {
 			log.warn "WARNING: This information flow setting should run in Android mode."

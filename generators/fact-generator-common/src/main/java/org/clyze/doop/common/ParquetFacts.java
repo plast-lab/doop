@@ -430,9 +430,19 @@ public final class ParquetFacts {
      * @param codec    the page compression
      */
     public static void writeRank(File dir, String rank, List<String> sources, CompressionCodecName codec) throws IOException {
+        writeRank(dir, java.util.Collections.singletonList(dir), rank, sources, codec);
+    }
+
+    /**
+     * Like {@link #writeRank(File, String, List, CompressionCodecName)}, with
+     * the source facts read from several directories (the facts directory and
+     * the facts cache entries it uses, see Doop's --facts-cache).
+     */
+    public static void writeRank(File dir, List<File> sourceDirs, String rank, List<String> sources, CompressionCodecName codec) throws IOException {
         java.util.TreeSet<String> names = new java.util.TreeSet<>();
-        for (String src : sources)
-            forEachFact(dir, src, 1, row -> names.add(row[0]));
+        for (File sourceDir : sourceDirs)
+            for (String src : sources)
+                forEachFact(sourceDir, src, 1, row -> names.add(row[0]));
         Files.deleteIfExists(new File(dir, rank + FACTS_EXT).toPath());
         deleteParquet(dir, rank);   // may be a link into the facts cache: never write through it
         String types = schema(rank);

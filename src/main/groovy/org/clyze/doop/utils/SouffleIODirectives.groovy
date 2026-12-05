@@ -53,6 +53,74 @@ class SouffleIODirectives {
         return sb.toString()
     }
 
+    /**
+     * With the facts cache (--facts-cache), adds to every input directive
+     * that reads one of the given facts files (R.facts, IO=file) one more
+     * directive per slot, reading facts-cache/SLOT/R.facts: Souffle unions the
+     * rows of all the directives of a relation. Souffle allows one input
+     * directive per relation inside a component (.comp): the files of such
+     * directives, and those of inputs that are not among the given files,
+     * are added to {@code skipped} instead (Doop checks that the cache
+     * entries have no rows in them).
+     */
+    static String addFactsCacheInputs(String program, int slots, Set<String> files, Set<String> skipped) {
+        StringBuilder sb = new StringBuilder(program.length() + 65536)
+        int added = 0
+        int depth = 0
+        program.eachLine { String line ->
+            sb.append(line).append('\n')
+            int lineDepth = depth
+            depth += braceBalance(line)
+            Matcher m = DIRECTIVE.matcher(line)
+            if (!m.matches() || m.group(2) != 'input')
+                return
+            Map<String, String> params = parseParams(m.group(4))
+            if (params == null)
+                return
+            String io = unquote(params['IO'])
+            if (io != null && io != 'file')
+                return
+            String filename = unquote(params['filename']) ?: (m.group(3) + '.facts')
+            if (!(filename in files)) {
+                // Not a relation of the cache entries (e.g. written by Doop itself, or
+                // with no Parquet schema): Doop checks that no entry has rows in it.
+                if (filename.endsWith('.facts'))
+                    skipped << filename
+                return
+            }
+            if (lineDepth > 0) {
+                skipped << filename
+                return
+            }
+            for (int i = 0; i < slots; i++) {
+                Map<String, String> np = new LinkedHashMap<>(params)
+                np['filename'] = '"' + org.clyze.doop.core.FactsCache.SLOTS_DIR + '/' + i + '/' + filename + '"'
+                sb.append(format(m.group(1), 'input', m.group(3), np)).append('\n')
+                added++
+            }
+        }
+        log.info "Facts cache: ${added} input directive(s) added for ${slots} slot(s)" +
+                 (skipped ? "; ${skipped.size()} other input(s) not read from the cache" : "")
+        return sb.toString()
+    }
+
+    /** The braces a line opens minus those it closes, outside strings and comments. */
+    private static int braceBalance(String line) {
+        int b = 0
+        boolean inString = false
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i)
+            if (inString) {
+                if (c == ('\\' as char)) i++
+                else if (c == ('"' as char)) inString = false
+            } else if (c == ('"' as char)) inString = true
+            else if (c == ('/' as char) && i + 1 < line.length() && line.charAt(i + 1) == ('/' as char)) break
+            else if (c == ('{' as char)) b++
+            else if (c == ('}' as char)) b--
+        }
+        return b
+    }
+
     private static String rewriteInput(String indent, String rel, String paramText) {
         Map<String, String> params = parseParams(paramText)
         if (params == null)

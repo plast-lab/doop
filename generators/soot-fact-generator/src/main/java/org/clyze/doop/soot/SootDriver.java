@@ -1,6 +1,8 @@
 package org.clyze.doop.soot;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -9,6 +11,7 @@ import org.clyze.doop.common.DoopErrorCodeException;
 import org.clyze.doop.common.Driver;
 import org.clyze.doop.common.Phantoms;
 import soot.SootClass;
+import soot.SootField;
 import soot.SootMethod;
 
 class SootDriver extends Driver<SootClass> {
@@ -72,6 +75,53 @@ class SootDriver extends Driver<SootClass> {
             missing.forEach(gen::generateBodyOf);
         }
         System.out.println("Bodies of methods added during body construction: " + total);
+    }
+
+    /**
+     * Facts of the members that this run added to classes whose facts are not
+     * generated (see --skip-facts-of): the members not in {@code before} (the
+     * members before references were resolved). Bodies first (an unresolved-call
+     * stub has one; building it may add more members), then declarations, as
+     * the declarations pass would write them for these classes.
+     */
+    void generateAddedMembers(Collection<SootClass> skipped, Set<Object> before) {
+        List<SootClass> sorted = new ArrayList<>(skipped);
+        sorted.sort(Comparator.comparing(SootClass::getName));
+        FactGenerator bodies = new FactGenerator(factWriter, Collections.emptySet(), this, sootParameters, phantoms,
+                                                 FactGenerator.Pass.BODIES, classHeaps);
+        int nBodies = 0;
+        while (true) {
+            List<SootMethod> missing = new ArrayList<>();
+            for (SootClass c : sorted)
+                for (SootMethod m : new ArrayList<>(c.getMethods()))
+                    if (!before.contains(m) && !(m.isPhantom() || m.isAbstract() || m.isNative()) && !bodiesClaimed.contains(m))
+                        missing.add(m);
+            if (missing.isEmpty())
+                break;
+            nBodies += missing.size();
+            missing.forEach(bodies::generateBodyOf);
+        }
+        FactGenerator decls = new FactGenerator(factWriter, Collections.emptySet(), this, sootParameters, phantoms,
+                                                FactGenerator.Pass.DECLARATIONS, classHeaps);
+        int nMembers = 0;
+        for (SootClass c : sorted) {
+            for (SootField f : new ArrayList<>(c.getFields()))
+                if (!before.contains(f)) {
+                    decls.generate(f);
+                    nMembers++;
+                }
+            for (SootMethod m : new ArrayList<>(c.getMethods()))
+                if (!before.contains(m)) {
+                    try {
+                        decls.generate(m);
+                    } catch (RuntimeException ex) {
+                        System.err.println("Error while processing method: " + m + ": " + ex.getMessage());
+                        markError();
+                    }
+                    nMembers++;
+                }
+        }
+        System.out.println("Members added to classes of cached archives: " + nMembers + " (bodies: " + nBodies + ")");
     }
 
     /** Class-constant types of all bodies, collected in pass 1. */

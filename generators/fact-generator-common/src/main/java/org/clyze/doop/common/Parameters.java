@@ -25,6 +25,8 @@ public class Parameters {
     public static final String OPT_REPORT_PHANTOMS = "--report-phantoms";
 
     private List<String> _inputs = new ArrayList<>();
+    // Archives whose facts Doop takes from its facts cache (--facts-cache).
+    private final java.util.Set<String> _skipFactsOf = new java.util.HashSet<>();
     private List<String> _dependencies = new ArrayList<>();
     private final List<String> _platformLibs = new ArrayList<>();
     private String _outputDir = null;
@@ -104,6 +106,18 @@ public class Parameters {
 
     public List<String> getInputs() {
         return _inputs;
+    }
+
+    /**
+     * True if no facts are written for the classes and resources of this
+     * archive (a path as given with -i, -l or -ld): Doop has them cached.
+     */
+    public boolean skipsFactsOf(String archive) {
+        return _skipFactsOf.contains(archive);
+    }
+
+    public boolean hasSkippedArchives() {
+        return !_skipFactsOf.isEmpty();
     }
 
     public List<String> getPlatformLibs() {
@@ -221,6 +235,10 @@ public class Parameters {
             break;
         case "--full-facts":
             _fullFacts = true;
+            break;
+        case "--skip-facts-of":
+            i = shift(args, i);
+            _skipFactsOf.add(args[i]);
             break;
         case "--facts-format":
             i = shift(args, i);
