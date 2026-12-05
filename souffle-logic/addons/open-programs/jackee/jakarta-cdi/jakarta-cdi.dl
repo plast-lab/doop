@@ -317,6 +317,79 @@ JakartaCdi_VetoedClass(?class) :-
 JakartaCdi_VetoedClass(?class) :-
   JakartaCdi_XmlExcludedClass(?class).
 
+// Vetoed by a portable extension (CDI 4.1 §11.5.6): the container fires ProcessAnnotatedType<X> for every type X it
+// discovers, and veto() on that event makes X no bean. An observer of ProcessAnnotatedType<T> is notified for the X
+// that T matches (observer resolution, §10.3.1 with Java's type argument rules): an exact argument X = T, "? extends U"
+// a subtype of U, "? super U" a supertype of U, an unbounded "?", a type variable (within its bounds) or the raw type
+// every X. The veto is read from the observer's own code: veto() invoked on its event parameter or a local copy of
+// it. An event parameter passed on to another method is reported (EnvironmentWarning), not followed.
+.decl JakartaCdi_PatObserver(?method:Method, ?param:Var)
+JakartaCdi_PatObserver(?method, ?param) :-
+  JakartaCdi_PortableExtensionProvider(?ext),
+  Method_DeclaringType(?method, ?ext),
+  JakartaCdi_Annotation("observes", ?ann),
+  Param_Annotation(?method, ?idx, ?ann),
+  FormalParam(?idx, ?method, ?param),
+  Var_Type(?param, ?type),
+  JakartaOrJavaxName("enterprise.inject.spi.ProcessAnnotatedType", ?type).
+
+// the types X whose ProcessAnnotatedType<X> the observer receives
+.decl JakartaCdi_PatObserved(?method:Method, ?class:ClassType)
+JakartaCdi_PatObserved(?method, ?class) :-
+  JakartaCdi_PatObserver(?method, ?param), FormalParam(?idx, ?method, ?param),
+  Method_GenericParamType(?method, ?idx, ?g), GenericType_Argument(?g, 0, ?class, "="),
+  ApplicationClass(?class), isClassType(?class).
+JakartaCdi_PatObserved(?method, ?class) :-
+  JakartaCdi_PatObserver(?method, ?param), FormalParam(?idx, ?method, ?param),
+  Method_GenericParamType(?method, ?idx, ?g), GenericType_Argument(?g, 0, ?bound, "extends"),
+  ApplicationClass(?class), isClassType(?class), basic.SubtypeOf(?class, ?bound).
+JakartaCdi_PatObserved(?method, ?class) :-
+  JakartaCdi_PatObserver(?method, ?param), FormalParam(?idx, ?method, ?param),
+  Method_GenericParamType(?method, ?idx, ?g), GenericType_Argument(?g, 0, ?bound, "super"),
+  ApplicationClass(?class), isClassType(?class), basic.SubtypeOf(?bound, ?class).
+JakartaCdi_PatObserved(?method, ?class) :-
+  JakartaCdi_PatObserver(?method, ?param), FormalParam(?idx, ?method, ?param),
+  Method_GenericParamType(?method, ?idx, ?g), GenericType_Argument(?g, 0, _, "*"),
+  ApplicationClass(?class), isClassType(?class).
+JakartaCdi_PatObserved(?method, ?class) :-   // a type variable: every X within its bounds
+  JakartaCdi_PatObserver(?method, ?param), FormalParam(?idx, ?method, ?param),
+  Method_GenericParamType(?method, ?idx, ?g), GenericType_Argument(?g, 0, ?var, "="), TypeVariable(?var, _, _),
+  ApplicationClass(?class), isClassType(?class),
+  !JakartaCdi_OutsideTypeVariableBound(?var, ?class).
+JakartaCdi_PatObserved(?method, ?class) :-   // the raw type
+  JakartaCdi_PatObserver(?method, ?param), FormalParam(?idx, ?method, ?param),
+  !Method_GenericParamType(?method, ?idx, _),
+  ApplicationClass(?class), isClassType(?class).
+
+.decl JakartaCdi_OutsideTypeVariableBound(?var:symbol, ?class:ClassType)
+JakartaCdi_OutsideTypeVariableBound(?var, ?class) :-
+  TypeVariable_Bound(?var, _, ?bound), isType(?bound), ApplicationClass(?class), isClassType(?class),
+  !basic.SubtypeOf(?class, ?bound).
+
+// the observer's event parameter and its local copies
+.decl JakartaCdi_PatEventVar(?method:Method, ?var:Var)
+JakartaCdi_PatEventVar(?method, ?param) :- JakartaCdi_PatObserver(?method, ?param).
+JakartaCdi_PatEventVar(?method, ?to) :- JakartaCdi_PatEventVar(?method, ?from), AssignLocal(?from, ?to, ?method).
+JakartaCdi_PatEventVar(?method, ?to) :- JakartaCdi_PatEventVar(?method, ?from), AssignCast(_, ?from, ?to, ?method).
+
+.decl JakartaCdi_PatVetoes(?method:Method)
+JakartaCdi_PatVetoes(?method) :-
+  JakartaCdi_PatEventVar(?method, ?var),
+  VirtualMethodInvocation_Base(?invo, ?var),
+  MethodInvocation_Method(?invo, ?sig),
+  Method_SimpleName(?sig, "veto"),
+  Method_DeclaringType(?sig, ?type),
+  JakartaOrJavaxName("enterprise.inject.spi.ProcessAnnotatedType", ?type).
+
+JakartaCdi_VetoedClass(?class) :-
+  JakartaCdi_PatVetoes(?method),
+  JakartaCdi_PatObserved(?method, ?class).
+
+EnvironmentWarning("jakarta-cdi", "JakartaCdi_VetoedClass", ?method, "ProcessAnnotatedType event passed to another method: vetoes there are not read") :-
+  JakartaCdi_PatEventVar(?method, ?var),
+  ActualParam(_, ?invo, ?var),
+  Instruction_Method(?invo, ?method).
+
 // A class has a valid CDI bean constructor: no-arg constructor OR @Inject constructor
 // (CDI spec §3.1.1: single parameterized constructor without @Inject is NOT valid in standard CDI).
 .decl JakartaCdi_HasInjectConstructor(?class:ClassType)
