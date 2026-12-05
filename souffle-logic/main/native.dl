@@ -210,6 +210,55 @@ LoadArrayIndex(?base, ?to, ?inmethod) :-
 
 /**********************************************************************************
  *
+ * jdk.internal.misc.Unsafe (JDK 9+: what java.util.concurrent uses instead of
+ * sun.misc.Unsafe, e.g. ConcurrentHashMap's table through casTabAt / tabAt /
+ * setTabAt). Handled like sun.misc.Unsafe above: as array operations on the base.
+ *
+ **********************************************************************************/
+.decl _JdkUnsafeStore(?method:Method, ?valueIndex:number)
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: void putReference(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: void putReferenceOpaque(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: void putReferenceRelease(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: void putReferenceVolatile(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: java.lang.Object getAndSetReference(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: java.lang.Object getAndSetReferenceAcquire(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: java.lang.Object getAndSetReferenceRelease(java.lang.Object,long,java.lang.Object)>", 2).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: boolean compareAndSetReference(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: boolean weakCompareAndSetReference(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: boolean weakCompareAndSetReferenceAcquire(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: boolean weakCompareAndSetReferencePlain(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: boolean weakCompareAndSetReferenceRelease(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: java.lang.Object compareAndExchangeReference(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: java.lang.Object compareAndExchangeReferenceAcquire(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+_JdkUnsafeStore("<jdk.internal.misc.Unsafe: java.lang.Object compareAndExchangeReferenceRelease(java.lang.Object,long,java.lang.Object,java.lang.Object)>", 3).
+
+// reads; getAndSet* and compareAndExchange* also return the previous value
+.decl _JdkUnsafeLoad(?method:Method)
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getReference(java.lang.Object,long)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getReferenceAcquire(java.lang.Object,long)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getReferenceOpaque(java.lang.Object,long)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getReferenceVolatile(java.lang.Object,long)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getAndSetReference(java.lang.Object,long,java.lang.Object)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getAndSetReferenceAcquire(java.lang.Object,long,java.lang.Object)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object getAndSetReferenceRelease(java.lang.Object,long,java.lang.Object)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object compareAndExchangeReference(java.lang.Object,long,java.lang.Object,java.lang.Object)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object compareAndExchangeReferenceAcquire(java.lang.Object,long,java.lang.Object,java.lang.Object)>").
+_JdkUnsafeLoad("<jdk.internal.misc.Unsafe: java.lang.Object compareAndExchangeReferenceRelease(java.lang.Object,long,java.lang.Object,java.lang.Object)>").
+
+StoreArrayIndex(?from, ?base, ?inmethod) :-
+  _JdkUnsafeStore(?m, ?vi), isMethod(?m),
+  VirtualMethodInvocation(?invocation, ?m, ?inmethod),
+  ActualParam(0, ?invocation, ?base),
+  ActualParam(?vi, ?invocation, ?from).
+
+LoadArrayIndex(?base, ?to, ?inmethod) :-
+  _JdkUnsafeLoad(?m), isMethod(?m),
+  VirtualMethodInvocation(?invocation, ?m, ?inmethod),
+  ActualParam(0, ?invocation, ?base),
+  AssignReturnValue(?invocation, ?to).
+
+/**********************************************************************************
+ *
  * java.io.FileSystem
  *
  **********************************************************************************/
