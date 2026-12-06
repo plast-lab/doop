@@ -1,0 +1,111 @@
+// ==========================================================================
+// spring-web/web-contexts.dl: Spring contexts that the web deployment descriptor defines (C4).
+// spring-web ContextLoader and spring-webmvc FrameworkServlet, 6.x:
+//   - a <listener> ContextLoaderListener creates the root WebApplicationContext: its class is the
+//     context-param contextClass (default XmlWebApplicationContext), its locations the context-param
+//     contextConfigLocation (default, for XML: /WEB-INF/applicationContext.xml);
+//   - each <servlet> DispatcherServlet creates its own WebApplicationContext, whose parent is the root
+//     context: class from the init-param contextClass (same default), locations from the init-param
+//     contextConfigLocation (default, for XML: /WEB-INF/<namespace>.xml, the namespace being the
+//     init-param namespace, default <servlet-name>-servlet);
+//   - locations are split at ",; \t\n" (empty tokens dropped); an AnnotationConfigWebApplicationContext
+//     registers each token that names a class and scans each other token as a package.
+// The instances go into the vocabulary of spring/contexts.dl (Spring_ContextInstance, ...). Exactness: a
+// context is inexact when its class is neither of the two above, when the listener or servlet is a subclass
+// (which may create the context differently), or when an initializer (contextInitializerClasses,
+// globalInitializerClasses) or an existing context (contextAttribute) is named. Locations are resolved, and
+// checked, in spring-xml (section 6); they are resolved against the web application's root ("servlet").
+// ==========================================================================
+#define SPRING_XWAC "org.springframework.web.context.support.XmlWebApplicationContext"
+#define SPRING_ACWAC "org.springframework.web.context.support.AnnotationConfigWebApplicationContext"
+#define SPRING_CLL "org.springframework.web.context.ContextLoaderListener"
+#define SPRING_DS "org.springframework.web.servlet.DispatcherServlet"
+#define SPRING_FS "org.springframework.web.servlet.FrameworkServlet"
+
+// The contexts: one root per descriptor with a ContextLoaderListener, one per FrameworkServlet.
+.decl _SpringWeb_Root(?file:symbol, ?ctx:symbol, ?listener:symbol)
+_SpringWeb_Root(?file, cat("<<spring web root ", ?file, ">>"), ?l) :-
+  Servlet_Listener(?file, ?l), isClassType(?l), basic.SubtypeOf(?l, SPRING_CLL).
+.decl _SpringWeb_Servlet(?file:symbol, ?name:symbol, ?ctx:symbol, ?class:symbol)
+_SpringWeb_Servlet(?file, ?name, cat("<<spring web servlet ", ?file, " ", ?name, ">>"), ?c) :-
+  Servlet_Servlet(?file, ?name, ?c), isClassType(?c), basic.SubtypeOf(?c, SPRING_FS).
+
+Spring_ContextInstance(?ctx) :- _SpringWeb_Root(_, ?ctx, _).
+Spring_ContextInstance(?ctx) :- _SpringWeb_Servlet(_, _, ?ctx, _).
+Spring_ContextParent(?child, ?root) :- _SpringWeb_Servlet(?file, _, ?child, _), _SpringWeb_Root(?file, ?root, _).
+Spring_ContextResourceBase(?ctx, "servlet") :- _SpringWeb_Root(_, ?ctx, _).
+Spring_ContextResourceBase(?ctx, "servlet") :- _SpringWeb_Servlet(_, _, ?ctx, _).
+
+// A context's parameters: context-params for the root, the servlet's init-params for a servlet context.
+.decl _SpringWeb_Param(?ctx:symbol, ?name:symbol, ?value:symbol)
+_SpringWeb_Param(?ctx, ?n, ?v) :- _SpringWeb_Root(?file, ?ctx, _), Servlet_ContextParam(?file, ?n, ?v).
+_SpringWeb_Param(?ctx, ?n, ?v) :- _SpringWeb_Servlet(?file, ?s, ?ctx, _), Servlet_InitParam(?file, ?s, ?n, ?v).
+.decl _SpringWeb_HasParam(?ctx:symbol, ?name:symbol)
+_SpringWeb_HasParam(?ctx, ?n) :- _SpringWeb_Param(?ctx, ?n, _).
+
+// The context's class: "xml" (XmlWebApplicationContext, the default), "annotation", or another.
+.decl _SpringWeb_Kind(?ctx:symbol, ?kind:symbol)
+_SpringWeb_Kind(?ctx, "xml") :- _SpringWeb_IsWeb(?ctx), !_SpringWeb_HasParam(?ctx, "contextClass").
+_SpringWeb_Kind(?ctx, "xml") :- _SpringWeb_Param(?ctx, "contextClass", SPRING_XWAC).
+_SpringWeb_Kind(?ctx, "annotation") :- _SpringWeb_Param(?ctx, "contextClass", SPRING_ACWAC).
+_SpringWeb_Kind(?ctx, "other") :- _SpringWeb_Param(?ctx, "contextClass", ?c), ?c != SPRING_XWAC, ?c != SPRING_ACWAC.
+.decl _SpringWeb_IsWeb(?ctx:symbol)
+_SpringWeb_IsWeb(?ctx) :- _SpringWeb_Root(_, ?ctx, _).
+_SpringWeb_IsWeb(?ctx) :- _SpringWeb_Servlet(_, _, ?ctx, _).
+
+// The location string: the parameter, or the default (XML contexts only; an annotation context has none).
+.decl _SpringWeb_LocationList(?ctx:symbol, ?list:symbol)
+_SpringWeb_LocationList(?ctx, ?v) :- _SpringWeb_Param(?ctx, "contextConfigLocation", ?v).
+_SpringWeb_LocationList(?ctx, "/WEB-INF/applicationContext.xml") :-
+  _SpringWeb_Root(_, ?ctx, _), _SpringWeb_Kind(?ctx, "xml"), !_SpringWeb_HasParam(?ctx, "contextConfigLocation").
+_SpringWeb_LocationList(?ctx, cat("/WEB-INF/", ?ns, ".xml")) :-
+  _SpringWeb_Servlet(_, _, ?ctx, _), _SpringWeb_Kind(?ctx, "xml"), !_SpringWeb_HasParam(?ctx, "contextConfigLocation"),
+  _SpringWeb_Namespace(?ctx, ?ns).
+.decl _SpringWeb_Namespace(?ctx:symbol, ?ns:symbol)
+_SpringWeb_Namespace(?ctx, ?ns) :- _SpringWeb_Servlet(_, _, ?ctx, _), _SpringWeb_Param(?ctx, "namespace", ?ns).
+_SpringWeb_Namespace(?ctx, cat(?name, "-servlet")) :- _SpringWeb_Servlet(_, ?name, ?ctx, _), !_SpringWeb_HasParam(?ctx, "namespace").
+
+// Tokens (StringUtils.tokenizeToStringArray(list, ",; \t\n")). Doop writes a newline or a tab inside the
+// text as \\n or \\t: a backslash is a delimiter, and so is the n or t right after one. A comma is appended,
+// so every token ends at a delimiter.
+.decl _SpringWeb_TokList(?list:symbol)
+_SpringWeb_TokList(cat(?v, ",")) :- _SpringWeb_LocationList(_, ?v).
+.decl _SpringWeb_Delim(?list:symbol, ?i:number)
+_SpringWeb_Delim(?v, ?i) :-
+  _SpringWeb_TokList(?v), ?i = range(0, strlen(?v)), ?c = substr(?v, ?i, 1),
+  ( ?c = "," ; ?c = ";" ; ?c = " " ; ?c = "\\" ).
+_SpringWeb_Delim(?v, ?i) :-
+  _SpringWeb_TokList(?v), ?i = range(1, strlen(?v)), ?c = substr(?v, ?i, 1), ( ?c = "n" ; ?c = "t" ),
+  substr(?v, ?i - 1, 1) = "\\".
+.decl _SpringWeb_TokStart(?list:symbol, ?i:number)
+_SpringWeb_TokStart(?v, 0) :- _SpringWeb_TokList(?v), strlen(?v) > 0, !_SpringWeb_Delim(?v, 0).
+_SpringWeb_TokStart(?v, ?i) :- _SpringWeb_Delim(?v, ?d), ?i = ?d + 1, ?i < strlen(?v), !_SpringWeb_Delim(?v, ?i).
+.decl _SpringWeb_Token(?list:symbol, ?token:symbol)
+_SpringWeb_Token(?v, substr(?v, ?s, ?e - ?s)) :-
+  _SpringWeb_TokStart(?v, ?s), ?e = min ?i : { _SpringWeb_Delim(?v, ?i), ?i > ?s }.
+
+.decl _SpringWeb_Location(?ctx:symbol, ?token:symbol)
+_SpringWeb_Location(?ctx, ?t) :- _SpringWeb_LocationList(?ctx, ?v), _SpringWeb_Token(cat(?v, ","), ?t).
+
+// XML contexts: XML locations. Annotation contexts: a class name registers the class, anything else is scanned.
+Spring_ContextXmlLocation(?ctx, ?t) :- _SpringWeb_Kind(?ctx, "xml"), _SpringWeb_Location(?ctx, ?t).
+Spring_ContextConfigClass(?ctx, ?class) :-
+  _SpringWeb_Kind(?ctx, "annotation"), _SpringWeb_Location(?ctx, ?t), isReferenceType(?t), ?class = as(?t, ReferenceType).
+Spring_ContextScanPackage(?ctx, ?t) :-
+  _SpringWeb_Kind(?ctx, "annotation"), _SpringWeb_Location(?ctx, ?t), !isReferenceType(?t).
+
+// Exactness.
+Spring_ContextInexact(?ctx, "context class") :- _SpringWeb_Kind(?ctx, "other").
+Spring_ContextInexact(?ctx, "listener subclass") :- _SpringWeb_Root(_, ?ctx, ?l), ?l != SPRING_CLL.
+Spring_ContextInexact(?ctx, "servlet subclass") :- _SpringWeb_Servlet(_, _, ?ctx, ?c), ?c != SPRING_DS.
+Spring_ContextInexact(?ctx, cat("parameter ", ?n)) :-
+  _SpringWeb_Param(?ctx, ?n, _), ( ?n = "contextInitializerClasses" ; ?n = "globalInitializerClasses" ; ?n = "contextAttribute" ).
+// globalInitializerClasses is a context-param that applies to the servlet contexts too.
+Spring_ContextInexact(?ctx, "parameter globalInitializerClasses") :-
+  _SpringWeb_Servlet(?file, _, ?ctx, _), Servlet_ContextParam(?file, "globalInitializerClasses", _).
+
+#undef SPRING_XWAC
+#undef SPRING_ACWAC
+#undef SPRING_CLL
+#undef SPRING_DS
+#undef SPRING_FS

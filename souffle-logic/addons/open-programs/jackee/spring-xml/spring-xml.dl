@@ -432,6 +432,13 @@ SpringXml_NodeSource(?file, ?nodeId, ?method) :- SpringXml_FactoryMethod(?file, 
 
 // The bean of each <bean> element (contract C1, notes/jackee-design.md): its own id, whatever
 // its class, so two elements of one class are two beans with their own property values.
+// <bean primary="true">: the definition is primary (AbstractBeanDefinition.setPrimary), like @Primary. Resolution
+// is per source (beans.dl), so the source is primary; its other beans are kept with it (an over-approximation).
+Spring_IsPrimary(?source) :-
+  SpringXml_BeanNode(?file, ?nodeId),
+  XMLNodeAttribute(?file, ?nodeId, _, "primary", _, "true"),
+  SpringXml_NodeSource(?file, ?nodeId, ?source).
+
 .decl SpringXml_NodeBean(?file:symbol, ?nodeId:symbol, ?bean:symbol)
 SpringXml_NodeBean(?file, ?nodeId, cat("<<xml ", ?file, "#", ?nodeId, ">>")) :- SpringXml_BeanNode(?file, ?nodeId).
 BeanSource(?bean, ?source) :- SpringXml_NodeBean(?file, ?nodeId, ?bean), SpringXml_NodeSource(?file, ?nodeId, ?source).
@@ -841,18 +848,118 @@ InjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_CtorArgWired(?ta
 // 6. Contexts (spring/beans.dl 5b): the files each context instance loads, and their beans and scan roots
 // --------------------------------------------------------------------------
 // A file belongs to a context that names it as a location, or that holds a class whose @ImportResource names it,
-// and so do the files it <import>s.
-.decl SpringXml_ContextFile(?ctx:symbol, ?file:symbol)
-SpringXml_ContextFile(?ctx, ?file) :-
-  Spring_ContextXmlLocation(?ctx, ?path), _SpringXml_ResourceFileName(?path, ?lower), _SpringXml_FileMatchesName(?file, ?lower).
-SpringXml_ContextFile(?ctx, ?file) :-
+// and so do the files it <import>s. Locations are resolved exactly, as Spring's resource loaders do, against
+// the jar entries Doop names "ARTIFACT!path" (path lowercased):
+//   classpath:p, classpath*:p   the class path entry p (at an artifact's root, or under web-inf/classes/);
+//                               classpath*: loads every match
+//   p (no prefix)               relative to the context's base (Spring_ContextResourceBase): the class path,
+//                               or the web application's root (an entry p of the war)
+//   <import resource="p">       relative to the importing file (a leading / does not make it absolute)
+// A leading / is dropped. A location that names no file, names several (other than classpath*:), is a pattern
+// (* ?), has a placeholder (${), goes up (..), or is a URL or a file system path, makes the context inexact.
+.decl _SpringXml_LocToResolve(?loc:symbol, ?base:symbol)
+.decl _SpringXml_CtxLocation(?ctx:symbol, ?loc:symbol, ?base:symbol)
+_SpringXml_CtxLocation(?ctx, ?loc, ?base) :- Spring_ContextXmlLocation(?ctx, ?loc), Spring_ContextResourceBase(?ctx, ?base).
+_SpringXml_CtxLocation(?ctx, ?path, ?base) :-
   Spring_ContextClassMember(?ctx, ?c),
   TypeAnnotationValue(?c, "org.springframework.context.annotation.ImportResource", ?el, _, "string", ?path, _),
   ( ?el = "value" ; ?el = "locations" ),
-  _SpringXml_ResourceFileName(?path, ?lower), _SpringXml_FileMatchesName(?file, ?lower).
+  Spring_ContextResourceBase(?ctx, ?base).
+// Every location string that may need resolving, against every base: independent of which classes a context
+// holds (that depends on the files resolved here).
+.decl _SpringXml_Base(?base:symbol)
+_SpringXml_Base(?base) :- Spring_ContextResourceBase(_, ?base).
+_SpringXml_LocToResolve(?loc, ?base) :- Spring_ContextXmlLocation(?ctx, ?loc), Spring_ContextResourceBase(?ctx, ?base).
+_SpringXml_LocToResolve(?path, ?base) :-
+  TypeAnnotationValue(_, "org.springframework.context.annotation.ImportResource", ?el, _, "string", ?path, _),
+  ( ?el = "value" ; ?el = "locations" ), _SpringXml_Base(?base).
+// An <import> with a prefix is resolved like a location (the base does not matter then).
+_SpringXml_LocToResolve(?path, "classpath") :- _SpringXml_XmlImportPath(_, ?path), contains(":", ?path).
+
+.decl _SpringXml_LocKind(?loc:symbol, ?base:symbol, ?kind:symbol, ?rest:symbol)
+_SpringXml_LocKind(?loc, ?base, "classpath*", substr(?loc, 11, strlen(?loc) - 11)) :-
+  _SpringXml_LocToResolve(?loc, ?base), strlen(?loc) >= 11, substr(?loc, 0, 11) = "classpath*:".
+_SpringXml_LocKind(?loc, ?base, "classpath", substr(?loc, 10, strlen(?loc) - 10)) :-
+  _SpringXml_LocToResolve(?loc, ?base), strlen(?loc) >= 10, substr(?loc, 0, 10) = "classpath:".
+_SpringXml_LocKind(?loc, ?base, "url", ?loc) :-
+  _SpringXml_LocToResolve(?loc, ?base), contains(":", ?loc),
+  !_SpringXml_ClasspathPrefixed(?loc).
+_SpringXml_LocKind(?loc, ?base, ?base, ?loc) :-
+  _SpringXml_LocToResolve(?loc, ?base), !contains(":", ?loc).
+.decl _SpringXml_ClasspathPrefixed(?loc:symbol)
+_SpringXml_ClasspathPrefixed(?loc) :-
+  _SpringXml_LocToResolve(?loc, _), strlen(?loc) >= 10, ( substr(?loc, 0, 10) = "classpath:" ; substr(?loc, 0, 11) = "classpath*:" ).
+
+// Paths without their leading slashes, lowercased.
+.decl _SpringXml_PathToNormalize(?path:symbol)
+_SpringXml_PathToNormalize(?rest) :- _SpringXml_LocKind(_, _, _, ?rest).
+_SpringXml_PathToNormalize(?path) :- _SpringXml_XmlImportPath(_, ?path), !contains(":", ?path).
+.decl _SpringXml_Unslash(?path:symbol, ?rest:symbol)
+_SpringXml_Unslash(?p, ?p) :- _SpringXml_PathToNormalize(?p).
+_SpringXml_Unslash(?p, substr(?r, 1, strlen(?r) - 1)) :- _SpringXml_Unslash(?p, ?r), strlen(?r) > 0, substr(?r, 0, 1) = "/".
+.decl _SpringXml_Lowering(?raw:symbol, ?i:number, ?acc:symbol)
+_SpringXml_Lowering(?r, 0, "") :- _SpringXml_Unslash(_, ?r), ( strlen(?r) = 0 ; substr(?r, 0, 1) != "/" ).
+_SpringXml_Lowering(?raw, ?i + 1, cat(?acc, ?lo)) :-
+  _SpringXml_Lowering(?raw, ?i, ?acc), ?i < strlen(?raw), ?ch = substr(?raw, ?i, 1), _SpringXml_AsciiLower(?ch, ?lo).
+_SpringXml_Lowering(?raw, ?i + 1, cat(?acc, ?ch)) :-
+  _SpringXml_Lowering(?raw, ?i, ?acc), ?i < strlen(?raw), ?ch = substr(?raw, ?i, 1), !_SpringXml_AsciiLower(?ch, _).
+.decl _SpringXml_Normalized(?path:symbol, ?entry:symbol)
+_SpringXml_Normalized(?p, ?e) :-
+  _SpringXml_Unslash(?p, ?r), ( strlen(?r) = 0 ; substr(?r, 0, 1) != "/" ), _SpringXml_Lowering(?r, strlen(?r), ?e).
+
+.decl _SpringXml_Unresolvable(?path:symbol)
+_SpringXml_Unresolvable(?p) :-
+  _SpringXml_PathToNormalize(?p),
+  ( contains("*", ?p) ; contains("?", ?p) ; contains("${", ?p) ; contains("..", ?p) ; ?p = "" ).
+
+// The XML files, and the matches of each location.
+.decl _SpringXml_XmlFile(?file:symbol)
+_SpringXml_XmlFile(?file) :- XMLNode(?file, _, "-1", _, _, _).
+.decl _SpringXml_EndsWith(?file:symbol, ?suffix:symbol)
+.decl _SpringXml_EntrySuffix(?loc:symbol, ?base:symbol, ?suffix:symbol)
+_SpringXml_EntrySuffix(?loc, ?base, cat("!", ?e)) :-
+  _SpringXml_LocKind(?loc, ?base, ?kind, ?rest), ( ?kind = "classpath" ; ?kind = "classpath*" ; ?kind = "servlet" ),
+  _SpringXml_Normalized(?rest, ?e), !_SpringXml_Unresolvable(?rest).
+_SpringXml_EntrySuffix(?loc, ?base, cat("!web-inf/classes/", ?e)) :-
+  _SpringXml_LocKind(?loc, ?base, ?kind, ?rest), ( ?kind = "classpath" ; ?kind = "classpath*" ),
+  _SpringXml_Normalized(?rest, ?e), !_SpringXml_Unresolvable(?rest).
+_SpringXml_EndsWith(?file, ?suf) :-
+  _SpringXml_EntrySuffix(_, _, ?suf), _SpringXml_XmlFile(?file),
+  ?n = strlen(?file), ?k = strlen(?suf), ?n >= ?k, substr(?file, ?n - ?k, ?k) = ?suf.
+.decl _SpringXml_LocMatch(?loc:symbol, ?base:symbol, ?file:symbol)
+_SpringXml_LocMatch(?loc, ?base, ?file) :- _SpringXml_EntrySuffix(?loc, ?base, ?suf), _SpringXml_EndsWith(?file, ?suf).
+.decl _SpringXml_LocResolved(?loc:symbol, ?base:symbol)
+_SpringXml_LocResolved(?loc, ?base) :-
+  _SpringXml_LocKind(?loc, ?base, ?kind, _), ?kind != "classpath*",
+  _SpringXml_LocMatch(?loc, ?base, _), 1 = count : { _SpringXml_LocMatch(?loc, ?base, _) }.
+_SpringXml_LocResolved(?loc, ?base) :- _SpringXml_LocKind(?loc, ?base, "classpath*", _), _SpringXml_LocMatch(?loc, ?base, _).
+
+// <import> without a prefix: the importing file's directory (up to its last / or !) and the normalized path.
+.decl _SpringXml_SepAt(?file:symbol, ?i:number)
+_SpringXml_SepAt(?f, ?i) :-
+  _SpringXml_XmlImportPath(?f, _), ?i = range(0, strlen(?f)), ( substr(?f, ?i, 1) = "/" ; substr(?f, ?i, 1) = "!" ).
+.decl _SpringXml_ImportTarget(?from:symbol, ?path:symbol, ?to:symbol)
+_SpringXml_ImportTarget(?from, ?path, ?to) :-
+  _SpringXml_XmlImportPath(?from, ?path), !contains(":", ?path), !_SpringXml_Unresolvable(?path),
+  _SpringXml_Normalized(?path, ?e),
+  ?last = max ?i : { _SpringXml_SepAt(?from, ?i) },
+  ?to = cat(substr(?from, 0, ?last + 1), ?e), _SpringXml_XmlFile(?to).
+_SpringXml_ImportTarget(?from, ?path, ?to) :-
+  _SpringXml_XmlImportPath(?from, ?path), contains(":", ?path),
+  _SpringXml_LocResolved(?path, "classpath"), _SpringXml_LocMatch(?path, "classpath", ?to).
+.decl _SpringXml_ImportResolved(?from:symbol, ?path:symbol)
+_SpringXml_ImportResolved(?from, ?path) :- _SpringXml_ImportTarget(?from, ?path, _).
+
+.decl SpringXml_ContextFile(?ctx:symbol, ?file:symbol)
+SpringXml_ContextFile(?ctx, ?file) :-
+  _SpringXml_CtxLocation(?ctx, ?loc, ?base), _SpringXml_LocResolved(?loc, ?base), _SpringXml_LocMatch(?loc, ?base, ?file).
 SpringXml_ContextFile(?ctx, ?to) :-
-  SpringXml_ContextFile(?ctx, ?from), _SpringXml_XmlImportPath(?from, ?path),
-  _SpringXml_ResourceFileName(?path, ?lower), _SpringXml_FileMatchesName(?to, ?lower).
+  SpringXml_ContextFile(?ctx, ?from), _SpringXml_ImportTarget(?from, _, ?to).
+
+Spring_ContextInexact(?ctx, cat("location ", ?loc)) :-
+  _SpringXml_CtxLocation(?ctx, ?loc, ?base), !_SpringXml_LocResolved(?loc, ?base).
+Spring_ContextInexact(?ctx, cat("import ", ?path)) :-
+  SpringXml_ContextFile(?ctx, ?from), _SpringXml_XmlImportPath(?from, ?path), !_SpringXml_ImportResolved(?from, ?path).
 
 Spring_InContext(?ctx, ?bean) :-
   SpringXml_ContextFile(?ctx, ?file),

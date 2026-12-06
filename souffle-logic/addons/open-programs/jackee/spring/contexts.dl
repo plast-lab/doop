@@ -85,6 +85,17 @@ _Spring_BootRun(?invo, ?class) :-
   ActualParam(0, ?invo, ?arg), ( _Spring_ConstVar(?arg, ?h) ; _Spring_ArrayVar(?arg), StoreArrayIndex(?from, ?arg, _), _Spring_ConstVar(?from, ?h) ),
   ClassHeap_InstanceType(?h, ?class).
 
+// What an unprefixed location is relative to (spring-xml, section 6): the class path, the web application's
+// root (a WebApplicationContext: ServletContextResource) or the file system (FileSystemXmlApplicationContext).
+.decl Spring_ContextResourceBase(?ctx:symbol, ?base:symbol)
+Spring_ContextResourceBase(?heap, ?base) :-
+  _Spring_ContextAlloc(?heap, _, _), HeapAllocation_Type(?heap, ?class),
+  ( basic.SubtypeOf(?class, "org.springframework.web.context.WebApplicationContext"), ?base = "servlet"
+  ; basic.SubtypeOf(?class, "org.springframework.context.support.FileSystemXmlApplicationContext"), ?base = "file"
+  ; !basic.SubtypeOf(?class, "org.springframework.web.context.WebApplicationContext"),
+    !basic.SubtypeOf(?class, "org.springframework.context.support.FileSystemXmlApplicationContext"), ?base = "classpath" ).
+Spring_ContextResourceBase(?invo, "classpath") :- _Spring_BootRun(?invo, _).
+
 .decl Spring_ContextAncestor(?ctx:symbol, ?ancestor:symbol)
 Spring_ContextAncestor(?c, ?p) :- Spring_ContextParent(?c, ?p).
 Spring_ContextAncestor(?c, ?a) :- Spring_ContextParent(?c, ?p), Spring_ContextAncestor(?p, ?a).

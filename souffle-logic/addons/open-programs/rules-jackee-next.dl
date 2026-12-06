@@ -20,6 +20,8 @@
 #include "jackee/spring/profiles.dl"
 #include "jackee/spring/component-scan.dl"
 #include "jackee/spring/contexts.dl"
+#include "jackee/jakarta-servlet/descriptor.dl"
+#include "jackee/spring-web/web-contexts.dl"
 #include "jackee/spring/beans.dl"
 #include "jackee/spring/context.dl"
 #include "jackee/spring-xml/spring-xml.dl"

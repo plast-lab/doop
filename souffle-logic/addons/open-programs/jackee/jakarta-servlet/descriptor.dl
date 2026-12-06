@@ -1,0 +1,67 @@
+// ==========================================================================
+// jakarta-servlet/descriptor.dl: the web application deployment descriptor, WEB-INF/web.xml
+// (Servlet 6.0, ch. 14; the same elements since Servlet 2.3, with or without a namespace).
+// Doop names an XML file inside an artifact "ARTIFACT!path", path lowercased; element text is
+// XMLNodeData (trimmed; a newline inside it is written as the three characters \\n).
+//   Servlet_DescriptorFile(file)                          a web.xml (root element web-app)
+//   Servlet_ContextParam(file, name, value)              <context-param>
+//   Servlet_Listener(file, class)                         <listener><listener-class>
+//   Servlet_Servlet(file, servletName, class)            <servlet> with a <servlet-class>
+//   Servlet_InitParam(file, servletName, name, value)    a servlet's <init-param>
+// ==========================================================================
+
+.decl Servlet_DescriptorFile(?file:symbol)
+Servlet_DescriptorFile(?file) :-
+  XMLNode(?file, _, "-1", _, "web-app", _),
+  strlen(?file) > 16, substr(?file, strlen(?file) - 16, 16) = "!web-inf/web.xml".
+
+// The text of a child element ?name of node ?node.
+.decl _Servlet_ChildText(?file:symbol, ?node:symbol, ?name:symbol, ?text:symbol)
+_Servlet_ChildText(?file, ?node, ?name, ?text) :-
+  Servlet_DescriptorFile(?file),
+  XMLNode(?file, ?child, ?node, _, ?name, _),
+  XMLNodeData(?file, ?child, ?text).
+
+.decl _Servlet_TopElement(?file:symbol, ?node:symbol, ?name:symbol)
+_Servlet_TopElement(?file, ?node, ?name) :-
+  Servlet_DescriptorFile(?file),
+  XMLNode(?file, ?root, "-1", _, "web-app", _),
+  XMLNode(?file, ?node, ?root, _, ?name, _).
+
+.decl Servlet_ContextParam(?file:symbol, ?name:symbol, ?value:symbol)
+Servlet_ContextParam(?file, ?name, ?value) :-
+  _Servlet_TopElement(?file, ?node, "context-param"),
+  _Servlet_ChildText(?file, ?node, "param-name", ?name),
+  _Servlet_ChildText(?file, ?node, "param-value", ?value).
+// An empty <param-value/> has no text: the parameter is the empty string.
+Servlet_ContextParam(?file, ?name, "") :-
+  _Servlet_TopElement(?file, ?node, "context-param"),
+  _Servlet_ChildText(?file, ?node, "param-name", ?name),
+  XMLNode(?file, ?v, ?node, _, "param-value", _), !XMLNodeData(?file, ?v, _).
+
+.decl Servlet_Listener(?file:symbol, ?class:symbol)
+Servlet_Listener(?file, ?class) :-
+  _Servlet_TopElement(?file, ?node, "listener"),
+  _Servlet_ChildText(?file, ?node, "listener-class", ?class).
+
+.decl _Servlet_ServletNode(?file:symbol, ?node:symbol, ?name:symbol)
+_Servlet_ServletNode(?file, ?node, ?name) :-
+  _Servlet_TopElement(?file, ?node, "servlet"),
+  _Servlet_ChildText(?file, ?node, "servlet-name", ?name).
+
+.decl Servlet_Servlet(?file:symbol, ?name:symbol, ?class:symbol)
+Servlet_Servlet(?file, ?name, ?class) :-
+  _Servlet_ServletNode(?file, ?node, ?name),
+  _Servlet_ChildText(?file, ?node, "servlet-class", ?class).
+
+.decl Servlet_InitParam(?file:symbol, ?servlet:symbol, ?name:symbol, ?value:symbol)
+Servlet_InitParam(?file, ?servlet, ?name, ?value) :-
+  _Servlet_ServletNode(?file, ?node, ?servlet),
+  XMLNode(?file, ?p, ?node, _, "init-param", _),
+  _Servlet_ChildText(?file, ?p, "param-name", ?name),
+  _Servlet_ChildText(?file, ?p, "param-value", ?value).
+Servlet_InitParam(?file, ?servlet, ?name, "") :-
+  _Servlet_ServletNode(?file, ?node, ?servlet),
+  XMLNode(?file, ?p, ?node, _, "init-param", _),
+  _Servlet_ChildText(?file, ?p, "param-name", ?name),
+  XMLNode(?file, ?v, ?p, _, "param-value", _), !XMLNodeData(?file, ?v, _).
