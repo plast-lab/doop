@@ -100,6 +100,92 @@ SpringData_RepoName(?iface, ?name) :-
 
 
 // --------------------------------------------------------------------------
+// 2b. Which repositories Spring registers
+// --------------------------------------------------------------------------
+// Spring registers repository beans only when the configuration enables them, for the
+// repository interfaces under base packages (RepositoryConfigurationSourceSupport):
+//   - @Enable*Repositories on a class: each store's enabling annotation imports a
+//     RepositoryBeanDefinitionRegistrarSupport subclass (@EnableJpaRepositories ->
+//     JpaRepositoriesRegistrar), so the import identifies them all; value / basePackages /
+//     basePackageClasses, else the annotated class's package;
+//   - Spring Boot's repositories auto-configuration (an AbstractRepositoryConfigurationSourceSupport
+//     subclass on the class path, run under @EnableAutoConfiguration): the auto-configuration
+//     packages, i.e. the package of the class carrying @AutoConfigurationPackage (also through
+//     @SpringBootApplication / @EnableAutoConfiguration) and its basePackages / basePackageClasses
+//     (AutoConfigurationPackages.Registrar). The auto-configuration's @Conditional checks are
+//     not read: it may register repositories the application never gets (sound);
+//   - XML <repositories base-package="a, b"> of any store namespace.
+// Without any of these Spring registers no repository (a CDI container may: cdi-extension.dl).
+
+.decl SpringData_EnableAnnotation(?ann:Annotation)
+SpringData_EnableAnnotation(?ann) :-
+  TypeAnnotationValue(?ann, "org.springframework.context.annotation.Import", "value", _, "class", ?registrar, _),
+  basic.SubtypeOf(?registrar, "org.springframework.data.repository.config.RepositoryBeanDefinitionRegistrarSupport").
+
+// classes enabling repositories, with the annotation whose base-package elements they set
+.decl SpringData_EnablingClass(?class:ClassType, ?ann:Annotation)
+SpringData_EnablingClass(?class, ?ann) :-
+  SpringData_EnableAnnotation(?ann),
+  Type_Annotation(?class, ?ann), isClassType(?class), ApplicationClass(?class).
+SpringData_EnablingClass(?class, ?ann) :-
+  ?ann = "org.springframework.boot.autoconfigure.AutoConfigurationPackage",
+  TypeCarries(?class, ?ann), isClassType(?class), ApplicationClass(?class),
+  basic.SubtypeOf(?support, "org.springframework.boot.autoconfigure.data.AbstractRepositoryConfigurationSourceSupport"),
+  ConcreteClassType(?support).
+
+.decl _SpringData_PackageOf(?type:ReferenceType, ?pkg:symbol)
+_SpringData_PackageOf(?type, substr(?type, 0, strlen(?type) - strlen(?simple) - 1)) :-
+  ( SpringData_EnablingClass(?type, _)
+  ; SpringData_EnablingClass(?c, ?ann), TypeAnnotationValue(?c, ?ann, "basePackageClasses", _, "class", ?type, _) ),
+  TypeNameWithoutPackage(?type, ?simple), strlen(?type) > strlen(?simple).
+_SpringData_PackageOf(?type, "") :-
+  SpringData_EnablingClass(?type, _),
+  TypeNameWithoutPackage(?type, ?type).
+
+.decl SpringData_BasePackage(?pkg:symbol)
+SpringData_BasePackage(?pkg) :-
+  SpringData_EnablingClass(?c, ?ann),
+  ( TypeAnnotationValue(?c, ?ann, "value", _, "string", ?pkg, _)
+  ; TypeAnnotationValue(?c, ?ann, "basePackages", _, "string", ?pkg, _) ).
+SpringData_BasePackage(?pkg) :-
+  SpringData_EnablingClass(?c, ?ann),
+  TypeAnnotationValue(?c, ?ann, "basePackageClasses", _, "class", ?k, _),
+  _SpringData_PackageOf(?k, ?pkg).
+.decl _SpringData_HasExplicitBase(?class:ClassType, ?ann:Annotation)
+_SpringData_HasExplicitBase(?c, ?ann) :-
+  SpringData_EnablingClass(?c, ?ann),
+  TypeAnnotationValue(?c, ?ann, ?e, _, _, _, _),
+  ( ?e = "value" ; ?e = "basePackages" ; ?e = "basePackageClasses" ).
+SpringData_BasePackage(?pkg) :-
+  SpringData_EnablingClass(?c, ?ann), !_SpringData_HasExplicitBase(?c, ?ann),
+  _SpringData_PackageOf(?c, ?pkg).
+// XML: <jpa:repositories base-package="a, b; c"> (Spring's tokenizer splits on , ; and whitespace)
+.decl _SpringData_XmlList(?list:symbol)
+_SpringData_XmlList(?list) :-
+  XMLNode(?file, ?node, _, _, "repositories", _),
+  XMLNodeAttribute(?file, ?node, _, "base-package", _, ?list).
+.decl _SpringData_XmlScan(?list:symbol, ?start:number, ?i:number)
+_SpringData_XmlScan(?v, 0, 0) :- _SpringData_XmlList(?v).
+_SpringData_XmlScan(?v, ?s, ?i + 1) :- _SpringData_XmlScan(?v, ?s, ?i), ?i < strlen(?v), !_Spring_IsSep(substr(?v, ?i, 1)).
+_SpringData_XmlScan(?v, ?i + 1, ?i + 1) :- _SpringData_XmlScan(?v, _, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)).
+SpringData_BasePackage(substr(?v, ?s, ?i - ?s)) :- _SpringData_XmlScan(?v, ?s, ?i), ?i = strlen(?v), ?i > ?s.
+SpringData_BasePackage(substr(?v, ?s, ?i - ?s)) :-
+  _SpringData_XmlScan(?v, ?s, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)), ?i > ?s.
+
+// The repositories Spring registers: those under a base package (the package or a sub-package).
+.decl SpringData_SpringRepository(?iface:InterfaceType)
+SpringData_SpringRepository(?iface) :-
+  SpringData_Repository(?iface),
+  SpringData_BasePackage(?pkg), ?pkg != "",
+  strlen(?iface) > strlen(?pkg),
+  substr(?iface, 0, strlen(?pkg)) = ?pkg,
+  substr(?iface, strlen(?pkg), 1) = ".".
+SpringData_SpringRepository(?iface) :- SpringData_Repository(?iface), SpringData_BasePackage("").
+
+
+
+
+// --------------------------------------------------------------------------
 // 3. Custom repository fragments
 // --------------------------------------------------------------------------
 // Finds custom fragment interfaces directly extended by a repository, matches
@@ -195,20 +281,23 @@ SpringData_ImplName(?impl, cat(?repoName, ?postfix)) :-
 // fragment interface methods as entry points.
 
 // Proxied repository interfaces are created by Spring Data and registered in Spring's registry.
-EnvironmentCreatedType("spring-data", ?iface) :- SpringData_Repository(?iface).
-RegistryEntry("spring-data", "spring", ?iface) :- SpringData_Repository(?iface).
-RegistryEntryName("spring-data", "spring", ?iface, ?name) :- SpringData_RepoName(?iface, ?name).
+EnvironmentCreatedType("spring-data", ?iface) :- SpringData_SpringRepository(?iface).
+RegistryEntry("spring-data", "spring", ?iface) :- SpringData_SpringRepository(?iface).
+RegistryEntryName("spring-data", "spring", ?iface, ?name) :- SpringData_SpringRepository(?iface), SpringData_RepoName(?iface, ?name).
 
-// Custom fragment implementations are registered as ordinary bean definitions
-// (RepositoryBeanDefinitionBuilder.potentiallyRegisterFragmentImplementation).
-DelegatedClass("spring-data", "spring", ?impl) :- SpringData_FragmentImpl(_, ?impl).
-RegistryEntry("spring-data", "spring", ?impl) :- SpringData_FragmentImpl(_, ?impl).
-RegistryEntryName("spring-data", "spring", ?impl, ?name) :- SpringData_ImplName(?impl, ?name).
+// Custom fragment implementations of the repositories Spring registers are registered as
+// ordinary bean definitions (RepositoryBeanDefinitionBuilder.potentiallyRegisterFragmentImplementation).
+.decl SpringData_SpringFragmentImpl(?frag:InterfaceType, ?impl:ClassType)
+SpringData_SpringFragmentImpl(?frag, ?impl) :-
+  SpringData_SpringRepository(?repo), SpringData_FragmentInterface(?repo, ?frag), SpringData_FragmentImpl(?frag, ?impl).
+DelegatedClass("spring-data", "spring", ?impl) :- SpringData_SpringFragmentImpl(_, ?impl).
+RegistryEntry("spring-data", "spring", ?impl) :- SpringData_SpringFragmentImpl(_, ?impl).
+RegistryEntryName("spring-data", "spring", ?impl, ?name) :- SpringData_SpringFragmentImpl(_, ?impl), SpringData_ImplName(?impl, ?name).
 
 // Fragment interface methods (including inherited superinterface methods) are invoked
 // through the repository proxy.
 EntryPoint("spring-data", ?run) :-
-  SpringData_FragmentImpl(?frag, ?impl),
+  SpringData_SpringFragmentImpl(?frag, ?impl),
   basic.SubtypeOf(?frag, ?superFrag),
   isInterfaceType(?superFrag),
   ApiMethodRunOn(?superFrag, ?impl, ?run).

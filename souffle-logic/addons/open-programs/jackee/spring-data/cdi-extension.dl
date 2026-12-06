@@ -1,0 +1,42 @@
+// ==========================================================================
+// spring-data/cdi-extension.dl: Spring Data repositories as CDI beans.
+// Spring Data's portable extensions (CdiRepositoryExtensionSupport subclasses: JpaRepositoryExtension
+// and the other stores', listed in META-INF/services/jakarta.enterprise.inject.spi.Extension) observe
+// ProcessAnnotatedType<X> for every discovered type and keep the repository interfaces (isRepository:
+// an interface extending Repository or carrying @RepositoryDefinition, not directly @NoRepositoryBean,
+// i.e. SpringData_Repository). In AfterBeanDiscovery they add a CdiRepositoryBean per repository:
+//   bean types  the interface and its direct superinterfaces, raw (CdiRepositoryBean.getTypes);
+//   qualifiers  the interface's @Qualifier annotations, else @Default; and @Any
+//               (CdiRepositoryExtensionSupport.getQualifiers): no implicit @Default when it has any;
+//   scope       @ApplicationScoped (getScope).
+// Its instance is the repository proxy the store's RepositoryFactorySupport makes; as for Spring's
+// repositories, the engine gives the bean the interface's object.
+// Discovered types: CDI fires ProcessAnnotatedType for each type of a bean archive in discovery mode
+// all; an interface carries no bean-defining annotation, so annotated and trim archives do not
+// discover it. No Spring container is involved.
+// Known limits: custom implementations (fragments) of CDI repositories are not modelled; the bean
+// also gets java.lang.Object as a type (JakartaCdi_BeanType adds it to every restricted source).
+// Checked against spring-data-commons 3.4.7 (CdiRepositoryExtensionSupport, CdiRepositoryBean).
+// ==========================================================================
+
+.decl SpringDataCdi_Extension(?ext:ClassType)
+SpringDataCdi_Extension(?ext) :-
+  JakartaCdi_PortableExtensionInterface(?iface), ServiceProvider(?iface, ?ext),
+  basic.SubtypeOf(?ext, "org.springframework.data.repository.cdi.CdiRepositoryExtensionSupport").
+
+.decl SpringDataCdi_Discovered(?type:ReferenceType)
+SpringDataCdi_Discovered(?type) :-
+  JakartaCdi_XmlAllModeFile(?file), !JakartaCdi_XmlTrimFile(?file),
+  JakartaCdi_XmlGoverns(?file, ?type), !JakartaCdi_NoneModeClass(?type).
+
+.decl SpringDataCdi_Repository(?iface:InterfaceType)
+SpringDataCdi_Repository(?iface) :-
+  SpringDataCdi_Extension(_), ContainerPresent("jakarta-cdi"),
+  SpringData_Repository(?iface), SpringDataCdi_Discovered(?iface).
+
+RegistryEntry("spring-data", "jakarta-cdi", ?iface) :- SpringDataCdi_Repository(?iface).
+JakartaCdi_HasTyped(?iface) :- SpringDataCdi_Repository(?iface).
+JakartaCdi_TypedValue(?iface, ?iface) :- SpringDataCdi_Repository(?iface).
+JakartaCdi_TypedValue(?iface, ?super) :- SpringDataCdi_Repository(?iface), DirectSuperinterface(?iface, ?super).
+JakartaCdi_NoImplicitDefault(?iface) :-
+  SpringDataCdi_Repository(?iface), Type_Annotation(?iface, ?q), JakartaCdi_QualifierType(?q).

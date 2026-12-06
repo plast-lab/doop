@@ -1453,10 +1453,14 @@ JakartaCdi_SourceNamedQualifier(?sub, ?name) :-
 .decl JakartaCdi_SourceHasCustomQualifier(?source:Source)
 JakartaCdi_SourceHasCustomQualifier(?source) :- JakartaCdi_SourceCustomQualifier(?source, _).
 
+// A bean an extension supplies with its own qualifier set (Bean.getQualifiers()) instead of
+// CDI's declared-annotation rule: no implicit @Default (it has @Default only if it says so).
+.decl JakartaCdi_NoImplicitDefault(?source:Source)
 .decl JakartaCdi_SourceHasDefault(?source:Source)
 JakartaCdi_SourceHasDefault(?source) :-
   JakartaCdi_EnabledSource(?source),
-  !JakartaCdi_SourceHasCustomQualifier(?source).
+  !JakartaCdi_SourceHasCustomQualifier(?source),
+  !JakartaCdi_NoImplicitDefault(?source).
 JakartaCdi_SourceHasDefault(?cls) :-
   JakartaCdi_EnabledSource(?cls),
   isClassOrInterfaceType(?cls),

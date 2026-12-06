@@ -22,6 +22,19 @@
 #include "jackee/spring/beans.dl"
 #include "jackee/spring/context.dl"
 #include "jackee/spring-xml/spring-xml.dl"
+#include "jackee/spring-data/repositories.dl"
+#include "jackee/spring-data/cdi-extension.dl"
 
 // ---- the engine: vocabulary -> points-to ----
 #include "jackee/engine/engine.dl"
+
+// ---- the vocabulary the analysis used, for checking it against runtime captures ----
+.output InjectedWith
+.output HolderInjectedWith
+.output EntryPoint
+.output RegistryEntry
+.output RegistryEntryName
+.output CallbackArgumentBean
+.output CallbackArgumentFromCall
+.output GeneratedMethodReturns
+.output ContainerPresent
