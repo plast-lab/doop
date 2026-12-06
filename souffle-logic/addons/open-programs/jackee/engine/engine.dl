@@ -370,6 +370,48 @@ mainAnalysis.InstanceFieldPointsTo(?h, ?v, ?f, ?h, ?node) :-
   Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
   mainAnalysis.isImmutableHContext(?h).
 
+// Jakarta CDI programmatic lookup (CDI 4.1 5.6.1, Instance<T>): Instance.select(Class<U>, Annotation...)
+// in reachable code returns an Instance<U>, and its get() returns the bean of type U. SeContainer,
+// WeldContainer and CDI.current() are Instance<Object>; an injected Instance<T> holder selects the same way.
+// The container's own select code is analysed too, but the bean it returns is made reflectively, so
+// it gives no bean object: the result of each select call site is also a lookup object
+// "<<cdi select INVO>>" holding the bean objects of every class constant passed as U.
+// Known limits (sound): qualifiers do not narrow (every bean of type U is kept), nor does the
+// parent Instance's type; iterator()/stream() over a selected Instance are not modelled.
+.decl _E_CdiSelect(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?value:Value, ?type:Type)
+_E_CdiSelect(?ctx, ?invo, cat("<<cdi select ", ?invo, ">>"), ?rt) :-
+  mainAnalysis.ReachableContext(?ctx, ?method),
+  Instruction_Method(?invo, ?method),
+  VirtualMethodInvocation_SimpleName(?invo, "select"),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  Var_Type(?base, ?baseType),
+  JakartaOrJavaxName("enterprise.inject.Instance", ?instance),
+  basic.SubtypeOf(?baseType, ?instance),
+  MethodInvocation_Method(?invo, ?sig), Method_ReturnType(?sig, ?rt).
+MockObject(?v, ?rt),
+mainAnalysis_MockValueConsMacro(?v, ?rt),
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  _E_CdiSelect(?ctx, ?invo, ?v, ?rt),
+  AssignReturnValue(?invo, ?ret),
+  mainAnalysis.isImmutableHContext(?h).
+
+.decl _E_CdiSelected(?lookup:Value, ?value:Value)
+_E_CdiSelected(?lookup, ?v) :-
+  _E_CdiSelect(?ctx, ?invo, ?lookup, _),
+  ActualParam(_, ?invo, ?actual),
+  mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
+  ClassHeap_InstanceType(?classValue, ?requested),
+  RunsIn("jakarta-cdi", ?c), EngineBeanObject(?c, _, ?v),
+  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  _E_CdiSelected(?lookup, ?v),
+  mainAnalysis.VarPointsTo(_, ?lookup, ?ctx, ?base),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  VirtualMethodInvocation_SimpleName(?invo, "get"),
+  AssignReturnValue(?invo, ?ret),
+  mainAnalysis.isImmutableHContext(?h).
+
 // --------------------------------------------------------------------------
 // 5. Marks for the mocking core (static)
 // --------------------------------------------------------------------------
