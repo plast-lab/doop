@@ -25,19 +25,22 @@ _Spring_PackageOf(?class, substr(?class, 0, strlen(?class) - strlen(?simple) - 1
   ; TypeAnnotationValue(_, SPRING_BOOT_APP, "scanBasePackageClasses", _, "class", ?class, _) ),
   TypeNameWithoutPackage(?class, ?simple), strlen(?class) > strlen(?simple).
 
+// The roots each owner declares (a configuration class, or an XML file), and all of them.
+.decl Spring_ScanRootOf(?owner:symbol, ?pkg:symbol)
 .decl Spring_ScanRoot(?pkg:symbol)
-Spring_ScanRoot(?pkg) :-
+Spring_ScanRoot(?pkg) :- Spring_ScanRootOf(_, ?pkg).
+Spring_ScanRootOf(?c, ?pkg) :-
   Spring_ScanConfigClass(?c, SPRING_COMPONENT_SCAN),
   ( TypeAnnotationValue(?c, SPRING_COMPONENT_SCAN, "value", _, "string", ?pkg, _)
   ; TypeAnnotationValue(?c, SPRING_COMPONENT_SCAN, "basePackages", _, "string", ?pkg, _) ).
-Spring_ScanRoot(?pkg) :-
+Spring_ScanRootOf(?c, ?pkg) :-
   Spring_ScanConfigClass(?c, SPRING_COMPONENT_SCAN),
   TypeAnnotationValue(?c, SPRING_COMPONENT_SCAN, "basePackageClasses", _, "class", ?k, _),
   _Spring_PackageOf(?k, ?pkg).
-Spring_ScanRoot(?pkg) :-
+Spring_ScanRootOf(?c, ?pkg) :-
   Spring_ScanConfigClass(?c, SPRING_BOOT_APP),
   TypeAnnotationValue(?c, SPRING_BOOT_APP, "scanBasePackages", _, "string", ?pkg, _).
-Spring_ScanRoot(?pkg) :-
+Spring_ScanRootOf(?c, ?pkg) :-
   Spring_ScanConfigClass(?c, SPRING_BOOT_APP),
   TypeAnnotationValue(?c, SPRING_BOOT_APP, "scanBasePackageClasses", _, "class", ?k, _),
   _Spring_PackageOf(?k, ?pkg).
@@ -47,11 +50,13 @@ _Spring_HasExplicitScanRoot(?c) :-
   Spring_ScanConfigClass(?c, ?ann),
   TypeAnnotationValue(?c, ?ann, ?e, _, _, _, _),
   ( ?e = "value" ; ?e = "basePackages" ; ?e = "basePackageClasses" ; ?e = "scanBasePackages" ; ?e = "scanBasePackageClasses" ).
-Spring_ScanRoot(?pkg) :-
+Spring_ScanRootOf(?c, ?pkg) :-
   Spring_ScanConfigClass(?c, _), !_Spring_HasExplicitScanRoot(?c), _Spring_PackageOf(?c, ?pkg).
 // XML: <context:component-scan base-package="a, b; c">.
 .decl _Spring_XmlScanList(?list:symbol)
-_Spring_XmlScanList(?list) :-
+.decl _Spring_XmlScanListOf(?file:symbol, ?list:symbol)
+_Spring_XmlScanList(?list) :- _Spring_XmlScanListOf(_, ?list).
+_Spring_XmlScanListOf(?file, ?list) :-
   XMLNode(?file, ?node, _, _, "component-scan", _),
   XMLNodeAttribute(?file, ?node, _, _, "base-package", ?list).
 .decl _Spring_XmlScanScan(?list:symbol, ?start:number, ?i:number)
@@ -64,8 +69,10 @@ _Spring_IsSep(";").
 _Spring_IsSep(" ").
 _Spring_IsSep("\t").
 _Spring_IsSep("\n").
-Spring_ScanRoot(substr(?v, ?s, ?i - ?s)) :- _Spring_XmlScanScan(?v, ?s, ?i), ?i = strlen(?v), ?i > ?s.
-Spring_ScanRoot(substr(?v, ?s, ?i - ?s)) :-
+Spring_ScanRootOf(?file, substr(?v, ?s, ?i - ?s)) :-
+  _Spring_XmlScanListOf(?file, ?v), _Spring_XmlScanScan(?v, ?s, ?i), ?i = strlen(?v), ?i > ?s.
+Spring_ScanRootOf(?file, substr(?v, ?s, ?i - ?s)) :-
+  _Spring_XmlScanListOf(?file, ?v),
   _Spring_XmlScanScan(?v, ?s, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)), ?i > ?s.
 
 .decl _Spring_AnyScanRoot()

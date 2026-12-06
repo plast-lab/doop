@@ -28,6 +28,7 @@
 //   3. Phase 1 (Registry and IoC inputs)
 //   4. Property, constructor and lifecycle resolution
 //   5. Phase 2 (IoC outputs)
+//   6. Contexts (which context instance loads each file: spring/beans.dl 5b)
 // ==========================================================================
 
 
@@ -78,6 +79,8 @@ _SpringXml_XmlImportPath(?file, ?path) :-
   ?path != "".
 
 .decl _SpringXml_ResourcePath(?path:symbol)
+// Locations given to an XML application context (spring/contexts.dl).
+_SpringXml_ResourcePath(?path) :- Spring_ContextXmlLocation(_, ?path).
 _SpringXml_ResourcePath(?path) :- _SpringXml_ImportResourcePath(?path).
 _SpringXml_ResourcePath(?path) :- _SpringXml_XmlImportPath(_, ?path).
 
@@ -136,12 +139,13 @@ _SpringXml_ResourceFileName(?path, ?lower) :-
   _SpringXml_LowerStep(?raw, strlen(?raw), ?lower).
 
 // Boundary-checked filename match against ArtifactScanner's temp paths (".../spring_foo.xml"
-// or ".../foo.xml"), preventing "beans.xml" from matching "mybeans.xml".
+// or ".../foo.xml") and jar entry names ("app.jar!foo.xml"), preventing "beans.xml" from matching "mybeans.xml".
 .decl _SpringXml_FileMatchesName(?file:symbol, ?lower:symbol)
 _SpringXml_FileMatchesName(?file, ?lower) :-
   SpringXml_BeansFile(?file),
   _SpringXml_ResourceFileName(_, ?lower),
   ( contains(cat("/", ?lower), ?file)
+  ; contains(cat("!", ?lower), ?file)     // "app.jar!child.xml": an entry at the jar's root
   ; contains(cat("_", ?lower), ?file)
   ; ?file = ?lower ).
 
@@ -159,6 +163,12 @@ SpringXml_AppFile(?file) :-
 
 SpringXml_AppFile(?file) :-
   _SpringXml_ImportResourcePath(?path),
+  _SpringXml_ResourceFileName(?path, ?lower),
+  _SpringXml_FileMatchesName(?file, ?lower).
+
+// The files an application context loads (spring/contexts.dl).
+SpringXml_AppFile(?file) :-
+  Spring_ContextXmlLocation(_, ?path),
   _SpringXml_ResourceFileName(?path, ?lower),
   _SpringXml_FileMatchesName(?file, ?lower).
 
@@ -824,3 +834,28 @@ InjectedParam("spring-xml", ?param) :- SpringXml_PropertySlot(_, _, _, _, _, ?pa
 InjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_PropertyWired(?target, ?param, ?bean).
 HolderInjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_CollectionWired(?target, ?param, ?bean).
 InjectedWith("spring-xml", ?target, ?param, ?bean) :- SpringXml_CtorArgWired(?target, ?param, ?bean).
+
+
+
+// --------------------------------------------------------------------------
+// 6. Contexts (spring/beans.dl 5b): the files each context instance loads, and their beans and scan roots
+// --------------------------------------------------------------------------
+// A file belongs to a context that names it as a location, or that holds a class whose @ImportResource names it,
+// and so do the files it <import>s.
+.decl SpringXml_ContextFile(?ctx:symbol, ?file:symbol)
+SpringXml_ContextFile(?ctx, ?file) :-
+  Spring_ContextXmlLocation(?ctx, ?path), _SpringXml_ResourceFileName(?path, ?lower), _SpringXml_FileMatchesName(?file, ?lower).
+SpringXml_ContextFile(?ctx, ?file) :-
+  Spring_ContextClassMember(?ctx, ?c),
+  TypeAnnotationValue(?c, "org.springframework.context.annotation.ImportResource", ?el, _, "string", ?path, _),
+  ( ?el = "value" ; ?el = "locations" ),
+  _SpringXml_ResourceFileName(?path, ?lower), _SpringXml_FileMatchesName(?file, ?lower).
+SpringXml_ContextFile(?ctx, ?to) :-
+  SpringXml_ContextFile(?ctx, ?from), _SpringXml_XmlImportPath(?from, ?path),
+  _SpringXml_ResourceFileName(?path, ?lower), _SpringXml_FileMatchesName(?to, ?lower).
+
+Spring_InContext(?ctx, ?bean) :-
+  SpringXml_ContextFile(?ctx, ?file),
+  ( SpringXml_NodeBean(?file, _, ?bean) ; SpringXml_ProductBean(?file, _, ?bean) ; SpringXml_UtilBeanId(?file, _, ?bean) ),
+  RegistryEntry("spring-xml", "spring", ?bean).
+Spring_ContextScans(?ctx, ?pkg) :- SpringXml_ContextFile(?ctx, ?file), Spring_ScanRootOf(?file, ?pkg).

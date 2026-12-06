@@ -13,7 +13,8 @@
 //   3. Bean names
 //   4. Phase 1 (Registry and IoC inputs)
 //   5. Targets, constructors and slots
-//   6. Choosing
+//   5b. Contexts: beans per context instance, and the view (context) each class resolves in
+//   6. Choosing (per view)
 //   7. Phase 2 (IoC outputs)
 //   8. Entry points
 // ==========================================================================
@@ -190,6 +191,11 @@ ContainerPresent("spring") :-
 
 Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
 Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
+// Spring: a class passed to a context's constructor or register(...) is a bean, whatever its annotations
+// (AnnotatedBeanDefinitionReader.registerBean); contexts.dl finds them.
+Spring_Bean(?class) :-
+  Spring_ContextConfigClass(_, ?class), Spring_InstantiableClass(?class),
+  ContainerPresent("spring"), !Spring_ProfileInactive(?class).
 
 Spring_ImportHolder(?type) :-
   Spring_Bean(?class),
@@ -701,6 +707,96 @@ Spring_HolderElementFullType(?class, ?slot, ?arg) :-
 
 
 // --------------------------------------------------------------------------
+// 5b. Contexts (C4 stage 2): which beans each context holds, and the view each class resolves in
+// --------------------------------------------------------------------------
+// One context instance or none (contexts.dl): a single registry, the view "spring", every entry visible.
+// Several instances: each bean is placed in the instances whose configuration reaches it (registered classes,
+// their @Import closure, @ComponentScan roots of members and the instance's own scan packages, @Bean methods,
+// FactoryBean products; XML files and Spring Data add theirs). A context sees its own beans and its ancestors',
+// minus an ancestor's bean whose name a nearer context also defines (beanNamesForTypeIncludingAncestors hides
+// it, whatever the type). When every instance is exact (contexts.dl) and every registry entry is placed, each
+// class resolves in the view of each instance holding it. Otherwise the tie-breaks of section 6 could drop the
+// one bean a real context sees, so classes resolve in "spring?": every candidate of the right type, no tie-break.
+
+.decl Spring_ContextClassMember(?ctx:symbol, ?class:ClassType)
+.decl Spring_ContextScans(?ctx:symbol, ?pkg:symbol)
+.decl Spring_InContext(?ctx:symbol, ?bean:symbol)
+
+Spring_ContextClassMember(?ctx, ?class) :- Spring_ContextConfigClass(?ctx, ?class), Spring_Bean(?class).
+Spring_ContextScans(?ctx, ?pkg) :- Spring_ContextScanPackage(?ctx, ?pkg).
+Spring_ContextScans(?ctx, ?pkg) :- Spring_ContextClassMember(?ctx, ?c), Spring_ScanRootOf(?c, ?pkg).
+Spring_ContextClassMember(?ctx, ?class) :-
+  Spring_ContextScans(?ctx, ?pkg), Spring_ScannedBean(?class), Spring_Bean(?class),
+  ( ?pkg = "" ; strlen(?class) > strlen(?pkg), substr(?class, 0, strlen(?pkg)) = ?pkg, substr(?class, strlen(?pkg), 1) = "." ).
+// @Import on the class, its supertypes, or an annotation they carry (as Spring_ImportHolder).
+Spring_ContextClassMember(?ctx, ?imported) :-
+  Spring_ContextClassMember(?ctx, ?c), basic.SubtypeOf(?c, ?t),
+  ( ?h = ?t ; TypeCarries(?t, ?h) ),
+  Spring_Annotation("import", ?ann), TypeAnnotationValue(?h, ?ann, "value", _, "class", ?imported, _),
+  Spring_Bean(?imported).
+
+Spring_InContext(?ctx, ?class) :- Spring_ContextClassMember(?ctx, ?class), RegistryEntry(_, "spring", ?class).
+Spring_InContext(?ctx, ?method) :-
+  Spring_ContextClassMember(?ctx, ?c), Spring_BeanMethodClass(?c, ?method), RegistryEntry(_, "spring", ?method).
+Spring_InContext(?ctx, ?getObj) :-
+  Spring_InContext(?ctx, ?owner), Spring_OwnFactoryBean(?fb, ?owner), Spring_FactoryBeanGetObject(?fb, ?getObj),
+  RegistryEntry(_, "spring", ?getObj).
+// Every context offers itself and its bean factory (context.dl); one bean stands for all of them.
+Spring_InContext(?ctx, ?b) :- Spring_ContextInstance(?ctx), ( Spring_ContextBean(?b, _) ; Spring_BeanFactoryBean(?b) ).
+
+.decl _Spring_Placed(?bean:symbol)
+_Spring_Placed(?bean) :- Spring_InContext(_, ?bean).
+.decl Spring_UnplacedEntry(?bean:symbol)
+Spring_UnplacedEntry(?bean) :- Spring_MultiContext(), RegistryEntry(_, "spring", ?bean), !_Spring_Placed(?bean).
+
+.decl _Spring_AnyInexact()
+_Spring_AnyInexact() :- Spring_ContextInexact(_, _).
+_Spring_AnyInexact() :- Spring_UnplacedEntry(_).
+.decl Spring_ContextsExact()
+Spring_ContextsExact() :- Spring_MultiContext(), !_Spring_AnyInexact().
+
+// The beans a context sees: its own, and an ancestor's unless a context between them (itself included) has a bean
+// of the same name.
+.decl _Spring_NamedIn(?ctx:symbol, ?name:symbol)
+_Spring_NamedIn(?ctx, ?name) :- Spring_InContext(?ctx, ?b), RegistryEntryName(_, "spring", ?b, ?name).
+.decl _Spring_NameBelow(?ctx:symbol, ?ancestor:symbol, ?name:symbol)
+_Spring_NameBelow(?ctx, ?a, ?name) :- Spring_ContextAncestor(?ctx, ?a), _Spring_NamedIn(?ctx, ?name).
+_Spring_NameBelow(?ctx, ?a, ?name) :-
+  Spring_ContextAncestor(?ctx, ?d), Spring_ContextAncestor(?d, ?a), _Spring_NamedIn(?d, ?name).
+.decl _Spring_Hidden(?ctx:symbol, ?bean:symbol)
+_Spring_Hidden(?ctx, ?b) :-
+  Spring_ContextAncestor(?ctx, ?a), Spring_InContext(?a, ?b), !Spring_InContext(?ctx, ?b),
+  RegistryEntryName(_, "spring", ?b, ?name), _Spring_NameBelow(?ctx, ?a, ?name).
+.decl Spring_ContextSees(?ctx:symbol, ?bean:symbol)
+Spring_ContextSees(?ctx, ?b) :- Spring_InContext(?ctx, ?b).
+Spring_ContextSees(?ctx, ?b) :- Spring_ContextAncestor(?ctx, ?a), Spring_InContext(?a, ?b), !_Spring_Hidden(?ctx, ?b).
+
+// The views a class with slots resolves in.
+.decl Spring_ClassView(?view:symbol, ?class:ClassType)
+Spring_ClassView("spring", ?class) :- Spring_Slot(?class, _), !Spring_MultiContext().
+.decl _Spring_ExactView(?ctx:symbol, ?class:ClassType)
+_Spring_ExactView(?ctx, ?class) :-
+  Spring_ContextsExact(), Spring_Slot(?class, _),
+  Spring_InContext(?ctx, ?bean), BeanSource(?bean, ?source),
+  ( ?source = ?class ; Spring_BeanMethodProduct(?source, ?class) ).
+Spring_ClassView(?ctx, ?class) :- _Spring_ExactView(?ctx, ?class).
+.decl _Spring_HasExactView(?class:ClassType)
+_Spring_HasExactView(?class) :- _Spring_ExactView(_, ?class).
+Spring_ClassView("spring?", ?class) :- Spring_MultiContext(), Spring_Slot(?class, _), !_Spring_HasExactView(?class).
+
+// The sources a view sees (resolution works on sources; Spring_BeanOf maps results back to beans), and those defined
+// in the view's own context (determinePrimaryCandidate prefers a local @Primary bean).
+.decl Spring_Visible(?view:symbol, ?source:Source)
+Spring_Visible("spring", ?source) :- Spring_Entry(?source), !Spring_MultiContext().
+Spring_Visible(?ctx, ?source) :- Spring_ContextsExact(), Spring_ContextSees(?ctx, ?b), BeanSource(?b, ?source).
+.decl Spring_VisibleLocal(?view:symbol, ?source:Source)
+Spring_VisibleLocal("spring", ?source) :- Spring_Visible("spring", ?source).
+Spring_VisibleLocal(?ctx, ?source) :- Spring_ContextsExact(), Spring_InContext(?ctx, ?b), BeanSource(?b, ?source).
+
+
+
+
+// --------------------------------------------------------------------------
 // 6. Choosing
 // --------------------------------------------------------------------------
 // Resolves each slot against Spring's RegistryEntries in Spring's order:
@@ -797,11 +893,13 @@ Spring_SourceEffectiveType(?getObj, ?prodType) :-
   GenericErasure(?prodFull, ?prodType).
 
 // Registry entries whose type fits the slot's own type, whether or not they are autowire candidates.
-.decl Spring_TypeFit(?class:ClassType, ?slot:Slot, ?source:Source)
+.decl Spring_TypeFit(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
 
-Spring_TypeFit(?class, ?slot, ?source) :-
+Spring_TypeFit(?view, ?class, ?slot, ?source) :-
+  Spring_ClassView(?view, ?class), ?view != "spring?",
   Spring_Slot(?class, ?slot),
   SlotType(?slot, ?slotType),
+  Spring_Visible(?view, ?source),
   Spring_SourceEffectiveType(?source, ?srcType),
   basic.SubtypeOf(?srcType, ?slotType).
 
@@ -814,22 +912,22 @@ Spring_IsSelfReference(?class, ?class) :- Spring_Slot(?class, _), Spring_Entry(?
 Spring_IsSelfReference(?class, ?method) :-
   Spring_Slot(?class, _), Spring_BeanMethod(?method), Method_DeclaringType(?method, ?class).
 
-.decl _Spring_HasNonSelfFit(?class:ClassType, ?slot:Slot)
-_Spring_HasNonSelfFit(?class, ?slot) :-
-  Spring_TypeFit(?class, ?slot, ?source),
+.decl _Spring_HasNonSelfFit(?view:symbol, ?class:ClassType, ?slot:Slot)
+_Spring_HasNonSelfFit(?view, ?class, ?slot) :-
+  Spring_TypeFit(?view, ?class, ?slot, ?source),
   !Spring_NotAutowireCandidate(?source),
   !Spring_IsSelfReference(?class, ?source).
 
-.decl Spring_DirectCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_DirectCandidate(?class, ?slot, ?source) :-
-  Spring_TypeFit(?class, ?slot, ?source),
+.decl Spring_DirectCandidate(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_DirectCandidate(?view, ?class, ?slot, ?source) :-
+  Spring_TypeFit(?view, ?class, ?slot, ?source),
   !Spring_NotAutowireCandidate(?source),
   !Spring_IsSelfReference(?class, ?source).
-Spring_DirectCandidate(?class, ?slot, ?source) :-
-  Spring_TypeFit(?class, ?slot, ?source),
+Spring_DirectCandidate(?view, ?class, ?slot, ?source) :-
+  Spring_TypeFit(?view, ?class, ?slot, ?source),
   !Spring_NotAutowireCandidate(?source),
   Spring_IsSelfReference(?class, ?source),
-  !_Spring_HasNonSelfFit(?class, ?slot).
+  !_Spring_HasNonSelfFit(?view, ?class, ?slot).
 
 // 6b. @Resource: match by name first (explicit name, else field name or setter property name),
 // else fall back to by-type / holder resolution (CommonAnnotationBeanPostProcessor.ResourceElement).
@@ -875,60 +973,63 @@ Spring_ResourceName(?param, ?mname) :-
   !SetterPropertyName(?method, _),
   Method_SimpleName(?method, ?mname).
 
-.decl Spring_ResourceMatch(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_ResourceMatch(?class, ?slot, ?source) :-
-  Spring_TypeFit(?class, ?slot, ?source),
+.decl Spring_ResourceMatch(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_ResourceMatch(?view, ?class, ?slot, ?source) :-
+  Spring_TypeFit(?view, ?class, ?slot, ?source),
   Spring_ResourceName(?slot, ?name),
   Spring_EntryName(?source, ?name).
 
-.decl Spring_HasResourceMatch(?class:ClassType, ?slot:Slot)
-Spring_HasResourceMatch(?class, ?slot) :- Spring_ResourceMatch(?class, ?slot, _).
+.decl Spring_HasResourceMatch(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasResourceMatch(?view, ?class, ?slot) :- Spring_ResourceMatch(?view, ?class, ?slot, _).
 
 // 6c. Holder element candidates and direct fallback
 // (DefaultListableBeanFactory.resolveMultipleBeans / doResolveDependency):
 // match entries against the unwrapped element type when not already hit by @Resource,
 // or fall back to Spring_DirectCandidate if no element candidates exist (e.g. @Bean List<String>).
-.decl Spring_HolderCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_HolderCandidate(?class, ?slot, ?source) :-
+.decl Spring_HolderCandidate(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_HolderCandidate(?view, ?class, ?slot, ?source) :-
+  Spring_ClassView(?view, ?class), ?view != "spring?",
   Spring_Slot(?class, ?slot),
   Spring_HolderElementType(?slot, ?elemType),
-  !Spring_HasResourceMatch(?class, ?slot),
+  !Spring_HasResourceMatch(?view, ?class, ?slot),
+  Spring_Visible(?view, ?source),
   Spring_SourceEffectiveType(?source, ?srcType),
   !Spring_NotAutowireCandidate(?source),
   !Spring_IsSelfReference(?class, ?source),
   basic.SubtypeOf(?srcType, ?elemType).
 
-.decl Spring_HasHolderCandidate(?class:ClassType, ?slot:Slot)
-Spring_HasHolderCandidate(?class, ?slot) :- Spring_HolderCandidate(?class, ?slot, _).
+.decl Spring_HasHolderCandidate(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasHolderCandidate(?view, ?class, ?slot) :- Spring_HolderCandidate(?view, ?class, ?slot, _).
 
-.decl Spring_ResolvedAsMultiHolder(?class:ClassType, ?slot:Slot)
-Spring_ResolvedAsMultiHolder(?class, ?slot) :-
+.decl Spring_ResolvedAsMultiHolder(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_ResolvedAsMultiHolder(?view, ?class, ?slot) :-
   Spring_MultiHolderSlot(?slot),
-  Spring_HasHolderCandidate(?class, ?slot).
+  Spring_HasHolderCandidate(?view, ?class, ?slot).
 
-.decl Spring_Candidate(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_Candidate(?class, ?slot, ?source) :-
-  Spring_DirectCandidate(?class, ?slot, ?source),
+.decl Spring_Candidate(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_Candidate(?view, ?class, ?slot, ?source) :-
+  Spring_DirectCandidate(?view, ?class, ?slot, ?source),
   !Spring_HolderSlot(?slot).
-Spring_Candidate(?class, ?slot, ?source) :-
-  Spring_HolderCandidate(?class, ?slot, ?source).
-Spring_Candidate(?class, ?slot, ?source) :-
-  Spring_DirectCandidate(?class, ?slot, ?source),
+Spring_Candidate(?view, ?class, ?slot, ?source) :-
+  Spring_HolderCandidate(?view, ?class, ?slot, ?source).
+Spring_Candidate(?view, ?class, ?slot, ?source) :-
+  Spring_DirectCandidate(?view, ?class, ?slot, ?source),
   Spring_HolderSlot(?slot),
-  !Spring_HasHolderCandidate(?class, ?slot).
+  !Spring_HasHolderCandidate(?view, ?class, ?slot).
 
 // 6c-bis. Generic type narrowing (Spring "Generics as Autowiring Qualifiers", ResolvableType):
 // narrows candidates for parameterized slots (Repo<User>, Mapper<A, B>), inherited type-variable
 // slots (BaseService<R> on UserService) and parameterized holder elements (List<Store<Integer>>).
 // Keeps a conservative fallback only among candidates fitting the slot's resolved erased type
 // (never falls back to unrelated beans when a resolved BaseService<R> slot has no matching bean).
-.decl Spring_SlotTargetFullType(?class:ClassType, ?slot:Slot, ?fullType:symbol)
-Spring_SlotTargetFullType(?class, ?slot, ?elemFull) :-
-  Spring_HasHolderCandidate(?class, ?slot),
+.decl Spring_SlotTargetFullType(?view:symbol, ?class:ClassType, ?slot:Slot, ?fullType:symbol)
+Spring_SlotTargetFullType(?view, ?class, ?slot, ?elemFull) :-
+  Spring_HasHolderCandidate(?view, ?class, ?slot),
   Spring_HolderElementFullType(?class, ?slot, ?elemFull).
-Spring_SlotTargetFullType(?class, ?slot, ?fullType) :-
+Spring_SlotTargetFullType(?view, ?class, ?slot, ?fullType) :-
+  Spring_ClassView(?view, ?class), ?view != "spring?",
   Spring_Slot(?class, ?slot),
-  !Spring_HasHolderCandidate(?class, ?slot),
+  !Spring_HasHolderCandidate(?view, ?class, ?slot),
   SlotResolvedFullType(?class, ?slot, ?fullType).
 
 // Raw generic arguments of a source when viewed as ?super (covering classes,
@@ -967,18 +1068,18 @@ Spring_SourceEffectiveGenericArg(?source, ?super, ?index, ?arg, ?bound) :-
   !Spring_SourceHasConcreteGenericArg(?source, ?super, ?index).
 
 // Candidate fits the slot's resolved erased target type (narrower than SlotType for BaseService<R>).
-.decl Spring_SourceFitsResolvedErasure(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_SourceFitsResolvedErasure(?class, ?slot, ?source) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  Spring_SlotTargetFullType(?class, ?slot, ?targetFull),
+.decl Spring_SourceFitsResolvedErasure(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_SourceFitsResolvedErasure(?view, ?class, ?slot, ?source) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  Spring_SlotTargetFullType(?view, ?class, ?slot, ?targetFull),
   GenericErasure(?targetFull, ?targetEr),
   Spring_SourceEffectiveType(?source, ?srcEr),
   basic.SubtypeOf(?srcEr, ?targetEr).
 
 // Generic arguments expected by (?class, ?slot) on the target type's erasure.
-.decl Spring_SlotExpectedGenericArg(?class:ClassType, ?slot:Slot, ?erasure:ReferenceType, ?index:number, ?arg:symbol, ?bound:symbol)
-Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, ?resolved, ?subBound) :-
-  Spring_SlotTargetFullType(?class, ?slot, ?targetFull),
+.decl Spring_SlotExpectedGenericArg(?view:symbol, ?class:ClassType, ?slot:Slot, ?erasure:ReferenceType, ?index:number, ?arg:symbol, ?bound:symbol)
+Spring_SlotExpectedGenericArg(?view, ?class, ?slot, ?erasure, ?index, ?resolved, ?subBound) :-
+  Spring_SlotTargetFullType(?view, ?class, ?slot, ?targetFull),
   GenericType(?targetFull, ?erasure),
   isReferenceType(?erasure),
   GenericType_Argument(?targetFull, ?index, ?var, "="),
@@ -986,8 +1087,8 @@ Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, ?resolved, ?subBo
   isReferenceType(?declClass),
   Type_TypeParameter(?declClass, ?tIdx, ?var),
   TypeSuperArg(?class, ?declClass, ?tIdx, ?resolved, ?subBound).
-Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, ?arg, ?bound) :-
-  Spring_SlotTargetFullType(?class, ?slot, ?targetFull),
+Spring_SlotExpectedGenericArg(?view, ?class, ?slot, ?erasure, ?index, ?arg, ?bound) :-
+  Spring_SlotTargetFullType(?view, ?class, ?slot, ?targetFull),
   GenericType(?targetFull, ?erasure),
   isReferenceType(?erasure),
   GenericType_Argument(?targetFull, ?index, ?arg, ?bound),
@@ -996,51 +1097,51 @@ Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, ?arg, ?bound) :-
 // At least one generic argument value of ?source at (?erasure, ?index) is compatible
 // with what (?class, ?slot) expects (keeps shared AbstractFactoryBean.getObject() when
 // one of its subclasses produces the matching generic type).
-.decl Spring_SlotSourceArgPairMismatch(?class:ClassType, ?slot:Slot, ?source:Source, ?erasure:ReferenceType, ?index:number, ?bArg:symbol, ?bBound:symbol)
-Spring_SlotSourceArgPairMismatch(?class, ?slot, ?source, ?erasure, ?index, ?bArg, ?bBound) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, ?sArg, ?sBound),
+.decl Spring_SlotSourceArgPairMismatch(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source, ?erasure:ReferenceType, ?index:number, ?bArg:symbol, ?bBound:symbol)
+Spring_SlotSourceArgPairMismatch(?view, ?class, ?slot, ?source, ?erasure, ?index, ?bArg, ?bBound) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  Spring_SlotExpectedGenericArg(?view, ?class, ?slot, ?erasure, ?index, ?sArg, ?sBound),
   Spring_SourceEffectiveGenericArg(?source, ?erasure, ?index, ?bArg, ?bBound),
   GenericArgMismatch(?sArg, ?sBound, ?bArg, ?bBound).
 
-.decl Spring_SlotSourceArgCompatible(?class:ClassType, ?slot:Slot, ?source:Source, ?erasure:ReferenceType, ?index:number)
-Spring_SlotSourceArgCompatible(?class, ?slot, ?source, ?erasure, ?index) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, _, _),
+.decl Spring_SlotSourceArgCompatible(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source, ?erasure:ReferenceType, ?index:number)
+Spring_SlotSourceArgCompatible(?view, ?class, ?slot, ?source, ?erasure, ?index) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  Spring_SlotExpectedGenericArg(?view, ?class, ?slot, ?erasure, ?index, _, _),
   Spring_SourceEffectiveGenericArg(?source, ?erasure, ?index, ?bArg, ?bBound),
-  !Spring_SlotSourceArgPairMismatch(?class, ?slot, ?source, ?erasure, ?index, ?bArg, ?bBound).
+  !Spring_SlotSourceArgPairMismatch(?view, ?class, ?slot, ?source, ?erasure, ?index, ?bArg, ?bBound).
 
 // Candidate fails the slot's resolved erased type (e.g. OrderRepo for BaseService<UserRepo>)
 // or is provably incompatible on a generic argument.
-.decl Spring_GenericErasureRejected(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_GenericErasureRejected(?class, ?slot, ?source) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  Spring_SlotTargetFullType(?class, ?slot, _),
-  !Spring_SourceFitsResolvedErasure(?class, ?slot, ?source).
+.decl Spring_GenericErasureRejected(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_GenericErasureRejected(?view, ?class, ?slot, ?source) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  Spring_SlotTargetFullType(?view, ?class, ?slot, _),
+  !Spring_SourceFitsResolvedErasure(?view, ?class, ?slot, ?source).
 
-.decl Spring_GenericMismatch(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_GenericMismatch(?class, ?slot, ?source) :-
-  Spring_GenericErasureRejected(?class, ?slot, ?source).
-Spring_GenericMismatch(?class, ?slot, ?source) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  Spring_SlotExpectedGenericArg(?class, ?slot, ?erasure, ?index, _, _),
+.decl Spring_GenericMismatch(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_GenericMismatch(?view, ?class, ?slot, ?source) :-
+  Spring_GenericErasureRejected(?view, ?class, ?slot, ?source).
+Spring_GenericMismatch(?view, ?class, ?slot, ?source) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  Spring_SlotExpectedGenericArg(?view, ?class, ?slot, ?erasure, ?index, _, _),
   Spring_SourceEffectiveGenericArg(?source, ?erasure, ?index, _, _),
-  !Spring_SlotSourceArgCompatible(?class, ?slot, ?source, ?erasure, ?index).
+  !Spring_SlotSourceArgCompatible(?view, ?class, ?slot, ?source, ?erasure, ?index).
 
-.decl Spring_GenericMatched(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_GenericMatched(?class, ?slot, ?source) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  !Spring_GenericMismatch(?class, ?slot, ?source).
+.decl Spring_GenericMatched(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_GenericMatched(?view, ?class, ?slot, ?source) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  !Spring_GenericMismatch(?view, ?class, ?slot, ?source).
 
-.decl Spring_HasGenericMatched(?class:ClassType, ?slot:Slot)
-Spring_HasGenericMatched(?class, ?slot) :- Spring_GenericMatched(?class, ?slot, _).
+.decl Spring_HasGenericMatched(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasGenericMatched(?view, ?class, ?slot) :- Spring_GenericMatched(?view, ?class, ?slot, _).
 
-.decl Spring_AfterGenerics(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_AfterGenerics(?class, ?slot, ?source) :- Spring_GenericMatched(?class, ?slot, ?source).
-Spring_AfterGenerics(?class, ?slot, ?source) :-
-  Spring_Candidate(?class, ?slot, ?source),
-  !Spring_HasGenericMatched(?class, ?slot),
-  !Spring_GenericErasureRejected(?class, ?slot, ?source).
+.decl Spring_AfterGenerics(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_AfterGenerics(?view, ?class, ?slot, ?source) :- Spring_GenericMatched(?view, ?class, ?slot, ?source).
+Spring_AfterGenerics(?view, ?class, ?slot, ?source) :-
+  Spring_Candidate(?view, ?class, ?slot, ?source),
+  !Spring_HasGenericMatched(?view, ?class, ?slot),
+  !Spring_GenericErasureRejected(?view, ?class, ?slot, ?source).
 
 // 6d. Qualifier narrowing (@Qualifier("q"), @Named("q"), custom qualifier annotations)
 // and @Bean(defaultCandidate = false) filtering.
@@ -1179,43 +1280,43 @@ Spring_SourceQualifierValue(?getObj, ?q, ?element, ?index, ?valueKind, ?value) :
 
 // Both sides write the same element of the qualifier with different values. An element written
 // on one side only keeps the candidate, since its default is not in the facts.
-.decl Spring_QualifierValueMismatch(?slot:Slot, ?source:Source, ?q:Annotation)
-Spring_QualifierValueMismatch(?slot, ?source, ?q) :-
-  Spring_AfterGenerics(_, ?slot, ?source),
+.decl Spring_QualifierValueMismatch(?view:symbol, ?slot:Slot, ?source:Source, ?q:Annotation)
+Spring_QualifierValueMismatch(?view, ?slot, ?source, ?q) :-
+  Spring_AfterGenerics(?view, _, ?slot, ?source),
   Spring_SlotQualifierValue(?slot, ?q, ?element, ?index, ?valueKind, ?value),
   Spring_SourceQualifierValue(?source, ?q, ?element, _, _, _),
   !Spring_SourceQualifierValue(?source, ?q, ?element, ?index, ?valueKind, ?value).
-Spring_QualifierValueMismatch(?slot, ?source, ?q) :-
-  Spring_AfterGenerics(_, ?slot, ?source),
+Spring_QualifierValueMismatch(?view, ?slot, ?source, ?q) :-
+  Spring_AfterGenerics(?view, _, ?slot, ?source),
   Spring_SourceQualifierValue(?source, ?q, ?element, ?index, ?valueKind, ?value),
   Spring_SlotQualifierValue(?slot, ?q, ?element, _, _, _),
   !Spring_SlotQualifierValue(?slot, ?q, ?element, ?index, ?valueKind, ?value).
 
-.decl Spring_QualifierMatch(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_QualifierMatch(?class, ?slot, ?source) :-
-  Spring_AfterGenerics(?class, ?slot, ?source),
-  !Spring_HasResourceMatch(?class, ?slot),
+.decl Spring_QualifierMatch(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_QualifierMatch(?view, ?class, ?slot, ?source) :-
+  Spring_AfterGenerics(?view, ?class, ?slot, ?source),
+  !Spring_HasResourceMatch(?view, ?class, ?slot),
   Spring_SlotQualifier(?slot, ?q),
   Spring_SourceQualifier(?source, ?q).
 
-Spring_QualifierMatch(?class, ?slot, ?source) :-
-  Spring_AfterGenerics(?class, ?slot, ?source),
-  !Spring_HasResourceMatch(?class, ?slot),
+Spring_QualifierMatch(?view, ?class, ?slot, ?source) :-
+  Spring_AfterGenerics(?view, ?class, ?slot, ?source),
+  !Spring_HasResourceMatch(?view, ?class, ?slot),
   Spring_SlotCustomQualifier(?slot, ?q),
   Spring_SourceCustomQualifier(?source, ?q),
-  !Spring_QualifierValueMismatch(?slot, ?source, ?q).
+  !Spring_QualifierValueMismatch(?view, ?slot, ?source, ?q).
 
 // A source without the custom qualifier still matches when the qualifier's String value is its
 // bean name (QualifierAnnotationAutowireCandidateResolver.checkQualifier falls back to the name).
-Spring_QualifierMatch(?class, ?slot, ?source) :-
-  Spring_AfterGenerics(?class, ?slot, ?source),
-  !Spring_HasResourceMatch(?class, ?slot),
+Spring_QualifierMatch(?view, ?class, ?slot, ?source) :-
+  Spring_AfterGenerics(?view, ?class, ?slot, ?source),
+  !Spring_HasResourceMatch(?view, ?class, ?slot),
   Spring_SlotQualifierValue(?slot, ?q, "value", -1, "string", ?name),
   !Spring_SourceCustomQualifier(?source, ?q),
   Spring_EntryName(?source, ?name).
 
-.decl Spring_HasQualifierMatch(?class:ClassType, ?slot:Slot)
-Spring_HasQualifierMatch(?class, ?slot) :- Spring_QualifierMatch(?class, ?slot, _).
+.decl Spring_HasQualifierMatch(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasQualifierMatch(?view, ?class, ?slot) :- Spring_QualifierMatch(?view, ?class, ?slot, _).
 
 // Spring 6.2+: @Bean(defaultCandidate = false) is eligible only when a qualifier on the
 // slot explicitly matches it (QualifierAnnotationAutowireCandidateResolver.isAutowireCandidate).
@@ -1231,16 +1332,16 @@ Spring_NotDefaultCandidate(?getObj) :-
   Spring_NotDefaultCandidate(?ownerSource).
 
 // Filtering candidates after qualifier matching and defaultCandidate checks.
-.decl Spring_AfterQualifier(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_AfterQualifier(?class, ?slot, ?source) :- Spring_QualifierMatch(?class, ?slot, ?source).
-Spring_AfterQualifier(?class, ?slot, ?source) :-
-  Spring_HasQualifierMatch(?class, ?slot),
-  Spring_AfterGenerics(?class, ?slot, ?source),
+.decl Spring_AfterQualifier(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_AfterQualifier(?view, ?class, ?slot, ?source) :- Spring_QualifierMatch(?view, ?class, ?slot, ?source).
+Spring_AfterQualifier(?view, ?class, ?slot, ?source) :-
+  Spring_HasQualifierMatch(?view, ?class, ?slot),
+  Spring_AfterGenerics(?view, ?class, ?slot, ?source),
   !Spring_IsNamedEntry(?source).
-Spring_AfterQualifier(?class, ?slot, ?source) :-
-  Spring_AfterGenerics(?class, ?slot, ?source),
-  !Spring_HasResourceMatch(?class, ?slot),
-  !Spring_HasQualifierMatch(?class, ?slot),
+Spring_AfterQualifier(?view, ?class, ?slot, ?source) :-
+  Spring_AfterGenerics(?view, ?class, ?slot, ?source),
+  !Spring_HasResourceMatch(?view, ?class, ?slot),
+  !Spring_HasQualifierMatch(?view, ?class, ?slot),
   !Spring_NotDefaultCandidate(?source).
 
 // 6e. Tie-breaking and final single-bean choice (normal slots and single-bean wrappers;
@@ -1249,11 +1350,11 @@ Spring_AfterQualifier(?class, ?slot, ?source) :-
 //   - else the union of Spring <=6.1 (unique highest @Priority, else name)
 //     and Spring 6.2+ (name, else unique highest @Priority);
 //   - else every candidate stays.
-.decl Spring_NeedsTieBreak(?class:ClassType, ?slot:Slot)
-Spring_NeedsTieBreak(?class, ?slot) :-
-  !Spring_ResolvedAsMultiHolder(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?s1),
-  Spring_AfterQualifier(?class, ?slot, ?s2),
+.decl Spring_NeedsTieBreak(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_NeedsTieBreak(?view, ?class, ?slot) :-
+  !Spring_ResolvedAsMultiHolder(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?s1),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?s2),
   ?s1 != ?s2.
 
 // @Primary
@@ -1271,20 +1372,20 @@ Spring_IsPrimary(?getObj) :-
   !Spring_SharedFactoryBeanGetObject(?getObj),
   Spring_IsPrimary(?ownerSource).
 
-.decl Spring_PrimaryCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_PrimaryCandidate(?class, ?slot, ?source) :-
-  Spring_NeedsTieBreak(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source),
+.decl Spring_PrimaryCandidate(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_PrimaryCandidate(?view, ?class, ?slot, ?source) :-
+  Spring_NeedsTieBreak(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
   Spring_IsPrimary(?source).
 
-.decl Spring_MultiPrimary(?class:ClassType, ?slot:Slot)
-Spring_MultiPrimary(?class, ?slot) :-
-  Spring_PrimaryCandidate(?class, ?slot, ?s1),
-  Spring_PrimaryCandidate(?class, ?slot, ?s2),
+.decl Spring_MultiPrimary(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_MultiPrimary(?view, ?class, ?slot) :-
+  Spring_PrimaryCandidate(?view, ?class, ?slot, ?s1),
+  Spring_PrimaryCandidate(?view, ?class, ?slot, ?s2),
   ?s1 != ?s2.
 
-.decl Spring_HasPrimaryCandidate(?class:ClassType, ?slot:Slot)
-Spring_HasPrimaryCandidate(?class, ?slot) :- Spring_PrimaryCandidate(?class, ?slot, _).
+.decl Spring_HasPrimaryCandidate(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasPrimaryCandidate(?view, ?class, ?slot) :- Spring_PrimaryCandidate(?view, ?class, ?slot, _).
 
 // @Fallback (6.2+; an app can only carry it when built for 6.2 or later, so applying
 // the 6.2 rule to slots with a @Fallback candidate is not a version guess).
@@ -1302,31 +1403,43 @@ Spring_IsFallback(?getObj) :-
   !Spring_SharedFactoryBeanGetObject(?getObj),
   Spring_IsFallback(?ownerSource).
 
-.decl Spring_NonFallbackCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_NonFallbackCandidate(?class, ?slot, ?source) :-
-  Spring_NeedsTieBreak(?class, ?slot),
-  !Spring_HasPrimaryCandidate(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source),
+.decl Spring_NonFallbackCandidate(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_NonFallbackCandidate(?view, ?class, ?slot, ?source) :-
+  Spring_NeedsTieBreak(?view, ?class, ?slot),
+  !Spring_HasPrimaryCandidate(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
   !Spring_IsFallback(?source).
 
-.decl Spring_MultiNonFallback(?class:ClassType, ?slot:Slot)
-Spring_MultiNonFallback(?class, ?slot) :-
-  Spring_NonFallbackCandidate(?class, ?slot, ?s1),
-  Spring_NonFallbackCandidate(?class, ?slot, ?s2),
+.decl Spring_MultiNonFallback(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_MultiNonFallback(?view, ?class, ?slot) :-
+  Spring_NonFallbackCandidate(?view, ?class, ?slot, ?s1),
+  Spring_NonFallbackCandidate(?view, ?class, ?slot, ?s2),
   ?s1 != ?s2.
 
 // The primary pick (DefaultListableBeanFactory.determinePrimaryCandidate): the only @Primary
 // candidate or, with none, the only candidate that is not @Fallback.
-.decl Spring_UniquePrimary(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_UniquePrimary(?class, ?slot, ?source) :-
-  Spring_PrimaryCandidate(?class, ?slot, ?source),
-  !Spring_MultiPrimary(?class, ?slot).
-Spring_UniquePrimary(?class, ?slot, ?source) :-
-  Spring_NonFallbackCandidate(?class, ?slot, ?source),
-  !Spring_MultiNonFallback(?class, ?slot).
+.decl Spring_UniquePrimary(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_UniquePrimary(?view, ?class, ?slot, ?source) :-
+  Spring_PrimaryCandidate(?view, ?class, ?slot, ?source),
+  !Spring_MultiPrimary(?view, ?class, ?slot).
+// determinePrimaryCandidate across a hierarchy: of several @Primary candidates, the only one the resolving context
+// defines itself wins (a candidate and the current pick both local, or both not, is an error: all stay, as above).
+Spring_UniquePrimary(?view, ?class, ?slot, ?source) :-
+  Spring_PrimaryCandidate(?view, ?class, ?slot, ?source),
+  Spring_MultiPrimary(?view, ?class, ?slot),
+  Spring_VisibleLocal(?view, ?source),
+  !_Spring_MultiLocalPrimary(?view, ?class, ?slot).
+.decl _Spring_MultiLocalPrimary(?view:symbol, ?class:ClassType, ?slot:Slot)
+_Spring_MultiLocalPrimary(?view, ?class, ?slot) :-
+  Spring_PrimaryCandidate(?view, ?class, ?slot, ?s1), Spring_VisibleLocal(?view, ?s1),
+  Spring_PrimaryCandidate(?view, ?class, ?slot, ?s2), Spring_VisibleLocal(?view, ?s2),
+  ?s1 != ?s2.
+Spring_UniquePrimary(?view, ?class, ?slot, ?source) :-
+  Spring_NonFallbackCandidate(?view, ?class, ?slot, ?source),
+  !Spring_MultiNonFallback(?view, ?class, ?slot).
 
-.decl Spring_HasUniquePrimary(?class:ClassType, ?slot:Slot)
-Spring_HasUniquePrimary(?class, ?slot) :- Spring_UniquePrimary(?class, ?slot, _).
+.decl Spring_HasUniquePrimary(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasUniquePrimary(?view, ?class, ?slot) :- Spring_UniquePrimary(?view, ?class, ?slot, _).
 
 // @Priority (lowest integer value has highest priority).
 // Spring reads @Priority on the candidate product itself (determineHighestPriorityCandidate),
@@ -1337,29 +1450,29 @@ Spring_PriorityValue(?type, to_number(?val)) :-
   EnvironmentAnnotation("jakarta-annotation", "priority", ?ann),
   TypeAnnotationValue(?type, ?ann, "value", _, "int", ?val, _).
 
-.decl Spring_MinPriority(?class:ClassType, ?slot:Slot, ?minP:number)
-Spring_MinPriority(?class, ?slot, ?minP) :-
-  Spring_NeedsTieBreak(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?any),
+.decl Spring_MinPriority(?view:symbol, ?class:ClassType, ?slot:Slot, ?minP:number)
+Spring_MinPriority(?view, ?class, ?slot, ?minP) :-
+  Spring_NeedsTieBreak(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?any),
   Spring_PriorityValue(?any, _),
-  ?minP = min ?p : { Spring_AfterQualifier(?class, ?slot, ?s), Spring_PriorityValue(?s, ?p) }.
+  ?minP = min ?p : { Spring_AfterQualifier(?view, ?class, ?slot, ?s), Spring_PriorityValue(?s, ?p) }.
 
-.decl Spring_BestPriorityCandidate(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_BestPriorityCandidate(?class, ?slot, ?source) :-
-  Spring_MinPriority(?class, ?slot, ?minP),
-  Spring_AfterQualifier(?class, ?slot, ?source),
+.decl Spring_BestPriorityCandidate(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_BestPriorityCandidate(?view, ?class, ?slot, ?source) :-
+  Spring_MinPriority(?view, ?class, ?slot, ?minP),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
   Spring_PriorityValue(?source, ?minP).
 
-.decl Spring_MultiBestPriority(?class:ClassType, ?slot:Slot)
-Spring_MultiBestPriority(?class, ?slot) :-
-  Spring_BestPriorityCandidate(?class, ?slot, ?s1),
-  Spring_BestPriorityCandidate(?class, ?slot, ?s2),
+.decl Spring_MultiBestPriority(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_MultiBestPriority(?view, ?class, ?slot) :-
+  Spring_BestPriorityCandidate(?view, ?class, ?slot, ?s1),
+  Spring_BestPriorityCandidate(?view, ?class, ?slot, ?s2),
   ?s1 != ?s2.
 
-.decl Spring_UniquePriority(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_UniquePriority(?class, ?slot, ?source) :-
-  Spring_BestPriorityCandidate(?class, ?slot, ?source),
-  !Spring_MultiBestPriority(?class, ?slot).
+.decl Spring_UniquePriority(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_UniquePriority(?view, ?class, ?slot, ?source) :-
+  Spring_BestPriorityCandidate(?view, ?class, ?slot, ?source),
+  !Spring_MultiBestPriority(?view, ?class, ?slot).
 
 // Name match: SlotName (field name or -parameters) plus Param_DebugName (-g).
 .decl Spring_SlotMatchName(?slot:Slot, ?name:symbol)
@@ -1368,46 +1481,46 @@ Spring_SlotMatchName(?param, ?name) :-
   FormalParam(?index, ?method, ?param),
   Param_DebugName(?method, ?index, ?name).
 
-.decl Spring_NameMatch(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_NameMatch(?class, ?slot, ?source) :-
-  Spring_NeedsTieBreak(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source),
+.decl Spring_NameMatch(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_NameMatch(?view, ?class, ?slot, ?source) :-
+  Spring_NeedsTieBreak(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
   Spring_SlotMatchName(?slot, ?name),
   Spring_EntryName(?source, ?name).
 
-.decl Spring_HasNameMatch(?class:ClassType, ?slot:Slot)
-Spring_HasNameMatch(?class, ?slot) :- Spring_NameMatch(?class, ?slot, _).
+.decl Spring_HasNameMatch(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasNameMatch(?view, ?class, ?slot) :- Spring_NameMatch(?view, ?class, ?slot, _).
 
 // Union of <=6.1 (priority then name) and 6.2+ (name then priority) when no unique @Primary.
-.decl Spring_PriorityOrNamePick(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_PriorityOrNamePick(?class, ?slot, ?source) :-
-  !Spring_HasUniquePrimary(?class, ?slot),
-  Spring_UniquePriority(?class, ?slot, ?source).
-Spring_PriorityOrNamePick(?class, ?slot, ?source) :-
-  !Spring_HasUniquePrimary(?class, ?slot),
-  Spring_NameMatch(?class, ?slot, ?source).
-Spring_PriorityOrNamePick(?class, ?slot, ?source) :-
-  !Spring_HasUniquePrimary(?class, ?slot),
-  Spring_HasNameMatch(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source),
+.decl Spring_PriorityOrNamePick(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_PriorityOrNamePick(?view, ?class, ?slot, ?source) :-
+  !Spring_HasUniquePrimary(?view, ?class, ?slot),
+  Spring_UniquePriority(?view, ?class, ?slot, ?source).
+Spring_PriorityOrNamePick(?view, ?class, ?slot, ?source) :-
+  !Spring_HasUniquePrimary(?view, ?class, ?slot),
+  Spring_NameMatch(?view, ?class, ?slot, ?source).
+Spring_PriorityOrNamePick(?view, ?class, ?slot, ?source) :-
+  !Spring_HasUniquePrimary(?view, ?class, ?slot),
+  Spring_HasNameMatch(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
   !Spring_IsNamedEntry(?source).
 
-.decl Spring_HasPriorityOrNamePick(?class:ClassType, ?slot:Slot)
-Spring_HasPriorityOrNamePick(?class, ?slot) :- Spring_PriorityOrNamePick(?class, ?slot, _).
+.decl Spring_HasPriorityOrNamePick(?view:symbol, ?class:ClassType, ?slot:Slot)
+Spring_HasPriorityOrNamePick(?view, ?class, ?slot) :- Spring_PriorityOrNamePick(?view, ?class, ?slot, _).
 
 // Final single-bean pick (normal slots, direct holder fallbacks and single-bean wrappers).
-.decl Spring_SingleChosen(?class:ClassType, ?slot:Slot, ?source:Source)
-Spring_SingleChosen(?class, ?slot, ?source) :-
-  !Spring_ResolvedAsMultiHolder(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source),
-  !Spring_NeedsTieBreak(?class, ?slot).
-Spring_SingleChosen(?class, ?slot, ?source) :- Spring_UniquePrimary(?class, ?slot, ?source).
-Spring_SingleChosen(?class, ?slot, ?source) :- Spring_PriorityOrNamePick(?class, ?slot, ?source).
-Spring_SingleChosen(?class, ?slot, ?source) :-
-  Spring_NeedsTieBreak(?class, ?slot),
-  !Spring_HasUniquePrimary(?class, ?slot),
-  !Spring_HasPriorityOrNamePick(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source).
+.decl Spring_SingleChosen(?view:symbol, ?class:ClassType, ?slot:Slot, ?source:Source)
+Spring_SingleChosen(?view, ?class, ?slot, ?source) :-
+  !Spring_ResolvedAsMultiHolder(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
+  !Spring_NeedsTieBreak(?view, ?class, ?slot).
+Spring_SingleChosen(?view, ?class, ?slot, ?source) :- Spring_UniquePrimary(?view, ?class, ?slot, ?source).
+Spring_SingleChosen(?view, ?class, ?slot, ?source) :- Spring_PriorityOrNamePick(?view, ?class, ?slot, ?source).
+Spring_SingleChosen(?view, ?class, ?slot, ?source) :-
+  Spring_NeedsTieBreak(?view, ?class, ?slot),
+  !Spring_HasUniquePrimary(?view, ?class, ?slot),
+  !Spring_HasPriorityOrNamePick(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source).
 
 
 
@@ -1460,30 +1573,40 @@ HolderInjectedWith("spring", ?target, ?slot, ?bean) :- _Spring_HolderSource(?tar
 HolderInjectedWith("spring", ?target, ?slot, ?source) :- _Spring_HolderSource(?target, ?slot, ?source), !_Spring_SourceHasBean(?source).
 
 _Spring_InjectedSource(?target, ?slot, ?source) :-
-  Spring_ResourceMatch(?class, ?slot, ?source), Spring_TargetOf(?target, ?class).
+  Spring_ResourceMatch(?view, ?class, ?slot, ?source), Spring_TargetOf(?target, ?class).
 _Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
-  Spring_HasResourceMatch(?class, ?slot),
-  Spring_DirectCandidate(?class, ?slot, ?source),
+  Spring_HasResourceMatch(?view, ?class, ?slot),
+  Spring_DirectCandidate(?view, ?class, ?slot, ?source),
   !Spring_IsNamedEntry(?source).
 
 // Direct slots (normal slots and direct holder fallbacks).
 _Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
-  Spring_SingleChosen(?class, ?slot, ?source),
-  !Spring_HasHolderCandidate(?class, ?slot).
+  Spring_SingleChosen(?view, ?class, ?slot, ?source),
+  !Spring_HasHolderCandidate(?view, ?class, ?slot).
 
 // Single-bean wrapper holders (Optional, Provider, ObjectFactory).
 _Spring_HolderSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
-  Spring_SingleChosen(?class, ?slot, ?source),
-  Spring_HasHolderCandidate(?class, ?slot).
+  Spring_SingleChosen(?view, ?class, ?slot, ?source),
+  Spring_HasHolderCandidate(?view, ?class, ?slot).
 
 // Multi-bean holders (arrays, Collection/Map interfaces, ObjectProvider).
 _Spring_HolderSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
-  Spring_ResolvedAsMultiHolder(?class, ?slot),
-  Spring_AfterQualifier(?class, ?slot, ?source).
+  Spring_ResolvedAsMultiHolder(?view, ?class, ?slot),
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source).
+
+// View "spring?" (section 5b): the class may sit in any context, so its slots get every registered source of their
+// type (direct) or element type (holders), without qualifier, generics or tie-break narrowing: whatever the real
+// context offers is among them.
+_Spring_InjectedSource(?target, ?slot, ?source) :-
+  Spring_ClassView("spring?", ?class), Spring_TargetOf(?target, ?class), Spring_Slot(?class, ?slot),
+  SlotType(?slot, ?t), Spring_SourceEffectiveType(?source, ?st), basic.SubtypeOf(?st, ?t).
+_Spring_HolderSource(?target, ?slot, ?source) :-
+  Spring_ClassView("spring?", ?class), Spring_TargetOf(?target, ?class), Spring_Slot(?class, ?slot),
+  Spring_HolderElementType(?slot, ?e), Spring_SourceEffectiveType(?source, ?st), basic.SubtypeOf(?st, ?e).
 
 
 

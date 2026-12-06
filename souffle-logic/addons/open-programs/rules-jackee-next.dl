@@ -19,6 +19,7 @@
 #include "jackee/spring/properties.dl"
 #include "jackee/spring/profiles.dl"
 #include "jackee/spring/component-scan.dl"
+#include "jackee/spring/contexts.dl"
 #include "jackee/spring/beans.dl"
 #include "jackee/spring/context.dl"
 #include "jackee/spring-xml/spring-xml.dl"
@@ -34,6 +35,7 @@
 .output EntryPoint
 .output RegistryEntry
 .output RegistryEntryName
+.output BeanSource
 .output CallbackArgumentBean
 .output CallbackArgumentFromCall
 .output GeneratedMethodReturns

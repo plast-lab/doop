@@ -143,11 +143,14 @@ _SpringData_PackageOf(?type, "") :-
   TypeNameWithoutPackage(?type, ?type).
 
 .decl SpringData_BasePackage(?pkg:symbol)
-SpringData_BasePackage(?pkg) :-
+// The base packages each owner (an enabling class, or an XML file) declares, and all of them.
+.decl SpringData_BasePackageOf(?owner:symbol, ?pkg:symbol)
+SpringData_BasePackage(?pkg) :- SpringData_BasePackageOf(_, ?pkg).
+SpringData_BasePackageOf(?c, ?pkg) :-
   SpringData_EnablingClass(?c, ?ann),
   ( TypeAnnotationValue(?c, ?ann, "value", _, "string", ?pkg, _)
   ; TypeAnnotationValue(?c, ?ann, "basePackages", _, "string", ?pkg, _) ).
-SpringData_BasePackage(?pkg) :-
+SpringData_BasePackageOf(?c, ?pkg) :-
   SpringData_EnablingClass(?c, ?ann),
   TypeAnnotationValue(?c, ?ann, "basePackageClasses", _, "class", ?k, _),
   _SpringData_PackageOf(?k, ?pkg).
@@ -156,20 +159,24 @@ _SpringData_HasExplicitBase(?c, ?ann) :-
   SpringData_EnablingClass(?c, ?ann),
   TypeAnnotationValue(?c, ?ann, ?e, _, _, _, _),
   ( ?e = "value" ; ?e = "basePackages" ; ?e = "basePackageClasses" ).
-SpringData_BasePackage(?pkg) :-
+SpringData_BasePackageOf(?c, ?pkg) :-
   SpringData_EnablingClass(?c, ?ann), !_SpringData_HasExplicitBase(?c, ?ann),
   _SpringData_PackageOf(?c, ?pkg).
 // XML: <jpa:repositories base-package="a, b; c"> (Spring's tokenizer splits on , ; and whitespace)
 .decl _SpringData_XmlList(?list:symbol)
-_SpringData_XmlList(?list) :-
+.decl _SpringData_XmlListOf(?file:symbol, ?list:symbol)
+_SpringData_XmlList(?list) :- _SpringData_XmlListOf(_, ?list).
+_SpringData_XmlListOf(?file, ?list) :-
   XMLNode(?file, ?node, _, _, "repositories", _),
   XMLNodeAttribute(?file, ?node, _, "base-package", _, ?list).
 .decl _SpringData_XmlScan(?list:symbol, ?start:number, ?i:number)
 _SpringData_XmlScan(?v, 0, 0) :- _SpringData_XmlList(?v).
 _SpringData_XmlScan(?v, ?s, ?i + 1) :- _SpringData_XmlScan(?v, ?s, ?i), ?i < strlen(?v), !_Spring_IsSep(substr(?v, ?i, 1)).
 _SpringData_XmlScan(?v, ?i + 1, ?i + 1) :- _SpringData_XmlScan(?v, _, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)).
-SpringData_BasePackage(substr(?v, ?s, ?i - ?s)) :- _SpringData_XmlScan(?v, ?s, ?i), ?i = strlen(?v), ?i > ?s.
-SpringData_BasePackage(substr(?v, ?s, ?i - ?s)) :-
+SpringData_BasePackageOf(?file, substr(?v, ?s, ?i - ?s)) :-
+  _SpringData_XmlListOf(?file, ?v), _SpringData_XmlScan(?v, ?s, ?i), ?i = strlen(?v), ?i > ?s.
+SpringData_BasePackageOf(?file, substr(?v, ?s, ?i - ?s)) :-
+  _SpringData_XmlListOf(?file, ?v),
   _SpringData_XmlScan(?v, ?s, ?i), ?i < strlen(?v), _Spring_IsSep(substr(?v, ?i, 1)), ?i > ?s.
 
 // The repositories Spring registers: those under a base package (the package or a sub-package).
@@ -291,6 +298,17 @@ RegistryEntryName("spring-data", "spring", ?iface, ?name) :- SpringData_SpringRe
 SpringData_SpringFragmentImpl(?frag, ?impl) :-
   SpringData_SpringRepository(?repo), SpringData_FragmentInterface(?repo, ?frag), SpringData_FragmentImpl(?frag, ?impl).
 DelegatedClass("spring-data", "spring", ?impl) :- SpringData_SpringFragmentImpl(_, ?impl).
+
+// Contexts (spring/beans.dl 5b): a repository belongs to each context holding an owner of a base package it is
+// under (an enabling class, or an XML file the context loads); its fragment implementations go with it.
+.decl _SpringData_ContextOwner(?ctx:symbol, ?owner:symbol)
+_SpringData_ContextOwner(?ctx, ?c) :- Spring_ContextClassMember(?ctx, ?c).
+_SpringData_ContextOwner(?ctx, ?file) :- SpringXml_ContextFile(?ctx, ?file).
+Spring_InContext(?ctx, ?iface) :-
+  SpringData_SpringRepository(?iface), _SpringData_ContextOwner(?ctx, ?owner), SpringData_BasePackageOf(?owner, ?pkg),
+  ( ?pkg = "" ; strlen(?iface) > strlen(?pkg), substr(?iface, 0, strlen(?pkg)) = ?pkg, substr(?iface, strlen(?pkg), 1) = "." ).
+Spring_InContext(?ctx, ?impl) :-
+  Spring_InContext(?ctx, ?repo), SpringData_FragmentInterface(?repo, ?frag), SpringData_SpringFragmentImpl(?frag, ?impl).
 RegistryEntry("spring-data", "spring", ?impl) :- SpringData_SpringFragmentImpl(_, ?impl).
 RegistryEntryName("spring-data", "spring", ?impl, ?name) :- SpringData_SpringFragmentImpl(_, ?impl), SpringData_ImplName(?impl, ?name).
 

@@ -10,7 +10,10 @@
 //   Spring_ContextParent(child, parent)       setParent(p) or a constructor argument p, p another instance
 // A value is followed through the method's local copies and, for varargs, through the array the
 // call receives (stores of constants into an array allocated in the same method).
-// No instance found: membership falls back to one context, "spring" (see Spring_ContextOf).
+// Stage 2 (C4): an instance is exact when the analysis knows everything that defines its contents: every call on it
+// is one this file reads or one that adds no bean definitions, every argument of a defining call is a constant (or,
+// for a parent, another instance), and the instance stays in the method's locals (no escape, no local that may hold
+// two instances). Bean membership per instance and resolution per instance are in beans.dl (5b).
 // ==========================================================================
 #define SPRING_CAC "org.springframework.context.ConfigurableApplicationContext"
 #define SPRING_APP "org.springframework.boot.SpringApplication"
@@ -85,6 +88,65 @@ _Spring_BootRun(?invo, ?class) :-
 .decl Spring_ContextAncestor(?ctx:symbol, ?ancestor:symbol)
 Spring_ContextAncestor(?c, ?p) :- Spring_ContextParent(?c, ?p).
 Spring_ContextAncestor(?c, ?a) :- Spring_ContextParent(?c, ?p), Spring_ContextAncestor(?p, ?a).
+
+// Programmatic scanning (scan(...) or the package constructor) is a scan root like @ComponentScan.
+Spring_ScanRoot(?pkg) :- Spring_ContextScanPackage(_, ?pkg).
+
+// Calls on an instance that read it or run it, and add no bean definitions.
+.decl _Spring_ContextPassiveCall(?name:symbol)
+_Spring_ContextPassiveCall("refresh"). _Spring_ContextPassiveCall("close"). _Spring_ContextPassiveCall("start").
+_Spring_ContextPassiveCall("stop"). _Spring_ContextPassiveCall("registerShutdownHook").
+_Spring_ContextPassiveCall("getBean"). _Spring_ContextPassiveCall("getBeansOfType").
+_Spring_ContextPassiveCall("getBeanNamesForType"). _Spring_ContextPassiveCall("getBeanProvider").
+_Spring_ContextPassiveCall("getBeansWithAnnotation"). _Spring_ContextPassiveCall("containsBean").
+_Spring_ContextPassiveCall("containsBeanDefinition"). _Spring_ContextPassiveCall("getBeanDefinitionNames").
+_Spring_ContextPassiveCall("getBeanDefinitionCount"). _Spring_ContextPassiveCall("getType").
+_Spring_ContextPassiveCall("isSingleton"). _Spring_ContextPassiveCall("isPrototype").
+_Spring_ContextPassiveCall("publishEvent"). _Spring_ContextPassiveCall("getMessage").
+_Spring_ContextPassiveCall("getResource"). _Spring_ContextPassiveCall("getId").
+_Spring_ContextPassiveCall("getDisplayName"). _Spring_ContextPassiveCall("getParent").
+_Spring_ContextPassiveCall("isActive"). _Spring_ContextPassiveCall("isRunning").
+_Spring_ContextPassiveCall("getStartupDate"). _Spring_ContextPassiveCall("getApplicationName").
+// Calls this file reads (their arguments are checked below).
+.decl _Spring_ContextDefiningCall(?name:symbol)
+_Spring_ContextDefiningCall("<init>"). _Spring_ContextDefiningCall("register"). _Spring_ContextDefiningCall("scan").
+_Spring_ContextDefiningCall("setParent"). _Spring_ContextDefiningCall("setConfigLocation").
+_Spring_ContextDefiningCall("setConfigLocations").
+
+.decl Spring_ContextInexact(?ctx:symbol, ?why:symbol)
+// SpringApplication.run: Boot adds auto-configuration the analysis does not place.
+Spring_ContextInexact(?invo, "boot run") :- _Spring_BootRun(?invo, _).
+// A call that may add definitions (registerBean, getBeanFactory, addBeanFactoryPostProcessor, ...).
+Spring_ContextInexact(?ctx, cat("call ", ?name)) :-
+  _Spring_ContextCall(?ctx, _, ?name), !_Spring_ContextPassiveCall(?name), !_Spring_ContextDefiningCall(?name).
+// A reference argument of a defining call that is not a constant, an array of constants or another instance.
+.decl _Spring_KnownArg(?var:Var)
+_Spring_KnownArg(?v) :- _Spring_ConstVar(?v, _).
+_Spring_KnownArg(?v) :- _Spring_ContextVar(_, ?v).
+_Spring_KnownArg(?v) :- Var_Type(?v, ?t), isPrimitiveType(?t).
+.decl _Spring_ArrayHasUnknownElement(?arr:Var)
+_Spring_ArrayHasUnknownElement(?arr) :- _Spring_ArrayVar(?arr), StoreArrayIndex(?from, ?arr, _), !_Spring_ConstVar(?from, _).
+_Spring_KnownArg(?v) :- _Spring_ArrayVar(?v), !_Spring_ArrayHasUnknownElement(?v).
+Spring_ContextInexact(?ctx, cat("argument of ", ?name)) :-
+  _Spring_ContextCall(?ctx, ?invo, ?name), _Spring_ContextDefiningCall(?name),
+  ActualParam(_, ?invo, ?arg), !_Spring_KnownArg(?arg).
+// The instance leaves the method's locals: passed to a call (other than as another instance's parent), stored or returned.
+.decl _Spring_ParentArg(?invo:MethodInvocation, ?var:Var)
+_Spring_ParentArg(?invo, ?arg) :-
+  _Spring_ContextCall(_, ?invo, ?name), ( ?name = "setParent" ; ?name = "<init>" ), ActualParam(_, ?invo, ?arg).
+Spring_ContextInexact(?ctx, "escapes as argument") :-
+  _Spring_ContextVar(?ctx, ?v), ActualParam(_, ?invo, ?v), !_Spring_ParentArg(?invo, ?v).
+Spring_ContextInexact(?ctx, "escapes by store") :-
+  _Spring_ContextVar(?ctx, ?v), ( StoreInstanceField(?v, _, _, _) ; StoreStaticField(?v, _, _) ; StoreArrayIndex(?v, _, _) ).
+Spring_ContextInexact(?ctx, "escapes by return") :- _Spring_ContextVar(?ctx, ?v), ReturnVar(?v, _).
+// A local that may hold two instances: calls through it may define either.
+Spring_ContextInexact(?ctx, "shared local") :- _Spring_ContextVar(?ctx, ?v), _Spring_ContextVar(?other, ?v), ?other != ?ctx.
+// An inexact parent makes its children inexact (they see its beans).
+Spring_ContextInexact(?ctx, "inexact ancestor") :- Spring_ContextAncestor(?ctx, ?a), Spring_ContextInexact(?a, ?why), ?why != "inexact ancestor".
+
+// Several instances: beans are placed per instance (beans.dl 5b). One instance or none: one registry, "spring".
+.decl Spring_MultiContext()
+Spring_MultiContext() :- Spring_ContextInstance(?a), Spring_ContextInstance(?b), ?a != ?b.
 
 #undef SPRING_CAC
 #undef SPRING_APP
