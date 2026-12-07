@@ -135,6 +135,16 @@ LoadHeapInstanceField(?ctx, ?to, ?sig, ?basehctx, ?basevalue) :-
 // in populateBean afterwards. Empty by default => no effect on normal analyses.
 .decl SuppressedInstanceFieldStore(?signature:Field, ?inmethod:Method)
 
+// Open-world hook: a precision layer may state that a call returns only values of a type
+// (an API contract such as Spring's BeanFactory.getBean(Class<T>) -> T). For such an
+// invocation the return flow keeps values whose type is a subtype of one of the listed
+// types (and null). Must be computed from facts only (it is negated below). Empty by default
+// => no effect on normal analyses. Not applied under INFORMATION_FLOW.
+.decl TypedReturnFilter(?invocation:MethodInvocation, ?type:Type)
+// Open-world hook: the invocation's return comes only from a model (the layer derives its
+// return values itself); the callee's own return flow is dropped. Facts only; empty by default.
+.decl ModelledReturn(?invocation:MethodInvocation)
+
 StoreHeapInstanceField(?signature, ?basehctx, ?basevalue, ?ctx, ?from) :-
   StoreInstanceField(?from, ?base, ?signature, ?inmethod),
   !SuppressedInstanceFieldStore(?signature, ?inmethod),
@@ -457,7 +467,19 @@ BOUND_VAR_POINTS_TO(?hctx, ?value, ?callerCtx, ?local) :-
 OptReturnAssign(?callerCtx, ?local, ?calleeCtx, ?return) :-
   CallGraphEdge(?callerCtx, ?invocation, ?calleeCtx, ?method),
   AssignReturnValue(?invocation, ?local),
+  !TypedReturnFilter(?invocation, _),
+  !ModelledReturn(?invocation),
   ReturnVar(?return, ?method).
+
+// Returns of an invocation with a TypedReturnFilter (see its declaration).
+BOUND_VAR_POINTS_TO(?hctx, ?value, ?toCtx, ?to) :-
+  CallGraphEdge(?toCtx, ?invocation, ?fromCtx, ?method),
+  TypedReturnFilter(?invocation, ?type),
+  !ModelledReturn(?invocation),
+  AssignReturnValue(?invocation, ?to),
+  ReturnVar(?from, ?method),
+  OptRetVarPointsTo(?hctx, ?value, ?fromCtx, ?from),
+  ( Value_Null(?value) ; Value_Type(?value, ?vt), basic.SubtypeOf(?vt, ?type) ).
 
 BOUND_VAR_POINTS_TO(?hctx, ?value, ?toCtx, ?to) :-
   OptRetVarPointsTo(?hctx, ?value, ?fromCtx, ?from),
