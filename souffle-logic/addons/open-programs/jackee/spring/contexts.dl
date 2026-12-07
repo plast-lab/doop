@@ -24,6 +24,8 @@ _Spring_ContextAlloc(?heap, ?var, ?method) :-
   AssignHeapAllocation(?heap, ?var, ?method), ApplicationMethod(?method),
   HeapAllocation_Type(?heap, ?class), basic.SubtypeOf(?class, SPRING_CAC).
 Spring_ContextInstance(?heap) :- _Spring_ContextAlloc(?heap, _, _).
+.decl Spring_ContextInstanceClass(?ctx:symbol, ?class:ClassType)
+Spring_ContextInstanceClass(?heap, ?class) :- _Spring_ContextAlloc(?heap, _, _), HeapAllocation_Type(?heap, ?class).
 
 // Locals of the allocating method that hold the instance.
 .decl _Spring_ContextVar(?ctx:symbol, ?var:Var)

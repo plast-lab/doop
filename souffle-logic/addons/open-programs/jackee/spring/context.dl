@@ -65,6 +65,23 @@ ContainerObjectBean("spring", ?b) :- Spring_ContextBean(?b, _).
 RegistryEntry("spring", "spring", ?b) :- Spring_BeanFactoryBean(?b).
 BeanSource(?b, SPRING_BEAN_FACTORY_CLASS) :- Spring_BeanFactoryBean(?b).
 
+// They are not beans: DefaultListableBeanFactory.findAutowireCandidates offers a resolvable dependency registered under
+// type K with value V for a required type R only when K.isAssignableFrom(R) and R.isInstance(V) (the second is the
+// SubtypeOf test of the candidate rules). Registered keys (AbstractApplicationContext.prepareBeanFactory): BeanFactory
+// -> the bean factory; ResourceLoader, ApplicationEventPublisher, ApplicationContext -> the context. So an Object or
+// a BeanFactory slot never gets the context, an Object slot never the bean factory.
+.decl Spring_ResolvableKey(?bean:symbol, ?key:ReferenceType)
+Spring_ResolvableKey(?b, "org.springframework.beans.factory.BeanFactory") :- Spring_BeanFactoryBean(?b).
+Spring_ResolvableKey(?b, ?key) :-
+  Spring_ContextBean(?b, _),
+  ( ?key = "org.springframework.core.io.ResourceLoader"
+  ; ?key = "org.springframework.context.ApplicationEventPublisher"
+  ; ?key = "org.springframework.context.ApplicationContext" ).
+.decl Spring_ResolvableValue(?bean:symbol)
+Spring_ResolvableValue(?b) :- Spring_ResolvableKey(?b, _).
+// beans.dl (Spring_ResolvableSource; Spring_TypeFit, Spring_HolderCandidate) offers a resolvable value only for a
+// required type below one of its keys.
+
 // Aware callbacks get them (ApplicationContextAwareProcessor, AbstractAutowireCapableBeanFactory.invokeAwareMethods).
 .decl _Spring_AwareMethod(?iface:ReferenceType, ?setter:symbol, ?gets:symbol)
 _Spring_AwareMethod("org.springframework.context.ApplicationContextAware", "setApplicationContext", "context").

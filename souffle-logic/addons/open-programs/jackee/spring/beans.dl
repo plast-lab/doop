@@ -487,6 +487,16 @@ Spring_BeanOf(?bean, ?source) :- RegistryEntry(_, "spring", ?bean), BeanSource(?
 .decl _Spring_SourceHasBean(?source:Source)
 _Spring_SourceHasBean(?source) :- Spring_BeanOf(_, ?source).
 
+// Resolvable dependencies (context.dl) at the level of sources, which candidate matching works on: a source whose beans
+// are all resolvable values is offered only to a required type below one of their keys. A source that is also an
+// ordinary bean's stays unfiltered.
+.decl Spring_ResolvableSourceKey(?source:Source, ?key:ReferenceType)
+Spring_ResolvableSourceKey(?source, ?key) :- Spring_ResolvableKey(?b, ?key), Spring_BeanOf(?b, ?source).
+.decl _Spring_SourceHasPlainBean(?source:Source)
+_Spring_SourceHasPlainBean(?source) :- Spring_BeanOf(?b, ?source), !Spring_ResolvableValue(?b).
+.decl Spring_ResolvableSource(?source:Source)
+Spring_ResolvableSource(?source) :- Spring_ResolvableSourceKey(?source, _), !_Spring_SourceHasPlainBean(?source).
+
 .decl Spring_Created(?class:ClassType)
 Spring_Created(?class) :- Spring_Bean(?class).
 Spring_Created(?class) :- DelegatedClass(_, "spring", ?class).
@@ -742,7 +752,13 @@ Spring_InContext(?ctx, ?getObj) :-
   Spring_InContext(?ctx, ?owner), Spring_OwnFactoryBean(?fb, ?owner), Spring_FactoryBeanGetObject(?fb, ?getObj),
   RegistryEntry(_, "spring", ?getObj).
 // Every context offers itself and its bean factory (context.dl); one bean stands for all of them.
-Spring_InContext(?ctx, ?b) :- Spring_ContextInstance(?ctx), ( Spring_ContextBean(?b, _) ; Spring_BeanFactoryBean(?b) ).
+// A context holds its own context object (a resolvable dependency, keyed by class here) and the bean factory. An
+// instance allocated by the program has a known class; one without (web.xml, Boot) may be any context bean.
+Spring_InContext(?ctx, ?b) :- Spring_ContextInstance(?ctx), Spring_BeanFactoryBean(?b).
+Spring_InContext(?ctx, ?b) :- Spring_ContextInstanceClass(?ctx, ?class), Spring_ContextBean(?b, ?class).
+Spring_InContext(?ctx, ?b) :- Spring_ContextInstance(?ctx), !_Spring_HasInstanceClass(?ctx), Spring_ContextBean(?b, _).
+.decl _Spring_HasInstanceClass(?ctx:symbol)
+_Spring_HasInstanceClass(?ctx) :- Spring_ContextInstanceClass(?ctx, _).
 
 .decl _Spring_Placed(?bean:symbol)
 _Spring_Placed(?bean) :- Spring_InContext(_, ?bean).
@@ -769,7 +785,10 @@ _Spring_Hidden(?ctx, ?b) :-
   RegistryEntryName(_, "spring", ?b, ?name), _Spring_NameBelow(?ctx, ?a, ?name).
 .decl Spring_ContextSees(?ctx:symbol, ?bean:symbol)
 Spring_ContextSees(?ctx, ?b) :- Spring_InContext(?ctx, ?b).
-Spring_ContextSees(?ctx, ?b) :- Spring_ContextAncestor(?ctx, ?a), Spring_InContext(?a, ?b), !_Spring_Hidden(?ctx, ?b).
+// Resolvable dependencies (the context, the bean factory: context.dl) are per factory; findAutowireCandidates reads
+// only its own factory's, and ancestors contribute bean definitions only.
+Spring_ContextSees(?ctx, ?b) :-
+  Spring_ContextAncestor(?ctx, ?a), Spring_InContext(?a, ?b), !_Spring_Hidden(?ctx, ?b), !Spring_ResolvableValue(?b).
 
 // The views a class with slots resolves in.
 .decl Spring_ClassView(?view:symbol, ?class:ClassType)
@@ -901,7 +920,8 @@ Spring_TypeFit(?view, ?class, ?slot, ?source) :-
   SlotType(?slot, ?slotType),
   Spring_Visible(?view, ?source),
   Spring_SourceEffectiveType(?source, ?srcType),
-  basic.SubtypeOf(?srcType, ?slotType).
+  basic.SubtypeOf(?srcType, ?slotType),
+  ( !Spring_ResolvableSource(?source) ; Spring_ResolvableSourceKey(?source, ?key), basic.SubtypeOf(?slotType, ?key) ).
 
 // Self-references (DefaultListableBeanFactory.isSelfReference, contract C9): the bean being
 // injected itself, or a @Bean method it declares (its factory bean is the injecting bean).
@@ -996,7 +1016,8 @@ Spring_HolderCandidate(?view, ?class, ?slot, ?source) :-
   Spring_SourceEffectiveType(?source, ?srcType),
   !Spring_NotAutowireCandidate(?source),
   !Spring_IsSelfReference(?class, ?source),
-  basic.SubtypeOf(?srcType, ?elemType).
+  basic.SubtypeOf(?srcType, ?elemType),
+  ( !Spring_ResolvableSource(?source) ; Spring_ResolvableSourceKey(?source, ?key), basic.SubtypeOf(?elemType, ?key) ).
 
 .decl Spring_HasHolderCandidate(?view:symbol, ?class:ClassType, ?slot:Slot)
 Spring_HasHolderCandidate(?view, ?class, ?slot) :- Spring_HolderCandidate(?view, ?class, ?slot, _).
