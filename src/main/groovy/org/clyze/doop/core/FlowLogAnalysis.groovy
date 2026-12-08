@@ -3,6 +3,7 @@ package org.clyze.doop.core
 import groovy.transform.CompileStatic
 import groovy.transform.InheritConstructors
 import groovy.util.logging.Log4j
+import org.clyze.doop.utils.CPreprocessor
 import org.clyze.doop.utils.FlowLogTransformer
 import org.clyze.utils.CheckSum
 
@@ -58,6 +59,20 @@ class FlowLogAnalysis extends SouffleCompatibleAnalysis {
 		}
 		log.debug "Compiled flowlog binary: ${flowLogBinary.canonicalPath}"
 		return flowLogBinary
+	}
+
+	@Override
+	protected void afterFactGeneration() {
+		if (options.X_SERVER_CHA.value) {
+			log.info "[CHA...]"
+			File methodLookupFile = new File("${Doop.souffleLogicPath}/addons/server-logic/method-lookup-ext.dl")
+			// FlowLog does not run cpp (Souffle does), and compile() rewrites its input, so
+			// preprocess into a new file. No option macros, as on Souffle.
+			File generatedFile = File.createTempFile("gen_cha_", ".dl", outDir)
+			new CPreprocessor(executor).preprocess(generatedFile.canonicalPath, methodLookupFile.canonicalPath)
+			execute(generatedFile, compile(generatedFile))
+			log.info "[CHA Done]"
+		}
 	}
 
 	@Override
