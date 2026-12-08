@@ -803,13 +803,6 @@ class DoopAnalysisFamily implements AnalysisFamily {
 					forPreprocessor: true
 			),
  			//TODO(saiko): Remove
-			new BooleanAnalysisOption(
-					id: "VIA_DDLOG",
-					name: "Xvia-ddlog",
-					group: GROUP_EXPERIMENTAL,
-					description: "Convert and run Souffle with DDlog.",
-					forPreprocessor: true
-			),
 			/* End Souffle related options */
 
 			//Information-flow, etc.

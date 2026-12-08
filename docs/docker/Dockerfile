@@ -35,18 +35,6 @@ RUN cmake --version
 RUN apt-get install -y bash-completion lsb-release
 RUN cd /souffle/souffle-2.1 && mkdir build && cmake -S . -B build && cmake --build build -j --target install
 
-## ddlog
-## Rust (binary release)
-RUN mkdir /rust && cd /rust && wget https://static.rust-lang.org/dist/rust-1.57.0-x86_64-unknown-linux-gnu.tar.gz -O /rust/rust-1.57.0-x86_64-unknown-linux-gnu.tar.gz && tar xf rust-1.57.0-x86_64-unknown-linux-gnu.tar.gz
-RUN cd /rust/rust-1.57.0-x86_64-unknown-linux-gnu && ./install.sh
-## Haskell stack
-RUN curl -sSL https://get.haskellstack.org/ | sh
-## Clone ddlog (on specific commit)
-RUN git clone https://github.com/vmware/differential-datalog.git /differential-datalog && cd /differential-datalog && git checkout v1.2.3 && stack install --local-bin-path /usr/local/bin
-## Install Python dependency for ddlog Souffle converter.
-RUN apt-get install -y python3-pip && pip3 install parglare==0.12.0
-ENV DDLOG_DIR=/differential-datalog/
-
 ## Doop
 RUN apt-get install -y openjdk-8-jdk openjdk-8-jre openjdk-8-jdk-headless radare2 unzip time
 RUN git clone https://bitbucket.org/yanniss/doop-benchmarks.git

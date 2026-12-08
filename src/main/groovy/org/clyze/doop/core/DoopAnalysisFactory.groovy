@@ -182,7 +182,7 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			checkFlowLog(options)
 			return new FlowLogAnalysis(options, context, commandsEnv)
 		}
-		return new SouffleAnalysis2(options, context, commandsEnv)
+		return new SouffleAnalysis(options, context, commandsEnv)
 
 	}
 
@@ -519,9 +519,6 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		// Cached facts and profiling are compatible: profiling
 		// commands are added to the .dat file during fact generation.
 		// TODO(saiko): Remove
-		if (options.VIA_DDLOG.value && options.CACHE.value && options.SOUFFLE_PROFILE.value) {
-			throw new RuntimeException("ERROR: Options --" + options.CACHE.name + " and --" + options.SOUFFLE_PROFILE.name + " are not compatible when running via the DDlog converter.")
-		}
 
 		if (options.X_NO_SSA.value) {
 			options.SSA.value = false

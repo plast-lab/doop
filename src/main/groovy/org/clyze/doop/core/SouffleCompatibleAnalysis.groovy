@@ -9,12 +9,17 @@ import org.clyze.doop.soot.DoopConventions
 import org.clyze.doop.utils.CPreprocessor
 import org.clyze.doop.utils.ConfigurationGenerator
 import org.clyze.doop.utils.TACGenerator
+import org.clyze.utils.Helper
 import org.clyze.utils.JHelper
 
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
 
 import static org.apache.commons.io.FileUtils.deleteQuietly
+import static org.apache.commons.io.FileUtils.sizeOfDirectory
 import static org.apache.commons.io.FilenameUtils.getBaseName
 
 @CompileStatic
@@ -32,32 +37,115 @@ abstract class SouffleCompatibleAnalysis extends DoopAnalysis {
 		['basic-only', 'data-flow', 'micro',
 		 'sound-may-point-to', 'xtractor'] as Set
 
+	/**
+	 * Seconds spent in {@link #compile}, measured by the template (so that the
+	 * engines do not touch the metrics file); written from the pool thread,
+	 * read after the future has been collected.
+	 */
+	private volatile long compilationTime
+
+	/**
+	 * The analysis pipeline: assemble the logic, compile it alongside fact
+	 * generation, run it, post-process. The engines fill in the hooks
+	 * {@link #needsCompilation}, {@link #compile}, {@link #afterFactGeneration}
+	 * and {@link #execute}; the option switches (facts-only, dry-run, serialized
+	 * compilation) and the runtime metrics are handled here.
+	 */
 	@Override
 	void run() {
 		log.info "[Task ASSEMBLE...]"
 		File analysis = prepareAnalysisFile()
 		initDatabase(analysis)
-		File generatedAnalysisFile = assembleAnalysis(analysis)
+		File analysisFile = assembleAnalysis(analysis)
 		File runtimeMetricsFile = prepareRuntimeMetricsFile()
 		log.info "[Task ASSEMBLE Done]"
 
-		log.info "[Task FACTS...]"
-		generateFacts()
-		log.info "[Task FACTS Done]"
-		runtimeMetricsFile.append("fact generation time (sec)\t${factGenTime}\n")
-
-		doRun(generatedAnalysisFile, runtimeMetricsFile)
-		if (shouldPostProcess()) {
-			postprocess()
+		// Null when there is nothing to compile (facts only, interpreted mode,
+		// a user-supplied binary): the engine then runs on analysisFile alone.
+		Future<File> compilation = null
+		if (!options.FACTS_ONLY.value && needsCompilation()) {
+			if (options.X_SERIALIZE_FACTGEN_COMPILATION.value) {
+				// Compile here, before fact generation, instead of alongside it.
+				compilation = CompletableFuture.completedFuture(timedCompile(analysisFile))
+			} else {
+				compilation = BACKGROUND_TASKS.submit(new Callable<File>() {
+					@Override
+					File call() { return timedCompile(analysisFile) }
+				})  
+			}
 		}
-		Files.move(runtimeMetricsFile.toPath(), new File(database, "Stats_Runtime.csv").toPath(), StandardCopyOption.REPLACE_EXISTING)
+
+		try {
+			log.info "[Task FACTS...]"
+			generateFacts()
+			afterFactGeneration()
+			log.info "[Task FACTS Done]"
+			runtimeMetricsFile.append("fact generation time (sec)\t${factGenTime}\n")
+			if (options.FACTS_ONLY.value) return
+
+			File binary = null
+			if (compilation) {
+				// Blocks only in the parallel case; a compilation failure surfaces here.
+				if (!compilation.done)
+					log.info "Waiting for the compilation to finish..."
+				binary = compilation.get()
+				log.info "Analysis compilation time (sec): ${compilationTime}"
+				runtimeMetricsFile.append("analysis compilation time (sec)\t${compilationTime}\n")
+			}
+			if (options.DRY_RUN.value) return
+
+			log.info "[Task RUN...]"
+			long executionTime = Helper.timing { execute(analysisFile, binary) }
+			log.info "[Task RUN Done]"
+			log.info "Analysis execution time (sec): ${executionTime}"
+			runtimeMetricsFile.append("analysis execution time (sec)\t${executionTime}\n")
+			int dbSize = (sizeOfDirectory(database) / 1024).intValue()
+			runtimeMetricsFile.append("disk footprint (KB)\t${dbSize}\n")
+			postprocess()
+		} finally {
+			Files.move(runtimeMetricsFile.toPath(), new File(database, "Stats_Runtime.csv").toPath(), StandardCopyOption.REPLACE_EXISTING)
+		}
 	}
 
-	abstract protected void doRun(File analysisFile, File runtimeMetricsFile)
-
-	protected boolean shouldPostProcess() {
-		return (!options.FACTS_ONLY.value && !options.DRY_RUN.value)
+	protected File timedCompile(File analysisFile) {
+		log.info "[Task COMPILE...]"
+		File binary = null
+		compilationTime = Helper.timing { binary = compile(analysisFile) }
+		log.info "[Task COMPILE Done]"
+		return binary
 	}
+
+	/**
+	 * Whether {@link #compile} must run for this analysis. Engines return false
+	 * when the logic is interpreted or a compiled binary is supplied by the user.
+	 */
+	protected boolean needsCompilation() {
+		return true
+	}
+
+	/**
+	 * Compiles the preprocessed analysis logic; runs on {@link #BACKGROUND_TASKS},
+	 * concurrently with fact generation, and must not touch the facts directory.
+	 *
+	 * @param analysisFile  the preprocessed analysis logic
+	 * @return the executable to pass to {@link #execute}
+	 */
+	abstract protected File compile(File analysisFile)
+
+	/**
+	 * Runs after fact generation, before the facts-only exit: facts
+	 * post-processing and any logic that runs on the facts alone.
+	 */
+	protected void afterFactGeneration() { }
+
+	/**
+	 * Runs the analysis.
+	 *
+	 * @param analysisFile  the preprocessed analysis logic
+	 * @param binary        the result of {@link #compile}, null when
+	 *                      {@link #needsCompilation} was false
+	 */
+	abstract protected void execute(File analysisFile, File binary)
 
 	protected File prepareAnalysisFile() {
 		File analysis = new File(outDir, "${name}.dl")
@@ -108,12 +196,9 @@ abstract class SouffleCompatibleAnalysis extends DoopAnalysis {
 		// ANALYSES_WITHOUT_MAIN -- the layer references mainAnalysis.* and would fail to
 		// compile for them): it mocks receivers/arguments/fields/arrays for every
 		// EntryPointMethod -- the main method's args, JUnit/keep roots, and any
-		// open-programs entry points. Representative policy is the default.
+		// open-programs entry points.
 		if (!(getBaseName(analysis.name) in ANALYSES_WITHOUT_MAIN)) {
-			if (options.SOUND_MOCKING.value)
-				cpp.includeAtEnd("$analysis", "${Doop.souffleLogicPath}/main/mocking/mocking-all-concrete-subtypes.dl")
-			else
-				cpp.includeAtEnd("$analysis", "${Doop.souffleLogicPath}/main/mocking/mocking-representative-subtypes.dl")
+			cpp.includeAtEnd("$analysis", "${Doop.souffleLogicPath}/main/mocking/mocking-representative-subtypes.dl")
 
 			// Deep dispatch through Java service-provider registries (ServiceLoader /
 			// META-INF/services). Consumes the ServiceProvider facts emitted by fact

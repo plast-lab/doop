@@ -291,15 +291,6 @@ tasks.register('soot', JavaExec) {
 }
 
 
-tasks.register('souffleScript', JavaExec) {
-    description 'Run a custom Souffle script'
-    group = 'Doop'
-    mainClass = 'org.clyze.doop.utils.SouffleScriptMain'
-    classpath = sourceSets.main.runtimeClasspath
-    if (project.hasProperty("args"))
-        args project.property("args").split()
-}
-
 tasks.register('xtractor', JavaExec) {
     // We set the DOOP_HOME environment variable (see org.clyze.doop.Main)
     environment 'DOOP_HOME', projectDir.toString()

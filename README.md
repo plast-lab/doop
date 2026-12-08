@@ -354,29 +354,6 @@ Sometimes, it might be desirable to invoke doop in offline mode. There is an alt
 ./doopOffline -a context-insensitive -i com.example.some.jar
 ```
 
-### Using Differential Datalog
-
-The Differential Datalog (DDlog) engine is currently supported for the
-"micro" analysis.
-
-Setup: clone DDlog in a directory, check out the commit
-with tag `v1.2.3`, then set the environment
-variable `DDLOG_DIR` to point to that directory. Run `stack build` and
-`stack install` to build and install a local binary of DDlog.
-
-Running an analysis (non-incrementally) with id "ID":
-
-```bash
-./doop -i program.jar -a micro --Xvia-ddlog --stats none --id <ID> ...
-```
-
-For more applications of the analysis, such as incremental
-computations, the DDlog program can be found in
-`out/<ID>/converted_logic_ddlog/target/release/converted_logic_cli`,
-The script (including the facts) is in
-`out/<ID>/converted_logic.dat`, and the output is saved in
-`out/<ID>/database/dump`.
-
 ### Generating GraalVM native image configurations
 
 To generate configurations for the native image builder, set
