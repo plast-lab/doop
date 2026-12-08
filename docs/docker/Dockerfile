@@ -1,53 +1,66 @@
-FROM ubuntu:focal
+# 24.04: the FlowLog compiler release needs its glibc (2.39).
+FROM ubuntu:noble
+
+# The Doop distribution to install (the base name of the zip built by
+# "./gradlew distZip", copied next to this file), and the engine versions.
+ARG DOOP_VERSION=doop-4.25.0
+ARG SOUFFLE_VERSION=2.4.1
+ARG FLOWLOG_VERSION=0.9.1
+ARG RUST_VERSION=1.97.1
 
 USER root
+ENV DEBIAN_FRONTEND=noninteractive
 
-## package update
-RUN apt-get update
+## Locales: Doop may hang for non-UTF8 locales.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        locales ca-certificates curl wget git unzip time busybox nano \
+    && sed -i -e 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
+    && locale-gen
+ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
-## Set "Noninteractive" mode during Docker build
-RUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections
-## locales: Doop may hang for non-UTF8 locales
-RUN apt-get install -y apt-utils busybox nano libterm-readline-perl-perl
-# apt-utils installation should happen before locales installation
-RUN apt-get install -y locales
-RUN sed -i -e 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
-RUN echo 'LANG="en_US.UTF-8"' > /etc/default/locale
-RUN dpkg-reconfigure --frontend=noninteractive locales
-# RUN locale-gen en_US
-# RUN locale-gen en_US.UTF-8
-# RUN dpkg-reconfigure -f noninteractive locales
+## Souffle, built from source (no package is published for this Ubuntu release).
+## The C++ toolchain stays installed: Souffle compiles every analysis to C++ at
+## run time, and cargo needs a linker for FlowLog.
+RUN apt-get install -y --no-install-recommends \
+        bison build-essential clang cmake flex g++ libffi-dev libncurses-dev \
+        libsqlite3-dev make mcpp python3 sqlite3 zlib1g-dev \
+    && mkdir /souffle && cd /souffle \
+    && wget -q https://github.com/souffle-lang/souffle/archive/refs/tags/${SOUFFLE_VERSION}.zip \
+    && unzip -q ${SOUFFLE_VERSION}.zip && cd souffle-${SOUFFLE_VERSION} \
+    && cmake -S . -B build && cmake --build build -j --target install \
+    && rm -rf /souffle
 
-## timezone
-# RUN apt-get install tzdata
-# RUN echo "Europe/Athens" > /etc/timezone
-# RUN dpkg-reconfigure -f noninteractive tzdata
+## Java 21: the distribution's class files are those of the JDK that built it
+## (the Gradle build sets no release target), so the image runs the newest JDK
+## Doop builds with. radare2 for the native scanner.
+RUN apt-get install -y --no-install-recommends openjdk-21-jdk-headless radare2
 
-## Souffle
-RUN apt-get install -y cmake cpp autoconf automake bison build-essential clang doxygen flex g++ gdb git libncurses5-dev libtool libsqlite3-dev make mcpp python3 sqlite unzip zlib1g-dev wget curl
-# RUN mkdir /souffle && wget https://github.com/souffle-lang/souffle/releases/download/1.5.1/souffle_1.5.1-1_amd64.deb -O /souffle/souffle_1.5.1-1_amd64.deb && apt-get install /souffle/souffle_1.5.1-1_amd64.deb
-# RUN mkdir /souffle && wget https://github.com/souffle-lang/souffle/releases/download/2.0.2/souffle_2.0.2-1_amd64.deb -O /souffle/souffle_2.0.2-1_amd64.deb && apt-get install /souffle/souffle_2.0.2-1_amd64.deb
-# Install Souffle from sources
-RUN mkdir /souffle && wget https://github.com/souffle-lang/souffle/archive/refs/tags/2.1.zip -O /souffle/2.1.zip && cd /souffle && unzip 2.1.zip
-RUN ls /souffle
-RUN ls /souffle/souffle-2.1
-RUN cmake --version
-RUN apt-get install -y bash-completion lsb-release
-RUN cd /souffle/souffle-2.1 && mkdir build && cmake -S . -B build && cmake --build build -j --target install
+## FlowLog: the compiler release and the Rust toolchain it drives. Doop looks
+## for cargo under CARGO_HOME; the Rust build artifacts of the analyses go to
+## DOOP_CACHE/flowlog-analyses, on the data volume.
+RUN cd /opt \
+    && wget -q https://github.com/flowlog-rs/flowlog/releases/download/flowlog-compiler-v${FLOWLOG_VERSION}/flowlog-compiler-${FLOWLOG_VERSION}-x86_64-unknown-linux-gnu.tar.gz \
+    && tar xzf flowlog-compiler-${FLOWLOG_VERSION}-x86_64-unknown-linux-gnu.tar.gz \
+    && rm flowlog-compiler-${FLOWLOG_VERSION}-x86_64-unknown-linux-gnu.tar.gz \
+    && mv flowlog-compiler-${FLOWLOG_VERSION}-x86_64-unknown-linux-gnu flowlog-compiler-${FLOWLOG_VERSION}
+ENV FLOWLOG_HOME=/opt/flowlog-compiler-${FLOWLOG_VERSION}
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain ${RUST_VERSION}
+ENV CARGO_HOME=/root/.cargo
+ENV PATH="/root/.cargo/bin:$PATH"
 
-## Doop
-RUN apt-get install -y openjdk-8-jdk openjdk-8-jre openjdk-8-jdk-headless radare2 unzip time
-RUN git clone https://bitbucket.org/yanniss/doop-benchmarks.git
-ENV DOOP_BENCHMARKS=/doop-benchmarks
+## Platform libraries: the JREs of doop-benchmarks. A sparse checkout, since the
+## whole repository holds several GB of benchmark jars.
+RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/plast-lab/doop-benchmarks.git /doop-benchmarks \
+    && cd /doop-benchmarks && git sparse-checkout set JREs
+# Doop looks for <platforms lib>/JREs/jre<version>/...
 ENV DOOP_PLATFORMS_LIB=/doop-benchmarks
 ENV DOOP_CACHE=/data/cache
 ENV DOOP_OUT=/data/out
-RUN mkdir /doop
-ARG DOOP_VERSION=doop-4.24.9
+
+## Doop
 COPY $DOOP_VERSION.zip /doop/$DOOP_VERSION.zip
-RUN cd /doop && unzip $DOOP_VERSION.zip
+RUN cd /doop && unzip -q $DOOP_VERSION.zip && rm $DOOP_VERSION.zip
 ENV DOOP_HOME=/doop/$DOOP_VERSION
 ENV PATH="$PATH:$DOOP_HOME/bin"
 
-## Revert to "Dialog" mode after Docker build
-RUN echo 'debconf debconf/frontend select Dialog' | debconf-set-selections
+RUN rm -rf /var/lib/apt/lists/*
