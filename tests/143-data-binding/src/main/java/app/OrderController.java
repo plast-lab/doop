@@ -18,4 +18,7 @@ public class OrderController {
     // the SearchForm and its nested Page and calls their setters.
     @GetMapping("/search")
     public String search(SearchForm form) { return "ok"; }
+    // A JAXBContext for Catalog: JAXB (un)marshals Catalogs and their Entries.
+    @GetMapping("/catalog")
+    public String catalog() { jakarta.xml.bind.JAXBContext.newInstance(Catalog.class); return "ok"; }
 }

@@ -31,8 +31,9 @@
 
 Data binding (`core/databinding.dl`): APIs declare the types their binders read or write (Spring web bodies and forms,
 JAX-RS entities, Boot `@ConfigurationProperties`); the core follows nested and generic property types and runs the
-accessors. `jackson` adds Jackson's annotations (`@JsonCreator`, `@JsonProperty`, ...) for message bodies.
+accessors. `jackson` adds Jackson's annotations (`@JsonCreator`, `@JsonProperty`, ...) for message bodies;
+`jakarta-xml-binding` binds the classes the program creates a `JAXBContext` for.
 
-Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions, JAXB and MyBatis (on the
+Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions, MyBatis (on the
 data-binding module), service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.

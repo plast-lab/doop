@@ -1,0 +1,36 @@
+// ==========================================================================
+// Jakarta XML Binding (JAXB; jakarta.xml.bind and javax.xml.bind):
+//
+// A JAXBContext is created for the classes the program names (JAXBContext.newInstance(
+// A.class, B.class)); its Marshaller and Unmarshaller then write and read objects of those
+// classes, and of the classes their properties hold, through their properties. The
+// JAXB.marshal/unmarshal convenience methods do the same for the class they are given.
+// The classes named by Class constants in those calls are bound both ways (whether the program
+// marshals, unmarshals or both is not tracked), through core/databinding.dl.
+// Message bodies of Spring web and JAX-RS are bound by those APIs already.
+//
+// Known limits: newInstance(String contextPath) (the ObjectFactory of a package), Class
+// values that are not constants at the call, @XmlSeeAlso, @XmlJavaTypeAdapter adapters and
+// the access type are not modelled: every public accessor runs, also for
+// @XmlAccessorType(FIELD) classes, whose properties JAXB reads from the fields.
+// ==========================================================================
+
+Api("jakarta-xml-binding").
+ApiFamily("jakarta-xml-binding", "jakarta").
+
+// The Class constants a call passes: directly, or stored into the varargs array it passes.
+.decl JakartaXmlBinding_ClassArgument(?invo:MethodInvocation, ?class:ReferenceType)
+
+JakartaXmlBinding_ClassArgument(?invo, ?type) :-
+  ( JakartaOrJavaxName("xml.bind.JAXBContext", ?api) ; JakartaOrJavaxName("xml.bind.JAXB", ?api) ),
+  MethodInvocation_Method(?invo, ?callee), Method_DeclaringType(?callee, ?api),
+  Method_SimpleName(?callee, ?name),
+  ( ?name = "newInstance" ; ?name = "unmarshal" ; ?name = "marshal" ),
+  ActualParam(_, ?invo, ?arg),
+  ( ?var = ?arg ; StoreArrayIndex(?var, ?arg, _) ),
+  Var_Type(?var, "java.lang.Class"),
+  AssignInstruction_To(?insn, ?var), AssignHeapAllocation_Heap(?insn, ?heap),
+  ClassHeap_InstanceType(?heap, ?type).
+
+BoundDeclaredType("jakarta-xml-binding", ?type, "read") :- JakartaXmlBinding_ClassArgument(_, ?type).
+BoundDeclaredType("jakarta-xml-binding", ?type, "write") :- JakartaXmlBinding_ClassArgument(_, ?type).

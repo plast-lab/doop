@@ -10,7 +10,8 @@ import spock.lang.Specification
  * List<Line> elements by Line's no-arg constructor and setters; Receipt's getters, its
  * @JsonProperty method and its nested Customer's getter are written; the Summary inside a
  * ResponseEntity<List<Summary>> is written; SearchForm and its nested Page are created and
- * filled. Nothing binds Unbound, and reading a Line calls no getter.
+ * filled; the JAXBContext created for Catalog binds it and its Entry elements both ways.
+ * Nothing binds Unbound, and reading a Line calls no getter.
  */
 class TestDataBinding extends DoopSpec {
 
@@ -30,7 +31,9 @@ class TestDataBinding extends DoopSpec {
             '<app.Customer: java.lang.String getName()>',
             '<app.Summary: java.lang.String getName()>',
             '<app.SearchForm: void <init>()>', '<app.SearchForm: void setQuery(java.lang.String)>',
-            '<app.SearchForm: void setPage(app.Page)>', '<app.Page: void <init>()>', '<app.Page: void setNumber(int)>'])
+            '<app.SearchForm: void setPage(app.Page)>', '<app.Page: void <init>()>', '<app.Page: void setNumber(int)>',
+            '<app.Catalog: void <init>()>', '<app.Catalog: void setEntries(java.util.List)>', '<app.Catalog: java.util.List getEntries()>',
+            '<app.Entry: void <init>()>', '<app.Entry: void setName(java.lang.String)>', '<app.Entry: java.lang.String getName()>'])
         !reachable.contains('<app.Unbound: void setX(java.lang.String)>')
         !reachable.contains('<app.Unbound: java.lang.String getX()>')
         !reachable.contains('<app.Line: java.lang.String getSku()>')
