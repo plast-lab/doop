@@ -169,17 +169,21 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 		}
 
 		log.debug "Created new analysis"
-		if (options.X_LB3.value)
+		if (options.X_LB3.value) {
 			return new LB3Analysis(options, context, commandsEnv)
-		else {
-			if (options.PYTHON.value) {
-				return new SoufflePythonAnalysis(options, context, commandsEnv)
-			} else if (options.USER_DEFINED_PARTITIONS.value) {
-				return new SoufflePartitionedAnalysis(options, context, commandsEnv)
-			} else {
-				return new SouffleAnalysis(options, context, commandsEnv)
-			}
 		}
+		if (options.PYTHON.value) {
+			return new SoufflePythonAnalysis(options, context, commandsEnv)
+		}
+		if (options.USER_DEFINED_PARTITIONS.value) {
+			return new SoufflePartitionedAnalysis(options, context, commandsEnv)
+		}
+		if (options.X_FLOWLOG.value) {
+			checkFlowLog(options)
+			return new FlowLogAnalysis(options, context, commandsEnv)
+		}
+		return new SouffleAnalysis(options, context, commandsEnv)
+
 	}
 
 	/**
@@ -514,9 +518,7 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 
 		// Cached facts and profiling are compatible: profiling
 		// commands are added to the .dat file during fact generation.
-		if (options.VIA_DDLOG.value && options.CACHE.value && options.SOUFFLE_PROFILE.value) {
-			throw new RuntimeException("ERROR: Options --" + options.CACHE.name + " and --" + options.SOUFFLE_PROFILE.name + " are not compatible when running via the DDlog converter.")
-		}
+		// TODO(saiko): Remove
 
 		if (options.X_NO_SSA.value) {
 			options.SSA.value = false
@@ -792,6 +794,22 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 	}
 
 	/**
+	 * Verifies the correctness of the FlowLog related options
+	 */
+	protected void checkFlowLog(Map<String, AnalysisOption<?>> options) {
+		def flowLog = options.X_FLOWLOG
+		File flowLogDir = FileOps.findDirOrThrow(flowLog.value as String, "The ${flowLog.id} value is invalid: ${flowLog.value}")
+
+		String flowLogCompiler = flowLogDir.absolutePath + "/flowlog-compiler"
+		File flowLogCompilerExecutable = FileOps.findFileOrThrow(flowLogCompiler, "Cannot locate the flowlog-compiler in: $flowLogCompiler")
+		if (!flowLogCompilerExecutable.canExecute()) {
+			throw DoopErrorCodeException.error35("The located flowlog-compiler is not executable: $flowLogCompiler")
+		}
+		options.FLOWLOG_COMPILER.value = flowLogCompiler
+		options.FLOWLOG_ENGINE.value = true
+	}
+
+	/**
 	 * Initializes the external commands environment of the given analysis, by:
 	 * <ul>
 	 *     <li>adding the LD_LIBRARY_PATH option to the current environment
@@ -824,6 +842,22 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 
 			def ldLibraryPath = options.LD_LIBRARY_PATH.value
 			env.LD_LIBRARY_PATH = "${lbHome}/lib/cpp:${ldLibraryPath ?: ""}" as String
+		}
+
+		if (options.X_FLOWLOG.value) {
+			// Add cargo in the path, so that the flowlog compiler gets its rust env
+			String cargoHome = options.FLOWLOG_CARGO_HOME.value as String
+			if (!cargoHome) {
+				cargoHome = "${System.getProperty('user.home')}/.cargo".toString()
+			}
+			File cargoHomeDir = FileOps.findDirOrThrow(cargoHome, "FlowLog requires a valid CARGO_HOME, the one defined is invalid: ${cargoHome}")
+			File cargoBinDir = FileOps.findDirOrThrow(new File(cargoHomeDir, "bin"), "FlowLog requires a valid CARGO_HOME, the one defined is invalid: ${cargoHome}")
+			File cargoExecutable = new File(cargoBinDir, "cargo")
+			if (!cargoExecutable.canExecute()) {
+				throw DoopErrorCodeException.error35("FlowLog requires a valid CARGO_HOME, the one defined is invalid: ${cargoHome}")
+			}
+			String path = env.PATH
+			env.PATH = "${cargoBinDir.canonicalPath}:${path ?: ""}" as String
 		}
 
 		return env

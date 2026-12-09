@@ -23,17 +23,12 @@ echo "FACTS_OUT=${FACTS_OUT}"
 
 ./doop -i ${APP} -a context-insensitive --id ${ID} --platform android_25_fulljars --Xdex --Xfacts-subset APP --facts-only
 
-if [ "${DOOP_HOME}" != "" ]; then
-    CACHE_DIR="${DOOP_HOME}/cache"
-else
-    CACHE_DIR=$(realpath cache)
-fi
-
 DB="${FACTS_OUT}/database"
 mkdir -p ${DB}
 
+# Run the SSA transformation logic over the generated facts.
 set -x
-./gradlew souffleScript -Pargs="${SSA_TRANSFORMER} ${FACTS_IN} ${FACTS_OUT} ${CACHE_DIR} 26 false false false false false false"
+souffle ${SSA_TRANSFORMER} -F ${FACTS_IN} -D ${DB} -j 26
 set +x
 
 for file in ${FACTS_IN}/*.facts; do

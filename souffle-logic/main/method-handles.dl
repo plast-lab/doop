@@ -307,7 +307,8 @@ MethodHandleCGE_Arg(?callerCtx, ?calleeCtx, ?actual, ?formal, ?actualType, ?form
   !Method_Modifier("static", ?method),
   ActualParam(?idx, ?invo, ?actual),
   ?idx > 0,
-  FormalParam(?idx - 1, ?method, ?formal),
+  ?formalIdx = ?idx - 1,
+  FormalParam(?formalIdx, ?method, ?formal),
   Var_Type(?actual, ?actualType),
   Var_Type(?formal, ?formalType).
 // Pass arguments to static methods.
@@ -567,7 +568,8 @@ AssignMethodHandleToVarRequest(?method, ?paramTypesConv, ?retType, ?hctx, ?ctx, 
   !Method_Modifier("static", ?method),
   // Reconstruct method type to prepend receiver (since ?mt may contain wildcard
   // parameter types).
-  EquivalentWithPrependedReceiver(METHOD_TYPE(?paramTypes, ?retType), ?mtConv),
+  ?mtRebuilt = METHOD_TYPE(?paramTypes, ?retType),
+  EquivalentWithPrependedReceiver(?mtRebuilt, ?mtConv),
   MethodType_ParamTypes(?mtConv, ?paramTypesConv).
 
 #endif // REFLECTION_METHOD_HANDLES
@@ -688,7 +690,8 @@ MethodVarArgs(?method, ?idx, ?formal, ?type) :-
 BOUND_VAR_POINTS_TO(?hctx, ?val, ?calleeCtx, ?formal) :-
   InvokedynamicBootCallGraphEdge(_, ?invokedynamic, ?calleeCtx, ?bootMethod),
   !Method_Modifier("varargs", ?bootMethod),
-  FormalParam(?idx + 3, ?bootMethod, ?formal),
+  ?formalIdx = ?idx + 3,
+  FormalParam(?formalIdx, ?bootMethod, ?formal),
   BootstrapParam(?idx, ?invokedynamic, ?actual),
   VarPointsTo(?hctx, ?val, _, ?actual).
 #endif // DISABLE_POINTS_TO
@@ -897,7 +900,8 @@ LambdaArg(?calleeCtx, ?formal, ?formalType, ?actual, ?invokedynamic) :-
   Params_ReceiverShiftRight(?lambda, ?implMethod, ?shiftK, ?shiftN),
   LambdaObject(?invokedynamic, ?lambda, _, ?K, ?implMethod, _),
   ActualParam(?idx, ?i, ?actual),
-  FormalParam(?K - ?shiftK + ?idx - ?shiftN, ?implMethod, ?formal),
+  ?formalIdx = ?K - ?shiftK + ?idx - ?shiftN,
+  FormalParam(?formalIdx, ?implMethod, ?formal),
   Var_Type(?formal, ?formalType).
 
 #ifndef DISABLE_POINTS_TO
@@ -954,7 +958,8 @@ BOUND_VAR_POINTS_TO(?hctx, ?val, ?calleeCtx, ?formal) :-
   LambdaObject(?invokedynamic, ?lambda, _, ?K, ?implMethod, _),
   LambdaCaptured(?invokedynamic, ?val, ?idx, ?hctx),
   ?idx + ?shiftK <= ?K,
-  FormalParam(?idx - ?shiftK, ?implMethod, ?formal),
+  ?formalIdx = ?idx - ?shiftK,
+  FormalParam(?formalIdx, ?implMethod, ?formal),
   Value_Type(?val, ?valType),
   Var_Type(?formal, ?formalType),
   basic.SubtypeOf(?valType, ?formalType).

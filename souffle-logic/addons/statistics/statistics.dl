@@ -1,11 +1,22 @@
 #include "statistics-declarations.dl"
 
+// Every aggregate in this file is written once, in Souffle's body form
+// ("?n = count : R(...)"), and shared by both engines: flowlog-compiler 0.8.0
+// adopted that form and dropped head aggregation. The one dialect difference
+// that remains is that a "_" inside an aggregate body projects the column away in
+// FlowLog (it counts the distinct bindings of the NAMED variables, where Souffle
+// counts a lone atom's rows), so FlowLogTransformer names the wildcards of every
+// lone-atom count/sum body before compiling. Nothing here needs a guard.
+
+
 /****************************************************************
  * Heaps and Values
  ***************************************************************/
 
+// NOTE: START NOT USED
 //Stats_ReflectiveHeap(?heap) :-
 //  ReflectiveHeapAllocation(_, _, ?heap).
+// NOTE: END NOT USED
 
 Stats_ApplicationHeap(?heap) :-
   ApplicationMethod(?method),
@@ -15,6 +26,7 @@ Stats_ApplicationHeap(?heap) :-
   ApplicationMethod(?method),
   mainAnalysis.AssignContextInsensitiveHeapAllocation(?heap, _, ?method).
 
+// NOTE: START NOT USED
 //Stats_ApplicationHeap(?heap) :-
 //  ApplicationMethod(?method),
 //  Instruction_Method(?instr, ?method),
@@ -52,6 +64,7 @@ Stats_ApplicationHeap(?heap) :-
 //  Var_DeclaringMethod(?var, ?method),
 //  Stats_ThrowableValuesOnMethodBoundaries(?hctx, ?value, ?ctx, ?var),
 //  Value_Type(?value, ?valuetype).
+// NOTE: END NOT USED
 
 /****************************************************************
  * Vars
@@ -91,11 +104,13 @@ Stats_Vars(?n) :-
 Stats_InsensVars(?n) :-
   ?n = count : Stats_InsensVarCount(_, _).
 
+// NOTE: START NOT USED
 //Stats_InsensVarPointsToNonThrowable(?value, ?var),
 //Stats_VarPointsToNonThrowable(?hctx, ?value, ?ctx, ?var) :-
 //  Value_Type(?value, ?valuetype),
 //  VarPointsTo(?hctx, ?value, ?ctx, ?var),
 //  !SupertypeOf("java.lang.Throwable", ?valuetype).
+// NOTE: END NOT USED
 
 /****************************************************************
  * Arrays
@@ -175,6 +190,7 @@ Stats_Fields(?n) :-
 Stats_InsensFields(?n) :-
   ?n = count : Stats_InsensFieldCount(_, _, _).
 
+// NOTE: START NOT USED
 //Stats_InsensInstanceFieldPointsToNonThrowable(?value, ?sig, ?basevalue),
 //Stats_InstanceFieldPointsToNonThrowable(?hctx, ?value, ?sig, ?basehctx, ?basevalue) :-
 //  Value_Type(?value, ?valuetype),
@@ -194,6 +210,7 @@ Stats_InsensFields(?n) :-
 //  Value_Type(?value, ?valuetype),
 //  !SupertypeOf("java.lang.Throwable", ?valuetype),
 //  !SupertypeOf("java.lang.Throwable", ?basevaluetype).
+// NOTE: END NOT USED
 
 #endif // DISABLE_POINTS_TO
 
@@ -217,6 +234,9 @@ Method_VPTCountPerMethodVariable(?method, ?var, Y) :-
   Var_DeclaringMethod(?var, ?method),
   Y =  count : {mainAnalysis.VarPointsTo(_, _, _, ?var)}.
 
+// NOTE: the "_" below must be named for FlowLog (the transformer does it): a sum
+// over distinct ?n would collapse every variable sharing a points-to set size
+// with another, and most share 0.
 Method_TotalVPT(?method, Y) :-
   mainAnalysis.Reachable(?method),
   Y = sum ?n : {Method_VPTCountPerMethodVariable(?method, _, ?n)}.
@@ -225,6 +245,7 @@ Method_TotalVPT(?method, 0) :-
   mainAnalysis.Reachable(?method),
   !Var_DeclaringMethod(_, ?method).
 
+// NOTE: START NOT USED
 //// Count how many local vars, a reachable method has
 //Stats_InsensVarInReachableMethod(?var, ?method),
 //Stats_VarInReachableMethod(?var, ?ctx, ?method) :-
@@ -248,11 +269,13 @@ Method_TotalVPT(?method, 0) :-
 //Stats_ReachableNativeMethod(?method) :-
 //  Reachable(?method),
 //  Method_Modifier("native", ?method).
+// NOTE: END NOT USED
 
 /****************************************************************
  * Dominance
  ***************************************************************/
 
+// NOTE: START NOT USED
 //Stats_Dominance_VarPointsTo_Var(?var, ?count) :-
 //  VarPointsTo(_, _, _, ?var),
 //  ?count = count : VarPointsTo(_, _, _, ?var).
@@ -292,11 +315,13 @@ Method_TotalVPT(?method, 0) :-
 //Stats_Dominance_InstanceFieldPointsTo_IdObject(?hctx, ?value, ?count) :-
 //  InstanceFieldPointsTo(?hctx, ?value, _, _, _),
 //  ?count = count : InstanceFieldPointsTo(?hctx, ?value, _, _, _).
+// NOTE: END NOT USED
 
 /***************************************************
  * Call graph edges
  ***************************************************/
 
+// NOTE: START NOT USED
 //Stats_InsensCallGraphEdgesFromSize(?from, ?size) :-
 //  Stats_Simple_InsensCallGraphEdge(?from, _),
 //  ?size = count : Stats_Simple_InsensCallGraphEdge(?from, _).
@@ -304,6 +329,7 @@ Method_TotalVPT(?method, 0) :-
 //Stats_InsensCallGraphEdgesToSize(?to, ?size) :-
 //  Stats_Simple_InsensCallGraphEdge(_, ?to),
 //  ?size = count : Stats_Simple_InsensCallGraphEdge(_, ?to).
+// NOTE: END NOT USED
 
 /***************************************************
  * Exceptions
@@ -315,19 +341,24 @@ Method_TotalVPT(?method, 0) :-
 Stats_InsensValueThrowPointsTo(?value, ?ctx, ?method) :-
   mainAnalysis.ThrowPointsTo(_, ?value, ?ctx, ?method).
 
+// NOTE: START NOT USED
 //Stats_InsensValueThrowPointsToSize(?ctx, ?method, ?size) :-
 //  Stats_InsensValueThrowPointsTo(_, ?ctx, ?method),
 //  ?size = count : Stats_InsensValueThrowPointsTo(_, ?ctx, ?method).
+// NOTE: END NOT USED
 
 Stats_InsensThrowPointsTo(?value, ?method) :-
   Stats_InsensValueThrowPointsTo(?value, _, ?method).
 
+// NOTE: START NOT USED
 //Stats_InsensThrowPointsToSize(?method, ?size)
 //  Stats_InsensThrowPointsTo(_, ?method),
 //  ?size = count : Stats_InsensThrowPointsTo(_, ?method).
+// NOTE: END NOT USED
 
 #endif // DISABLE_POINTS_TO
 
+// NOTE: START NOT USED
 //Stats_ReachableExceptionHandler(?handler) :-
 //  Reachable(?method),
 //  ExceptionHandler_Method(?handler, ?method).
@@ -367,11 +398,13 @@ Stats_InsensThrowPointsTo(?value, ?method) :-
 //// NOTE: The same applies for Stats_InsensMethodThrowsPerMethodCount
 //Stats_InsensThrowMethods(?n) :-
 //  ?n = count : Stats_InsensThrowsPerMethodCount(_, _).
+// NOTE: END NOT USED
 
 /***************************************************
  * Prepare sorting of predicates
  ***************************************************/
 
+// NOTE: START NOT USED
 //VarsRank(?r), VarsRank_Id(?r_?n) -> uint[32](?n).
 //lang_physical_capacity[`VarsRank] = 8388608.
 //VarsRankNr(?r) <- uint32_range(1, Stats_Vars[], 1, ?r).
@@ -421,3 +454,4 @@ Stats_InsensThrowPointsTo(?value, ?method) :-
 //lang_physical_capacity[`InsensMethodVarsRank] = 8388608.
 //InsensMethodVarsRankNr(?r) <- uint32_range(1, Stats_InsensMethodsWithVars[], 1, ?r).
 //+InsensMethodVarsRank(?r) <- +InsensMethodVarsRankNr(?r).
+// NOTE: END NOT USED

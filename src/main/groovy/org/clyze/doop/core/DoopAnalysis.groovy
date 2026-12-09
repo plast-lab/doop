@@ -20,6 +20,10 @@ import java.lang.reflect.InvocationTargetException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.atomic.AtomicInteger
 
 import static org.apache.commons.io.FileUtils.*
 
@@ -58,6 +62,26 @@ abstract class DoopAnalysis extends Analysis implements Runnable {
      * Total time for the fact generator invocation
      */
     protected long factGenTime
+
+    /**
+     * Pool for the parallel execution of doop analysis stages.
+     * Shared by all analyses of the JVM:
+     * cached, so that concurrent analyses (tests, partitions) do not queue
+     * behind each other, and of daemon threads, so that it never delays JVM
+     * exit (Main does not call System.exit on success). Each ancestor owns the
+     * futures it submits and collects their failures through get().
+     */
+    protected static final ExecutorService BACKGROUND_TASKS = Executors.newCachedThreadPool(
+        new ThreadFactory() {
+            private final AtomicInteger count = new AtomicInteger()
+
+            @Override
+            Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "doop-background-${count.incrementAndGet()}")
+                t.daemon = true
+                return t
+            }
+        })
 
     /**
      * The suffix of information flow platforms.

@@ -64,6 +64,14 @@ The framework has two versions of its rules:
    page](https://souffle-lang.github.io/build). Doop is currently
    tested with **Soufflé version 2.1**.
 
+   The same rules can also be run on
+   [FlowLog](https://github.com/flowlog-rs/flowlog), a Datalog engine
+   that compiles the program to a native executable through Rust. FlowLog
+   support is experimental and is enabled per run with `--Xvia-flowlog`
+   (see [Using FlowLog as the Datalog engine](#using-flowlog-as-the-datalog-engine)
+   and [docs/flowlog.md](docs/flowlog.md)). Doop is currently tested with
+   **flowlog-compiler version 0.9.1**.
+
 2. The legacy (unmaintained) version uses **LogiQL**, a Datalog
    dialect developed by [LogicBlox](http://www.logicblox.com/). For a
    LogicBlox engine, you can use **PA-Datalog**, a port available for
@@ -77,6 +85,7 @@ For trouble-free configuration:
 * The `DOOP_CACHE` environment variable could point to the cached facts directory (optional, defaults to `cache`).
 * The `DOOP_LOG` environment variable could point to a log output directory (optional, defaults to `build/logs`).
 * The `LOGICBLOX_HOME` environment variable should point to the `logicblox` directory of the engine, if you want to use LogicBlox.
+* The `CARGO_HOME` environment variable should point to the home of a Rust toolchain (defaults to `~/.cargo`), if you want to use FlowLog.
 
 Support:
 
@@ -290,6 +299,34 @@ You can then inspect the analysis results by using `souffle-profile` and providi
 souffle-profile out/antlr-ci/profile.txt
 ```
 
+### Using FlowLog as the Datalog engine
+
+The Soufflé logic can be compiled and run with
+[FlowLog](https://github.com/flowlog-rs/flowlog) instead of Soufflé. This
+support is experimental. It needs a `flowlog-compiler` release (Doop is
+tested with version 0.9.1) and a Rust toolchain: the compiler builds the
+analysis with `cargo`, which Doop looks for under `CARGO_HOME` (or
+`~/.cargo` when that is not set). Pass the directory that holds the
+`flowlog-compiler` binary with `--Xvia-flowlog`:
+
+```bash
+./doop -i ../doop-benchmarks/dacapo-2006/antlr.jar -a context-insensitive --id antlr-ci-flowlog --Xvia-flowlog /path/to/flowlog-compiler-0.9.1
+```
+
+The results are written to the same `database` directory, in the same
+relations, as with Soufflé. The number of workers the analysis runs with
+is set by `--Xflowlog-workers` (its default is the same as the Soufflé
+jobs); the Soufflé-specific options (`--souffle-jobs`, the profile,
+interpreted mode, `--use-analysis-binary`) do not apply. The first run of
+an analysis compiles it to a native executable, which takes several
+minutes; the executable is cached under the Doop cache directory and
+reused for later runs of the same logic.
+
+A few analyses cannot run on FlowLog, and not every other one has been
+verified on it yet. See [docs/flowlog.md](docs/flowlog.md) for the
+FlowLog-compatible analyses, the features that FlowLog does not support,
+and how to write logic that runs on both engines.
+
 ### Using LogicBlox as the Datalog engine of choice
 
 In order to use LogicBlox instead of the Soufflé engine, you can provide the --Xlb argument. Be warned that this will use older analysis logic and thus some Java features (such as lambdas, dynamic proxies, or Android-specific behavior) may not be handled successfully.
@@ -353,29 +390,6 @@ Sometimes, it might be desirable to invoke doop in offline mode. There is an alt
 ```bash
 ./doopOffline -a context-insensitive -i com.example.some.jar
 ```
-
-### Using Differential Datalog
-
-The Differential Datalog (DDlog) engine is currently supported for the
-"micro" analysis.
-
-Setup: clone DDlog in a directory, check out the commit
-with tag `v1.2.3`, then set the environment
-variable `DDLOG_DIR` to point to that directory. Run `stack build` and
-`stack install` to build and install a local binary of DDlog.
-
-Running an analysis (non-incrementally) with id "ID":
-
-```bash
-./doop -i program.jar -a micro --Xvia-ddlog --stats none --id <ID> ...
-```
-
-For more applications of the analysis, such as incremental
-computations, the DDlog program can be found in
-`out/<ID>/converted_logic_ddlog/target/release/converted_logic_cli`,
-The script (including the facts) is in
-`out/<ID>/converted_logic.dat`, and the output is saved in
-`out/<ID>/database/dump`.
 
 ### Generating GraalVM native image configurations
 
