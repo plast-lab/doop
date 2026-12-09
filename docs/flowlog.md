@@ -72,7 +72,7 @@ takes several minutes.
 
 The analyses that cannot run on FlowLog are the ones whose logic uses a
 feature FlowLog does not currently have (see
-[What FlowLog does not support](#what-flowlog-does-not-support)):
+[Current FlowLog vs Soufflé limitations](#current-flowlog-vs-soufflé-limitations)):
 
 - `sound-may-point-to` and `xtractor`, which use recursive record types.
 - The Python analyses, which have their own facts and logic.
@@ -93,7 +93,7 @@ relation by relation has been done for various analyses, but not all.
 - **Union types** (`.type Context = MethodInvocation | UniqueContext`).
   `context-insensitive-plus` and `context-insensitive-plusplus` declare
   one; both carry a `FLOWLOG_ENGINE` guard that aliases the union to
-  `symbol`, but they have not been run on FlowLog.
+  `symbol`.
 - **Soufflé functors** (`.functor`), used only by the
   `souffle-incremental-output` addon.
 - **A record literal as the argument of a body atom**, such as
