@@ -213,23 +213,19 @@ SpringWeb_HandlerMethod(?method, ?run) :-
 
 EntryPoint("spring-web", ?run) :- SpringWeb_HandlerMethod(_, ?run).
 
-// Spring: arguments Spring creates and fills from the request. A handler parameter of an
-// application class that carries @ModelAttribute, or no annotation at all (the default
+// Spring: arguments Spring creates and fills from the request, bound by core/databinding.dl. A
+// handler parameter that carries @ModelAttribute, or no annotation at all (the default
 // @ModelAttribute resolution, ServletModelAttributeMethodProcessor), is created and its public
-// setters called by WebDataBinder for each request parameter; a @RequestBody parameter is read
-// by the message converter (Jackson), which also uses public setters. Which properties a request
-// carries is not known, so every public setter of the class runs; nested properties (a.b.c) are
-// not followed here. Parameters the request binds otherwise (@RequestParam, @PathVariable, ...)
-// and arguments the framework provides are excluded.
-.decl SpringWeb_BoundArgumentClass(?class:ClassType)
-
-SpringWeb_BoundArgumentClass(?class) :-
+// setters called by WebDataBinder for each request parameter, nested paths (a.b.c) included; a
+// @RequestBody or HttpEntity<T> parameter is read by the message converter (Jackson), which
+// also uses public setters. Parameters the request binds otherwise (@RequestParam,
+// @PathVariable, ...) and arguments the framework provides are excluded; the binding module
+// only binds application classes, so Model, BindingResult and Strings bind nothing.
+BoundDeclaredType("spring-web", ?declared, "read") :-
   SpringWeb_HandlerMethod(_, ?run),
-  FormalParam(_, ?run, ?param),
-  Var_Type(?param, ?type),
-  ApplicationClass(?type), ConcreteClassType(?type), isClassType(?type),
+  FormalParam(?index, ?run, ?param),
   !_SpringWeb_OtherwiseBoundParam(?param),
-  ?class = as(?type, ClassType).
+  ( Method_SignatureParam(?run, ?index, ?declared) ; Var_Type(?param, ?declared) ).
 
 .decl _SpringWeb_OtherwiseBoundParam(?param:Var)
 _SpringWeb_OtherwiseBoundParam(?param) :-
@@ -241,12 +237,26 @@ _SpringWeb_OtherwiseBoundParam(?param) :-
   SpringWeb_Annotation("provided-param", ?ann),
   ParamCarries(?param, ?ann).
 
-EntryPoint("spring-web", ?run) :-
-  SpringWeb_BoundArgumentClass(?class),
-  SetterPropertyName(?method, _),
-  Method_Modifier("public", ?method),
-  !Method_Modifier("static", ?method),
-  MethodRunOn(?method, ?class, ?run).
+// Spring: what a @ResponseBody handler returns, and the body of a returned HttpEntity
+// (ResponseEntity), is written by the message converter (Jackson): its getters run.
+.decl SpringWeb_ResponseBodyHandler(?run:Method)
+
+SpringWeb_ResponseBodyHandler(?run) :-
+  SpringWeb_HandlerMethod(?method, ?run),
+  SpringWeb_Annotation("response-body", ?ann),
+  ( MethodCarries(?run, ?ann) ; MethodCarries(?method, ?ann) ).
+
+SpringWeb_ResponseBodyHandler(?run) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  Method_DeclaringType(?run, ?class),
+  SpringWeb_Annotation("response-body", ?ann),
+  TypeCarries(?class, ?ann).
+
+BoundDeclaredType("spring-web", ?declared, "write") :-
+  SpringWeb_HandlerMethod(_, ?run),
+  ( SpringWeb_ResponseBodyHandler(?run)
+  ; Method_ReturnType(?run, ?type), basic.SubtypeOf(?type, "org.springframework.http.HttpEntity") ),
+  ( Method_SignatureReturn(?run, ?declared) ; Method_ReturnType(?run, ?declared) ).
 
 
 // Spring: @ExceptionHandler, @InitBinder and @ModelAttribute methods on controllers
@@ -390,19 +400,6 @@ TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAnd
 
 // A String returned by a handler without @ResponseBody (on the method, its mapping
 // declaration or the controller, where @RestController carries it) is a view name.
-.decl SpringWeb_ResponseBodyHandler(?run:Method)
-
-SpringWeb_ResponseBodyHandler(?run) :-
-  SpringWeb_HandlerMethod(?method, ?run),
-  SpringWeb_Annotation("response-body", ?ann),
-  ( MethodCarries(?run, ?ann) ; MethodCarries(?method, ?ann) ).
-
-SpringWeb_ResponseBodyHandler(?run) :-
-  SpringWeb_HandlerMethod(_, ?run),
-  Method_DeclaringType(?run, ?class),
-  SpringWeb_Annotation("response-body", ?ann),
-  TypeCarries(?class, ?ann).
-
 TaintSinkReturn("spring-web", ?run) :-
   SpringWeb_HandlerMethod(_, ?run),
   Method_ReturnType(?run, "java.lang.String"),

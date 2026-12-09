@@ -1,0 +1,199 @@
+// ==========================================================================
+// Data binding
+//
+// Frameworks that turn request bodies, request parameters, configuration or result rows
+// into application objects (Jackson, JSON-B, JAXB, Spring's WebDataBinder, Spring Boot's
+// Binder, MyBatis) and objects into responses use the objects' JavaBeans properties
+// reflectively: no code in the program calls those accessors. An API says which declared
+// types it binds and in which direction (BoundDeclaredType); this pattern follows the
+// properties into the types they hold and makes the accessors entry points of the API.
+//
+// What every binder does, and what this file models:
+//   - "read": the binder creates the object of a nested property with its no-arg
+//     constructor and calls its public setters (Jackson BeanDeserializer, WebDataBinder's
+//     BeanWrapper autoGrowNestedPaths, Boot's JavaBeanBinder);
+//   - "write": the binder calls the public getters (getX(), isX()) of the object it has
+//     (Jackson BeanSerializer, JAXB property access, MyBatis/OGNL parameter reads);
+//   - both recurse into the property types, and into what a property holds: the
+//     elements of a List<Item>, the values of a Map<String, Item>, an Optional<Item>.
+// What each binder does beyond that (Jackson's @JsonCreator and @JsonProperty, JAXB
+// field access, Boot's package-private setters) belongs to the API's own file.
+//
+// The objects: a type read gets the engine's mock object for its class (its no-arg
+// constructor is an entry point, so it is an EnvironmentCreatedType); a type written runs
+// its getters on the objects the program makes of it. Which properties a request or a
+// row carries is not known, so every accessor runs.
+// Not modelled: the values inside a bound collection (a List<Item> setter gets a mock
+// List, not one holding the Item mock), polymorphic deserialization (@JsonTypeInfo),
+// field access without accessors.
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// Relations the APIs write
+// --------------------------------------------------------------------------
+
+// ?api reads ("read") or writes ("write") objects whose declared type is ?declared: a type
+// name or a generic signature id (e.g. a handler's Method_SignatureReturn
+// "org.springframework.http.ResponseEntity<app.Item>"). The binder's own types
+// (ResponseEntity, List) are followed to their type arguments, application classes bound.
+// Spring: @RequestBody and @ModelAttribute parameters (read), @ResponseBody returns (write)
+// Jakarta: JAX-RS entity parameters (read) and resource method returns (write)
+.decl BoundDeclaredType(?api:symbol, ?declared:symbol, ?direction:symbol)
+
+// ?api binds the objects of ?type itself and creates them elsewhere (a bean the container
+// creates): its accessors run and its properties are followed, but no constructor.
+// Spring Boot: @ConfigurationProperties beans (Spring creates them)
+.decl BoundRootType(?api:symbol, ?type:ReferenceType, ?direction:symbol)
+
+// ?api's binder reads each property of an object it fills through its getter and binds into
+// the value it gets when there is one (so it calls every getter, and follows getter-only
+// nested properties).
+// Spring Boot: JavaBeanBinder (BeanProperty.getValue before binding)
+.decl BindsIntoExistingValues(?api:symbol)
+
+
+// --------------------------------------------------------------------------
+// Outputs
+// --------------------------------------------------------------------------
+
+// ?api binds objects of the application class ?type in ?direction.
+.decl BoundType(?api:symbol, ?type:ReferenceType, ?direction:symbol)
+
+
+// --------------------------------------------------------------------------
+// Declared types to classes
+// --------------------------------------------------------------------------
+
+// The types a declared type names: itself (or its raw type) and, recursively, its type
+// arguments, the upper bounds of "? extends B" wildcards and generic array components.
+.decl _Binding_Mentions(?declared:symbol, ?type:symbol)
+
+_Binding_Mentions(?declared, ?declared) :- BoundDeclaredType(_, ?declared, _).
+_Binding_Mentions(?declared, ?declared) :- _Binding_PropertyDeclared(_, _, ?declared, _).
+_Binding_Mentions(?declared, ?raw) :-
+  _Binding_Mentions(?declared, ?type), ParameterizedType(?type, ?raw).
+_Binding_Mentions(?declared, ?argument) :-
+  _Binding_Mentions(?declared, ?type), ParameterizedType_Argument(?type, _, ?argument).
+_Binding_Mentions(?declared, ?bound) :-
+  _Binding_Mentions(?declared, ?type), WildcardType(?type, "extends", ?bound).
+_Binding_Mentions(?declared, ?component) :-
+  _Binding_Mentions(?declared, ?type), GenericArrayType(?type, ?component).
+_Binding_Mentions(?declared, ?component) :-
+  _Binding_Mentions(?declared, ?type), isArrayType(?type),
+  ComponentType(?type, ?component).
+
+// Read: the binder creates the declared class itself, so it must be concrete.
+// Write: the object is the program's, so any concrete application subclass.
+.decl _Binding_Class(?declared:symbol, ?direction:symbol, ?class:ClassType)
+
+_Binding_Class(?declared, "read", ?class) :-
+  _Binding_Mentions(?declared, ?type),
+  isClassType(?type), ApplicationClass(?type), ConcreteClassType(?type),
+  ?class = as(?type, ClassType).
+
+_Binding_Class(?declared, "write", ?class) :-
+  _Binding_Mentions(?declared, ?type),
+  isReferenceType(?type),
+  basic.SubtypeOf(?class, ?type),
+  isClassType(?class), ApplicationClass(?class), ConcreteClassType(?class).
+
+BoundType(?api, ?class, ?direction) :-
+  BoundDeclaredType(?api, ?declared, ?direction),
+  _Binding_Class(?declared, ?direction, ?class).
+
+BoundType(?api, ?type, ?direction) :- BoundRootType(?api, ?type, ?direction).
+
+
+// --------------------------------------------------------------------------
+// Accessors and the closure over properties
+// --------------------------------------------------------------------------
+
+// Public non-static JavaBeans accessors running on ?class: setters (one parameter) for
+// "read", getters (getX/isX, no parameter, a result) for "write".
+.decl BindingAccessor(?class:ClassType, ?direction:symbol, ?run:Method)
+
+BindingAccessor(?class, "read", ?run) :-
+  BoundType(_, ?class, "read"),
+  SetterPropertyName(?method, _),
+  Method_Modifier("public", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+BindingAccessor(?class, "write", ?run) :-
+  BoundType(_, ?class, "write"),
+  Method_SimpleName(?method, ?name),
+  ( match("get.+", ?name) ; match("is.+", ?name) ),
+  ?name != "getClass",
+  Method_Arity(?method, 0),
+  !Method_ReturnType(?method, "void"),
+  Method_Modifier("public", ?method),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+// Getters a binder calls while reading: those of Collection and Map properties, into whose
+// value it adds the elements (Jackson's USE_GETTERS_AS_SETTERS default, Boot's merge into an
+// existing collection), and, for a binder that binds into the existing value of every
+// property (BindsIntoExistingValues), all of them.
+.decl _Binding_ReadGetter(?api:symbol, ?class:ClassType, ?run:Method)
+
+_Binding_ReadGetter(?api, ?class, ?run) :-
+  BoundType(?api, ?class, "read"),
+  BindsIntoExistingValues(?api),
+  BindingAccessor(?class, "write", ?run).
+
+_Binding_ReadGetter(?api, ?class, ?run) :-
+  BoundType(?api, ?class, "read"),
+  BindingAccessor(?class, "write", ?run),
+  Method_ReturnType(?run, ?type),
+  ( basic.SubtypeOf(?type, "java.util.Collection") ; basic.SubtypeOf(?type, "java.util.Map") ).
+
+// Getters run on the "write" side for every type a binder reads, so the "read" side can
+// find them: a type bound for reading is a candidate for both.
+BindingAccessor(?class, "write", ?run) :-
+  BoundType(_, ?class, "read"),
+  Method_SimpleName(?method, ?name),
+  ( match("get.+", ?name) ; match("is.+", ?name) ),
+  ?name != "getClass",
+  Method_Arity(?method, 0),
+  !Method_ReturnType(?method, "void"),
+  Method_Modifier("public", ?method),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+// The declared type of each property ?api follows: a setter's parameter, a getter's result,
+// generic signature when the class file has one.
+.decl _Binding_PropertyDeclared(?api:symbol, ?class:ClassType, ?declared:symbol, ?direction:symbol)
+
+_Binding_PropertyDeclared(?api, ?class, ?declared, "read") :-
+  BoundType(?api, ?class, "read"),
+  BindingAccessor(?class, "read", ?run),
+  ( Method_SignatureParam(?run, 0, ?declared)
+  ; FormalParam(0, ?run, ?param), Var_Type(?param, ?declared) ).
+
+_Binding_PropertyDeclared(?api, ?class, ?declared, "read") :-
+  _Binding_ReadGetter(?api, ?class, ?run),
+  ( Method_SignatureReturn(?run, ?declared) ; Method_ReturnType(?run, ?declared) ).
+
+_Binding_PropertyDeclared(?api, ?class, ?declared, "write") :-
+  BoundType(?api, ?class, "write"),
+  BindingAccessor(?class, "write", ?run),
+  ( Method_SignatureReturn(?run, ?declared) ; Method_ReturnType(?run, ?declared) ).
+
+// The binder recurses into property types, for the same API and direction.
+BoundType(?api, ?property, ?direction) :-
+  _Binding_PropertyDeclared(?api, _, ?declared, ?direction),
+  _Binding_Class(?declared, ?direction, ?property).
+
+EntryPoint(?api, ?run) :-
+  BoundType(?api, ?class, ?direction),
+  BindingAccessor(?class, ?direction, ?run).
+
+EntryPoint(?api, ?run) :- _Binding_ReadGetter(?api, _, ?run).
+
+// Read: the binder creates the objects it binds with their public no-arg constructor
+// (roots the API creates elsewhere excepted).
+EntryPoint(?api, ?ctor) :-
+  BoundType(?api, ?class, "read"),
+  !BoundRootType(?api, ?class, "read"),
+  ConstructorOf(?ctor, ?class),
+  Method_Arity(?ctor, 0),
+  Method_Modifier("public", ?ctor).

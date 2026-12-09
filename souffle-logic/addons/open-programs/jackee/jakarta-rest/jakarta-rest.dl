@@ -273,6 +273,40 @@ InjectedParam("jakarta-rest", ?param) :-
   FormalParam(_, ?method, ?param),
   JakartaRest_ContextParam(?param).
 
+// The entity parameter: the one formal of a resource method bound to the request
+// body, recognised as the formal that no JAX-RS parameter annotation binds to another
+// request part (spec "Resource Method Parameters"). Other annotations (@Valid ...)
+// do not matter.
+.decl JakartaRest_BoundParam(?param:Var)
+
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("request-param", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("form-param", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("bean-param", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("suspended", ?ann), ParamCarries(?param, ?ann).
+JakartaRest_BoundParam(?param) :- JakartaRest_ContextParam(?param).
+
+// Jakarta: the entity a resource method reads is created by a MessageBodyReader (JSON-B,
+// Jackson, JAXB) and the entity it returns written by a MessageBodyWriter, through the
+// properties of the classes (core/databinding.dl). A returned Response carries an entity of
+// unknown type and binds nothing. Sub-resource locators have no entity.
+BoundDeclaredType("jakarta-rest", ?declared, "read") :-
+  JakartaRest_Resource(?class),
+  JakartaRest_Annotation("http-method", ?ann),
+  MethodCarries(?method, ?ann),
+  JakartaRest_ResourceMethod(?method),
+  MethodRunOn(?method, ?class, _),
+  FormalParam(?index, ?method, ?param),
+  !JakartaRest_BoundParam(?param),
+  ( Method_SignatureParam(?method, ?index, ?declared) ; Var_Type(?param, ?declared) ).
+
+BoundDeclaredType("jakarta-rest", ?declared, "write") :-
+  JakartaRest_Resource(?class),
+  JakartaRest_Annotation("http-method", ?ann),
+  MethodCarries(?method, ?ann),
+  JakartaRest_ResourceMethod(?method),
+  MethodRunOn(?method, ?class, _),
+  ( Method_SignatureReturn(?method, ?declared) ; Method_ReturnType(?method, ?declared) ).
+
 // Jakarta: provider interface methods on every concrete application implementation
 // (covers @Provider discovery as well as programmatic registration via Application.getClasses
 // or runtime register(new Filter())).
@@ -323,18 +357,6 @@ TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
 TaintSourceField("jakarta-rest", ?field) :-
   JakartaRest_Annotation("request-param", ?ann),
   FieldCarries(?field, ?ann).
-
-// The entity parameter: the one formal of a resource method bound to the request
-// body, recognised as the formal that no JAX-RS parameter annotation binds to another
-// request part (spec "Resource Method Parameters"). Other annotations (@Valid ...)
-// do not matter.
-.decl JakartaRest_BoundParam(?param:Var)
-
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("request-param", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("form-param", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("bean-param", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("suspended", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_ContextParam(?param).
 
 TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
   JakartaRest_ResourceMethod(?method),

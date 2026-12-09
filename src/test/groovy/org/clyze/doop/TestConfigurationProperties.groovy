@@ -49,21 +49,21 @@ class TestConfigurationProperties extends DoopSpec {
         !slot.containsKey('<app.Holder: app.ProdProperties prod>')
         !slot.containsKey('<app.Holder: app.other.OtherProperties other>')
         reachable.contains('<app.ShopProperties: void setName(java.lang.String)>')
+        // Nested binding: the binder creates the Items of the List<Item> property and reads and
+        // fills them through their accessors.
+        reachable.containsAll(['<app.Item: void <init>()>', '<app.Item: void setSku(java.lang.String)>', '<app.Item: java.lang.String getSku()>'])
     }
 
     // Not modelled yet: library auto-configurations (META-INF/spring/...AutoConfiguration.imports,
-    // with their conditions), binding of nested List<Item> elements, and @Resource by explicit
-    // name also offers app.App.
+    // with their conditions), and @Resource by explicit name also offers app.App.
     @PendingFeature
-    def "Test 142 (auto-configuration, nested binding, @Resource by name)"() {
+    def "Test 142 (auto-configuration, @Resource by name)"() {
         when:
         Analysis analysis = analyze()
         Map<String, Set<String>> slot = injected(analysis)
-        Set<String> reachable = new File("${analysis.database}/Reachable.csv").readLines() as Set
 
         then:
         slot['<org.example.autoconfig.LibAutoConfiguration: org.example.autoconfig.LibProperties properties>'] == ['org.example.autoconfig.LibProperties'] as Set
         slot['<app.Holder: java.lang.Object byName>'] == ['app.ShopProperties'] as Set
-        reachable.containsAll(['<app.Item: void setSku(java.lang.String)>', '<app.Item: java.lang.String getSku()>'])
     }
 }

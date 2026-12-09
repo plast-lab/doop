@@ -95,6 +95,7 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 // --- Patterns ---
 #include "registry.dl"
 #include "ioc.dl"
+#include "databinding.dl"
 
 
 

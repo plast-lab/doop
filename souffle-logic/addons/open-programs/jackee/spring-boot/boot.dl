@@ -234,7 +234,8 @@ SpringBoot_JavaBeanProperties(?class) :-
 //   - other @ConfigurationProperties classes without @ConstructorBinding that Spring
 //     creates (@Component beans), bound by ConfigurationPropertiesBindingPostProcessor;
 //   - the declared return class of @Bean @ConfigurationProperties methods of bean classes.
-// Nested objects reached through getters are not followed here.
+// Nested properties (an Item, the Items of a List<Item>) are bound by core/databinding.dl;
+// nested objects reached through a getter without a setter are not followed.
 .decl SpringBoot_SetterBound(?class:ClassType)
 
 SpringBoot_SetterBound(?class) :- SpringBoot_JavaBeanProperties(?class).
@@ -295,3 +296,10 @@ EntryPoint("spring-boot", ?run) :-
   !Method_Modifier("private", ?method),
   !Method_Modifier("protected", ?method),
   MethodRunOn(?method, ?class, ?run).
+
+// Their property types are bound too: Boot's JavaBeanBinder creates nested objects and the
+// elements of collection properties and calls their setters. Spring creates the roots.
+// JavaBeanBinder also reads every property through its getter first (BeanProperty.getValue,
+// to bind into an existing nested object), so the getters run too, nested ones included.
+BoundRootType("spring-boot", ?class, "read") :- SpringBoot_SetterBound(?class).
+BindsIntoExistingValues("spring-boot").
