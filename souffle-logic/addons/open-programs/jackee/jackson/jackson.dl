@@ -1,0 +1,87 @@
+// ==========================================================================
+// Jackson (com.fasterxml.jackson.databind) as the JSON binder of message bodies:
+//
+// Spring MVC's MappingJackson2HttpMessageConverter and the JAX-RS Jackson providers read
+// request bodies into and write response bodies from the types those APIs bind
+// (core/databinding.dl, BoundType). Besides the JavaBeans accessors the core already runs,
+// Jackson's annotations name more members (BeanDeserializerFactory, POJOPropertiesCollector):
+//   - read: a @JsonCreator constructor or static factory creates the object (instead of the
+//     no-arg constructor); @JsonSetter, @JsonProperty and @JsonAnySetter methods fill it;
+//   - write: @JsonGetter, @JsonProperty, @JsonAnyGetter and @JsonValue methods are read.
+// The declared types of those members are bound too, for the same direction.
+//
+// Gated on Jackson being in the program (ObjectMapper). Applies to the bodies of the APIs that
+// hand them to message converters (Jackson_BodyApi), not to Boot's binder.
+// Known limits: @JsonIgnore is not honoured (its accessor still runs); mix-ins, custom
+// (de)serializers registered in code and @JsonTypeInfo polymorphism are not modelled.
+// ==========================================================================
+
+Api("jackson").
+ApiFamily("jackson", "jackson").
+
+ContainerPresent("jackson") :- isClassType("com.fasterxml.jackson.databind.ObjectMapper").
+
+// The APIs whose bound types are message bodies Jackson may read or write.
+.decl Jackson_BodyApi(?api:symbol)
+Jackson_BodyApi("spring-web").
+Jackson_BodyApi("jakarta-rest").
+Jackson_BodyApi("jackson").
+
+.decl Jackson_Annotation(?role:symbol, ?annotation:Annotation)
+Jackson_Annotation("creator", "com.fasterxml.jackson.annotation.JsonCreator").
+Jackson_Annotation("read", "com.fasterxml.jackson.annotation.JsonSetter").
+Jackson_Annotation("read", "com.fasterxml.jackson.annotation.JsonProperty").
+Jackson_Annotation("read", "com.fasterxml.jackson.annotation.JsonAnySetter").
+Jackson_Annotation("write", "com.fasterxml.jackson.annotation.JsonGetter").
+Jackson_Annotation("write", "com.fasterxml.jackson.annotation.JsonProperty").
+Jackson_Annotation("write", "com.fasterxml.jackson.annotation.JsonAnyGetter").
+Jackson_Annotation("write", "com.fasterxml.jackson.annotation.JsonValue").
+
+.decl _Jackson_Bound(?class:ClassType, ?direction:symbol)
+_Jackson_Bound(?class, ?direction) :-
+  ContainerPresent("jackson"),
+  Jackson_BodyApi(?api),
+  BoundType(?api, ?class, ?direction).
+
+// Read: the @JsonCreator constructor or static factory of the class creates it.
+.decl Jackson_Creator(?class:ClassType, ?creator:Method)
+Jackson_Creator(?class, ?creator) :-
+  _Jackson_Bound(?class, "read"),
+  Jackson_Annotation("creator", ?ann),
+  Method_DeclaringType(?creator, ?class),
+  MethodCarries(?creator, ?ann),
+  ( ConstructorOf(?creator, ?class) ; Method_Modifier("static", ?creator) ).
+
+EntryPoint("jackson", ?creator) :- Jackson_Creator(_, ?creator).
+
+// Annotated accessors (any name, any visibility) running on the bound class.
+.decl Jackson_Accessor(?class:ClassType, ?direction:symbol, ?run:Method)
+Jackson_Accessor(?class, ?direction, ?run) :-
+  _Jackson_Bound(?class, ?direction),
+  Jackson_Annotation(?direction, ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method),
+  !ConstructorOf(?method, _),
+  MethodRunOn(?method, ?class, ?run).
+
+// A read accessor takes the value (setter: one parameter, any-setter: name and value).
+EntryPoint("jackson", ?run) :- Jackson_Accessor(_, "read", ?run), FormalParam(_, ?run, _).
+// A write accessor returns it.
+EntryPoint("jackson", ?run) :-
+  Jackson_Accessor(_, "write", ?run), Method_Arity(?run, 0), !Method_ReturnType(?run, "void").
+
+// Jackson recurses into the types of creator parameters and annotated properties.
+BoundDeclaredType("jackson", ?declared, "read") :-
+  Jackson_Creator(_, ?creator),
+  FormalParam(?index, ?creator, ?param),
+  ( Method_SignatureParam(?creator, ?index, ?declared) ; Var_Type(?param, ?declared) ).
+
+BoundDeclaredType("jackson", ?declared, "read") :-
+  Jackson_Accessor(_, "read", ?run),
+  FormalParam(?index, ?run, ?param),
+  ( Method_SignatureParam(?run, ?index, ?declared) ; Var_Type(?param, ?declared) ).
+
+BoundDeclaredType("jackson", ?declared, "write") :-
+  Jackson_Accessor(_, "write", ?run),
+  Method_Arity(?run, 0),
+  ( Method_SignatureReturn(?run, ?declared) ; Method_ReturnType(?run, ?declared) ).

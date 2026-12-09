@@ -29,6 +29,10 @@
 | `quarkus` | not included yet (gated on Quarkus classes; no test apps yet) |
 | `junit` | not included (test classes as entry points: opt-in) |
 
-Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions, JAXB/Jackson/MyBatis (need a data-binding
-module), service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
+Data binding (`core/databinding.dl`): APIs declare the types their binders read or write (Spring web bodies and forms,
+JAX-RS entities, Boot `@ConfigurationProperties`); the core follows nested and generic property types and runs the
+accessors. `jackson` adds Jackson's annotations (`@JsonCreator`, `@JsonProperty`, ...) for message bodies.
+
+Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions, JAXB and MyBatis (on the
+data-binding module), service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.
