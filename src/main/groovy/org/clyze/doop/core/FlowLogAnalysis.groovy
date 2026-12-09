@@ -14,14 +14,14 @@ class FlowLogAnalysis extends SouffleCompatibleAnalysis {
 
 	@Override
 	protected File compile(File analysisFile) {
-		String checksum = calcAnalysisFileChecksum(analysisFile)
+		String checksum = calcChecksum(analysisFile)
 		String flowLogBinaryName = getName() + "_" + checksum
 		File flowLogBinaryDir = determineGeneratedBinaryTargetDir()
-		File flowLogBinary = new File(flowLogBinaryDir, flowLogBinaryName)
+		File cacheFile = new File(flowLogBinaryDir, flowLogBinaryName)
 
-		if (flowLogBinary.exists()) {
-			log.debug "Using cached flowlog binary: ${flowLogBinary.canonicalPath}"
-			return flowLogBinary
+		if (cacheFile.exists()) {
+			log.info "Using cached analysis executable ${cacheFile.absolutePath}"
+			return cacheFile
 		}
 
 		File cargoTargetDir = determineCargoTargetDir()
@@ -39,26 +39,26 @@ class FlowLogAnalysis extends SouffleCompatibleAnalysis {
 				.writeTo(analysisFile)
 
 		File db = new File(outDir, 'database')
-		List<String> compilationCommandParts = List.of(
+		List<String> command = List.of(
 				options.FLOWLOG_COMPILER.value as String,
 				"-F", factsDir.canonicalPath,
 				"-D", db.canonicalPath,
-				"-o", flowLogBinary.canonicalPath,
+				"-o", cacheFile.canonicalPath,
 				"-B", flowLogBuildDir.canonicalPath,
 				"-T", cargoTargetDir.canonicalPath,
 				"--str-intern",
 				//"--check"
 				analysisFile.canonicalPath
 		)
-		log.debug "Compilation command ${compilationCommandParts.join(' ')}"
+		log.debug "Compilation command: ${command.join(' ')}"
 
 		File outFile = new File(outDir, "flowlog-compile.log")
 		outFile.createNewFile()
-		executor.executeWithRedirectedOutput(compilationCommandParts, outFile) {
+		executor.executeWithRedirectedOutput(command, outFile) {
 			log.debug it
 		}
-		log.debug "Compiled flowlog binary: ${flowLogBinary.canonicalPath}"
-		return flowLogBinary
+		log.debug "Compiled flowlog binary: ${cacheFile.canonicalPath}"
+		return cacheFile
 	}
 
 	@Override
@@ -81,24 +81,24 @@ class FlowLogAnalysis extends SouffleCompatibleAnalysis {
 		int workers = options.FLOWLOG_WORKERS.value as Integer ?: 4
 		File db = new File(outDir, 'database')
 
-		List<String> executionCommandParts = List.of(
+		List<String> command = List.of(
 				binary.canonicalPath,
 				"-F", factsDir.canonicalPath,
 				"-D", db.canonicalPath,
 				"-w", workers.toString()
 		)
-		log.debug "Execution command ${executionCommandParts.join(' ')}"
+		log.debug "Execution command: ${command.join(' ')}"
 
 		File outFile = new File(outDir, "flowlog-run.log")
 		outFile.createNewFile()
 		executor.enableMonitor(monitorInterval, monitorClosure)
-				.executeWithRedirectedOutput(executionCommandParts, outFile) {
+				.executeWithRedirectedOutput(command, outFile) {
 					log.debug it
 				}
 				.disableMonitor()
 	}
 
-	protected String calcAnalysisFileChecksum(File analysisFile) {
+	protected String calcChecksum(File analysisFile) {
 		return CheckSum.checksum(analysisFile, DoopAnalysisFactory.HASH_ALGO)
 	}
 
