@@ -320,6 +320,54 @@ NoMockSeedVar(?p) :-
 PreciselyMockedVar(?p) :- EntryPoint(_, ?b), BridgeTarget(?b, _), FormalParam(_, ?b, ?p).
 NoMockSeedVar(?p) :- EntryPoint(_, ?b), BridgeTarget(?b, _), FormalParam(_, ?b, ?p).
 
+// Interception: values of the intercepted call, which runs through a proxy and reflection.
+// Arguments of the target (what its parameters hold), of the interceptor parameter's type.
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  InterceptsArgument(_, ?i, ?k, ?t, ?ak), FormalParam(?k, ?i, ?p),
+  FormalParam(?ak, ?t, ?tp), mainAnalysis.VarPointsTo(_, ?v, _, ?tp),
+  Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// The target's results, to a parameter or to the proceed calls inside the interceptor.
+.decl _E_TargetResult(?t:Method, ?v:Value)
+_E_TargetResult(?t, ?v) :-
+  ( Intercepts(_, _, ?t) ; InterceptsResult(_, _, _, ?t) ),
+  ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?v, _, ?rv).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  InterceptsResult(_, ?i, ?k, ?t), FormalParam(?k, ?i, ?p),
+  _E_TargetResult(?t, ?v),
+  Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// proceed() runs the rest of the chain: the target, or another interceptor of the same target that
+// replaces its result (two @Around advices: the outer one's proceed() returns the inner one's result).
+.decl _E_ProceedResult(?i:Method, ?v:Value)
+_E_ProceedResult(?i, ?v) :- Intercepts(_, ?i, ?t), _E_TargetResult(?t, ?v).
+_E_ProceedResult(?i, ?v) :-
+  Intercepts(_, ?i, ?t), Intercepts(_, ?i2, ?t), ?i2 != ?i, InterceptorResultReplaces(_, ?i2),
+  ReturnVar(?rv, ?i2), mainAnalysis.VarPointsTo(_, ?v, _, ?rv).
+.decl _E_ProceedCall(?invo:MethodInvocation, ?i:Method)
+_E_ProceedCall(?invo, ?i) :-
+  Intercepts(?api, ?i, _), InterceptionProceed(?api, ?pm),
+  MethodInvocation_Method(?invo, ?pm), Instruction_Method(?invo, ?i).
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r) :-
+  _E_ProceedCall(?invo, ?i), AssignReturnValue(?invo, ?r),
+  _E_ProceedResult(?i, ?v),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// Its result comes only from the model: the join point implementation's own proceed() (run on a
+// mock with no chain behind it) would return null. Static facts only, so no stratification cycle.
+mainAnalysis.ModelledReturn(?invo) :- _E_ProceedCall(?invo, _).
+// The interceptor's results at the call sites of the target, of the call's declared type.
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r) :-
+  InterceptorResultReplaces(_, ?i), Intercepts(_, ?i, ?t),
+  mainAnalysis.CallGraphEdge(_, ?invo, _, ?t), AssignReturnValue(?invo, ?r),
+  ReturnVar(?rv, ?i), mainAnalysis.VarPointsTo(_, ?v, _, ?rv),
+  Var_Type(?r, ?rt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?rt),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// Bound parameters hold exactly the call's values: no mocks.
+PreciselyMockedVar(?p) :- InterceptsArgument(_, ?i, ?k, _, _), FormalParam(?k, ?i, ?p).
+NoMockSeedVar(?p) :- InterceptsArgument(_, ?i, ?k, _, _), FormalParam(?k, ?i, ?p).
+PreciselyMockedVar(?p) :- InterceptsResult(_, ?i, ?k, _), FormalParam(?k, ?i, ?p).
+NoMockSeedVar(?p) :- InterceptsResult(_, ?i, ?k, _), FormalParam(?k, ?i, ?p).
+
 // A method the container generates returns a bean's objects at its call sites (@Lookup).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
   GeneratedMethodReturns(?api, ?m, ?b),

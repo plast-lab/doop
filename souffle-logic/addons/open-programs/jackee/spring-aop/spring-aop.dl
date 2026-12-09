@@ -29,6 +29,7 @@ SpringAop_Annotation("advice", "org.aspectj.lang.annotation.After").
 SpringAop_Annotation("advice", "org.aspectj.lang.annotation.Around").
 SpringAop_Annotation("advice", "org.aspectj.lang.annotation.AfterReturning").
 SpringAop_Annotation("advice", "org.aspectj.lang.annotation.AfterThrowing").
+SpringAop_Annotation("pointcut", "org.aspectj.lang.annotation.Pointcut").
 
 
 
@@ -67,23 +68,510 @@ SpringAop_AspectBean(?class) :-
 
 
 // --------------------------------------------------------------------------
-// 3. Phase 2 (IoC outputs)
+// 3. Pointcut expressions: structure
 // --------------------------------------------------------------------------
-// Advice methods of aspect beans are entry points; instance advice runs on the aspect bean's
-// objects (spring-aop runs in spring's family). Pointcuts are not matched yet: an advice counts
-// as running if its aspect is applied at all.
+// Spring parses an advice's pointcut with AspectJ's weaver at run time and calls the advice
+// reflectively through a proxy, so no program code connects a bean method to its advice; the
+// matching is modelled here, from the expression strings (annotation values).
+//
+// Supported: && and || (with parentheses), execution(...), within(...), args(...) (with binding
+// of advice parameters by name), @annotation(...), @within(...), @target(...), this(...),
+// target(...), and references to @Pointcut methods (pc(), t.Pcs.pc()). Anything else matches
+// every method (!X, bean(...), unknown designators, generic type patterns), which keeps the
+// model sound: an advice may then run where it never does, never the reverse.
+//
+// All string relations below depend only on the expression strings, never on the matching, so
+// they may use negation; the matching (section 4) is positive recursion over them.
+
+// Expression strings: the values of advice and @Pointcut annotations.
+.decl _SpringAop_ExprOf(?method:Method, ?role:symbol, ?expr:symbol)
+// Advice of aspect beans only (library aspects that are no beans never run); all @Pointcut
+// methods, which advice may name.
+_SpringAop_ExprOf(?method, "advice", ?expr) :-
+  SpringAop_AspectBean(?aspect), basic.SubtypeOf(?aspect, ?decl), Method_DeclaringType(?method, ?decl),
+  SpringAop_Annotation("advice", ?ann),
+  MethodAnnotationValue(?method, ?ann, ?element, -1, "string", ?expr, _),
+  ( ?element = "value" ; ?element = "pointcut" ),
+  ?expr != "".
+_SpringAop_ExprOf(?method, "pointcut", ?expr) :-
+  SpringAop_Annotation("pointcut", ?ann),
+  MethodAnnotationValue(?method, ?ann, "value", -1, "string", ?expr, _),
+  ?expr != "".
+
+.decl _Aop_Src(?s:symbol)
+_Aop_Src(?s) :- _SpringAop_ExprOf(_, _, ?s).
+
+// Characters and parenthesis depth (before position ?i; ?i = strlen for the end).
+.decl _Aop_Char(?s:symbol, ?i:number, ?c:symbol)
+_Aop_Char(?s, 0, ?c) :- _Aop_Src(?s), strlen(?s) > 0, ?c = substr(?s, 0, 1).
+_Aop_Char(?s, ?j, ?c) :- _Aop_Char(?s, ?i, _), ?j = ?i + 1, ?j < strlen(?s), ?c = substr(?s, ?j, 1).
+
+.decl _Aop_Depth(?s:symbol, ?i:number, ?d:number)
+_Aop_Depth(?s, 0, 0) :- _Aop_Src(?s).
+_Aop_Depth(?s, ?i + 1, ?d + 1) :- _Aop_Depth(?s, ?i, ?d), _Aop_Char(?s, ?i, "(").
+_Aop_Depth(?s, ?i + 1, ?d - 1) :- _Aop_Depth(?s, ?i, ?d), _Aop_Char(?s, ?i, ")").
+_Aop_Depth(?s, ?i + 1, ?d) :- _Aop_Depth(?s, ?i, ?d), _Aop_Char(?s, ?i, ?c), ?c != "(", ?c != ")".
+
+// Groups: the whole string and the inside of each pair of parentheses, as ranges [?a, ?b).
+// A ")" at ?j closes the last "(" before it opened at the same depth.
+.decl _Aop_Close(?s:symbol, ?open:number, ?close:number)
+_Aop_Close(?s, ?i, ?j) :-
+  _Aop_Char(?s, ?j, ")"), _Aop_Depth(?s, ?j, ?d1), ?d = ?d1 - 1,
+  _Aop_Char(?s, ?i, "("), _Aop_Depth(?s, ?i, ?d), ?i < ?j,
+  !_Aop_OpenBetween(?s, ?i, ?j, ?d).
+.decl _Aop_OpenBetween(?s:symbol, ?i:number, ?j:number, ?d:number)
+_Aop_OpenBetween(?s, ?i, ?j, ?d) :-
+  _Aop_Char(?s, ?j, ")"), _Aop_Depth(?s, ?j, ?d1), ?d = ?d1 - 1,
+  _Aop_Char(?s, ?i, "("), _Aop_Depth(?s, ?i, ?d), ?i < ?j,
+  _Aop_Char(?s, ?k, "("), _Aop_Depth(?s, ?k, ?d), ?i < ?k, ?k < ?j.
+
+.decl _Aop_Group(?s:symbol, ?a:number, ?b:number, ?d:number)
+_Aop_Group(?s, 0, strlen(?s), 0) :- _Aop_Src(?s).
+_Aop_Group(?s, ?i + 1, ?j, ?d + 1) :- _Aop_Close(?s, ?i, ?j), _Aop_Depth(?s, ?i, ?d).
+
+// The first non-space position at or after ?i, and the position just after the last
+// non-space before ?i (both within the string).
+.decl _Aop_NextNS(?s:symbol, ?i:number, ?j:number)
+_Aop_NextNS(?s, ?i, ?i) :- _Aop_Char(?s, ?i, ?c), ?c != " ".
+_Aop_NextNS(?s, ?i, ?j) :- _Aop_Char(?s, ?i, " "), _Aop_NextNS(?s, ?i + 1, ?j).
+.decl _Aop_EndNS(?s:symbol, ?i:number, ?j:number)
+_Aop_EndNS(?s, ?i, ?i) :- _Aop_Char(?s, ?k, ?c), ?c != " ", ?i = ?k + 1.
+_Aop_EndNS(?s, ?i, ?j) :- _Aop_Char(?s, ?k, " "), ?i = ?k + 1, _Aop_EndNS(?s, ?k, ?j).
+
+// A range [?a, ?b) trimmed is [?ta, ?tb) with _Aop_NextNS(?s, ?a, ?ta), _Aop_EndNS(?s, ?b, ?tb),
+// ?ta < ?tb (written out where used, so that no relation depends on the ranges it trims).
+
+// The first top-level operator ("&&" or "||") at or after ?i at depth ?d.
+.decl _Aop_NextOp(?s:symbol, ?op:symbol, ?d:number, ?i:number, ?p:number)
+_Aop_NextOp(?s, ?op, ?d, ?i, ?i) :-
+  _Aop_Depth(?s, ?i, ?d), ?i + 1 < strlen(?s), ?op = substr(?s, ?i, 2), ( ?op = "&&" ; ?op = "||" ).
+_Aop_NextOp(?s, ?op, ?d, ?i, ?p) :-
+  _Aop_NextOp(?s, ?op, ?d, ?i + 1, ?p), _Aop_Depth(?s, ?i, ?di),
+  ( substr(?s, ?i, 2) != ?op ; ?di != ?d ).
+
+// Disjuncts of a group: ranges between its top-level "||".
+.decl _Aop_HasOr(?s:symbol, ?a:number, ?b:number)
+_Aop_HasOr(?s, ?a, ?b) :- _Aop_Group(?s, ?a, ?b, ?d), _Aop_NextOp(?s, "||", ?d, ?a, ?p), ?p < ?b.
+.decl _Aop_Disjunct(?s:symbol, ?ga:number, ?gb:number, ?x:number, ?y:number)
+_Aop_Disjunct(?s, ?a, ?b, ?a, ?y) :-
+  _Aop_Group(?s, ?a, ?b, ?d), _Aop_NextOp(?s, "||", ?d, ?a, ?y), ?y < ?b.
+_Aop_Disjunct(?s, ?a, ?b, ?a, ?b) :-
+  _Aop_Group(?s, ?a, ?b, _), !_Aop_HasOr(?s, ?a, ?b).
+_Aop_Disjunct(?s, ?a, ?b, ?y + 2, ?z) :-
+  _Aop_Disjunct(?s, ?a, ?b, _, ?y), ?y < ?b, _Aop_Group(?s, ?a, ?b, ?d),
+  _Aop_NextOp(?s, "||", ?d, ?y + 2, ?z), ?z < ?b.
+_Aop_Disjunct(?s, ?a, ?b, ?y + 2, ?b) :-
+  _Aop_Disjunct(?s, ?a, ?b, _, ?y), ?y < ?b, _Aop_Group(?s, ?a, ?b, ?d),
+  !_Aop_OrAfter(?s, ?a, ?b, ?d, ?y + 2).
+.decl _Aop_OrAfter(?s:symbol, ?a:number, ?b:number, ?d:number, ?x:number)
+_Aop_OrAfter(?s, ?a, ?b, ?d, ?x) :-
+  _Aop_Group(?s, ?a, ?b, ?d), _Aop_Char(?s, ?x, _), _Aop_NextOp(?s, "||", ?d, ?x, ?z), ?z < ?b.
+
+// Conjuncts of a disjunct, numbered from 0: ranges between its top-level "&&".
+.decl _Aop_Conj(?s:symbol, ?x:number, ?y:number, ?k:number, ?ca:number, ?cb:number)
+.decl _Aop_AndIn(?s:symbol, ?x:number, ?y:number, ?d:number, ?from:number, ?p:number)
+_Aop_AndIn(?s, ?x, ?y, ?d, ?f, ?p) :-
+  _Aop_Disjunct(?s, ?ga, _, ?x, ?y), _Aop_Group(?s, ?ga, _, ?d),
+  _Aop_Char(?s, ?f, _), ?x <= ?f, ?f < ?y,
+  _Aop_NextOp(?s, "&&", ?d, ?f, ?p), ?p < ?y.
+_Aop_Conj(?s, ?x, ?y, 0, ?x, ?p) :-
+  _Aop_AndIn(?s, ?x, ?y, _, ?x, ?p).
+_Aop_Conj(?s, ?x, ?y, 0, ?x, ?y) :-
+  _Aop_Disjunct(?s, _, _, ?x, ?y), !_Aop_AndIn(?s, ?x, ?y, _, ?x, _).
+_Aop_Conj(?s, ?x, ?y, ?k + 1, ?e + 2, ?p) :-
+  _Aop_Conj(?s, ?x, ?y, ?k, _, ?e), ?e < ?y, _Aop_AndIn(?s, ?x, ?y, _, ?e + 2, ?p).
+_Aop_Conj(?s, ?x, ?y, ?k + 1, ?e + 2, ?y) :-
+  _Aop_Conj(?s, ?x, ?y, ?k, _, ?e), ?e < ?y, !_Aop_AndIn(?s, ?x, ?y, _, ?e + 2, _).
+.decl _Aop_ConjLast(?s:symbol, ?x:number, ?y:number, ?k:number)
+_Aop_ConjLast(?s, ?x, ?y, ?k) :- _Aop_Conj(?s, ?x, ?y, ?k, _, ?y).
+
+// Atoms: a trimmed conjunct. ?open is its first "(" (or -1), ?name the text before it.
+.decl _Aop_FirstOpen(?s:symbol, ?i:number, ?p:number)
+_Aop_FirstOpen(?s, ?i, ?i) :- _Aop_Char(?s, ?i, "(").
+_Aop_FirstOpen(?s, ?i, ?p) :- _Aop_Char(?s, ?i, ?c), ?c != "(", _Aop_FirstOpen(?s, ?i + 1, ?p).
+
+.decl _Aop_Atom(?s:symbol, ?ca:number, ?cb:number, ?ta:number, ?tb:number)
+_Aop_Atom(?s, ?ca, ?cb, ?ta, ?tb) :-
+  _Aop_Conj(?s, _, _, _, ?ca, ?cb), _Aop_NextNS(?s, ?ca, ?ta), _Aop_EndNS(?s, ?cb, ?tb), ?ta < ?tb.
+
+// Kind of an atom: "group" (a parenthesized expression), "call" (NAME(args)), "true" (other).
+.decl _Aop_AtomGroup(?s:symbol, ?ta:number, ?tb:number, ?ga:number, ?gb:number)
+_Aop_AtomGroup(?s, ?ta, ?tb, ?ta + 1, ?tb - 1) :-
+  _Aop_Atom(?s, _, _, ?ta, ?tb), _Aop_Close(?s, ?ta, ?tb - 1).
+.decl _Aop_AtomCall(?s:symbol, ?ta:number, ?tb:number, ?name:symbol, ?aa:number, ?ab:number)
+_Aop_AtomCall(?s, ?ta, ?tb, ?name, ?o + 1, ?c) :-
+  _Aop_Atom(?s, _, _, ?ta, ?tb), _Aop_FirstOpen(?s, ?ta, ?o), ?ta < ?o, ?o < ?tb,
+  _Aop_Close(?s, ?o, ?c), ?c = ?tb - 1,
+  _Aop_EndNS(?s, ?o, ?nb), ?nb > ?ta, ?name = substr(?s, ?ta, ?nb - ?ta),
+  substr(?s, ?ta, 1) != "!".
+.decl _Aop_AtomTrue(?s:symbol, ?ta:number, ?tb:number)
+_Aop_AtomTrue(?s, ?ta, ?tb) :-
+  _Aop_Atom(?s, _, _, ?ta, ?tb),
+  !_Aop_AtomGroup(?s, ?ta, ?tb, _, _),
+  !_Aop_KnownCall(?s, ?ta, ?tb).
+.decl _Aop_KnownCall(?s:symbol, ?ta:number, ?tb:number)
+_Aop_KnownCall(?s, ?ta, ?tb) :-
+  _Aop_AtomCall(?s, ?ta, ?tb, ?name, _, _),
+  ( ?name = "execution" ; ?name = "within" ; ?name = "args" ; ?name = "@annotation" ;
+    ?name = "@within" ; ?name = "@target" ; ?name = "this" ; ?name = "target" ;
+    _Aop_NamedRef(?s, ?ta, ?tb, _) ).
+
+// A reference to a @Pointcut method: NAME() or TYPE.NAME(), resolved by simple name and, when
+// qualified, by the end of the declaring type's name (any type the reference may denote).
+.decl _Aop_NamedRef(?s:symbol, ?ta:number, ?tb:number, ?target:symbol)
+_Aop_NamedRef(?s, ?ta, ?tb, ?expr) :-
+  _Aop_AtomCall(?s, ?ta, ?tb, ?name, _, _),
+  ?name != "execution", ?name != "within", ?name != "args", ?name != "@annotation",
+  ?name != "@within", ?name != "@target", ?name != "this", ?name != "target", ?name != "bean",
+  !contains(".", ?name),
+  _SpringAop_ExprOf(?pm, "pointcut", ?expr), Method_SimpleName(?pm, ?name).
+_Aop_NamedRef(?s, ?ta, ?tb, ?expr) :-
+  _Aop_AtomCall(?s, ?ta, ?tb, ?name, _, _),
+  contains(".", ?name),
+  _SpringAop_ExprOf(?pm, "pointcut", ?expr), Method_SimpleName(?pm, ?simple),
+  ?n = strlen(?name), ?k = strlen(?simple), ?n > ?k + 1,
+  substr(?name, ?n - ?k, ?k) = ?simple, substr(?name, ?n - ?k - 1, 1) = ".",
+  ?qual = substr(?name, 0, ?n - ?k - 1),
+  Method_DeclaringType(?pm, ?decl), strlen(?decl) >= strlen(?qual),
+  substr(?decl, strlen(?decl) - strlen(?qual), strlen(?qual)) = ?qual.
+
+// Comma-separated items of an argument list [?a, ?b) (args(...), execution's parameters),
+// numbered from 0, trimmed; an empty list has none.
+.decl _Aop_List(?s:symbol, ?a:number, ?b:number)
+.decl _Aop_CommaIn(?s:symbol, ?a:number, ?b:number, ?from:number, ?p:number)
+.decl _Aop_NextComma(?s:symbol, ?i:number, ?p:number)
+_Aop_NextComma(?s, ?i, ?i) :- _Aop_Char(?s, ?i, ",").
+_Aop_NextComma(?s, ?i, ?p) :- _Aop_Char(?s, ?i, ?c), ?c != ",", _Aop_NextComma(?s, ?i + 1, ?p).
+_Aop_CommaIn(?s, ?a, ?b, ?f, ?p) :-
+  _Aop_List(?s, ?a, ?b), _Aop_Char(?s, ?f, _), ?a <= ?f, ?f < ?b,
+  _Aop_NextComma(?s, ?f, ?p), ?p < ?b.
+.decl _Aop_ItemRaw(?s:symbol, ?a:number, ?b:number, ?k:number, ?ia:number, ?ib:number)
+_Aop_ItemRaw(?s, ?a, ?b, 0, ?a, ?p) :- _Aop_CommaIn(?s, ?a, ?b, ?a, ?p).
+_Aop_ItemRaw(?s, ?a, ?b, 0, ?a, ?b) :-
+  _Aop_List(?s, ?a, ?b), !_Aop_CommaIn(?s, ?a, ?b, ?a, _),
+  _Aop_NextNS(?s, ?a, ?t), ?t < ?b.
+_Aop_ItemRaw(?s, ?a, ?b, ?k + 1, ?e + 1, ?p) :-
+  _Aop_ItemRaw(?s, ?a, ?b, ?k, _, ?e), ?e < ?b, _Aop_CommaIn(?s, ?a, ?b, ?e + 1, ?p).
+_Aop_ItemRaw(?s, ?a, ?b, ?k + 1, ?e + 1, ?b) :-
+  _Aop_ItemRaw(?s, ?a, ?b, ?k, _, ?e), ?e < ?b, !_Aop_CommaIn(?s, ?a, ?b, ?e + 1, _).
+.decl _Aop_Item(?s:symbol, ?a:number, ?b:number, ?k:number, ?text:symbol)
+_Aop_Item(?s, ?a, ?b, ?k, ?t) :-
+  _Aop_ItemRaw(?s, ?a, ?b, ?k, ?ia, ?ib), _Aop_NextNS(?s, ?ia, ?ta), _Aop_EndNS(?s, ?ib, ?tb), ?ta < ?tb,
+  ?t = substr(?s, ?ta, ?tb - ?ta).
+.decl _Aop_ItemCount(?s:symbol, ?a:number, ?b:number, ?n:number)
+_Aop_ItemCount(?s, ?a, ?b, ?k + 1) :- _Aop_ItemRaw(?s, ?a, ?b, ?k, _, ?b).
+_Aop_ItemCount(?s, ?a, ?b, 0) :- _Aop_List(?s, ?a, ?b), !_Aop_ItemRaw(?s, ?a, ?b, _, _, _).
+
+// execution(MODIFIERS RET DECL.NAME(PARAMS) THROWS): ?ret, ?decl ("*" when absent), ?name, the
+// parameter list's range, and an annotation the method must carry ("" for none).
+.decl _Aop_Exec(?s:symbol, ?ta:number, ?tb:number, ?ret:symbol, ?decl:symbol, ?name:symbol, ?pa:number, ?pb:number, ?ann:symbol)
+.decl _Aop_ExecHead(?s:symbol, ?ta:number, ?tb:number, ?ha:number, ?hb:number, ?pa:number, ?pb:number)
+_Aop_ExecHead(?s, ?ta, ?tb, ?ha, ?hb, ?o + 1, ?c) :-
+  _Aop_AtomCall(?s, ?ta, ?tb, "execution", ?aa, ?ab), _Aop_FirstOpen(?s, ?aa, ?o), ?o < ?ab,
+  _Aop_Close(?s, ?o, ?c), _Aop_NextNS(?s, ?aa, ?ha), _Aop_EndNS(?s, ?o, ?hb), ?ha < ?hb.
+_Aop_List(?s, ?pa, ?pb) :- _Aop_ExecHead(?s, _, _, _, _, ?pa, ?pb).
+// the last space of the head separates the name token; the one before it the return type
+.decl _Aop_LastSpace(?s:symbol, ?i:number, ?p:number)
+_Aop_LastSpace(?s, ?i, ?k) :- _Aop_Char(?s, ?k, " "), ?i = ?k + 1.
+_Aop_LastSpace(?s, ?i, ?p) :- _Aop_Char(?s, ?k, ?c), ?c != " ", ?i = ?k + 1, _Aop_LastSpace(?s, ?k, ?p).
+.decl _Aop_ExecTokens(?s:symbol, ?ta:number, ?tb:number, ?ha:number, ?ra:number, ?rb:number, ?na:number, ?nb:number)
+_Aop_ExecTokens(?s, ?ta, ?tb, ?ha, ?ra, ?rb, ?ls + 1, ?hb) :-
+  _Aop_ExecHead(?s, ?ta, ?tb, ?ha, ?hb, _, _),
+  _Aop_LastSpace(?s, ?hb, ?ls), ?ls >= ?ha,
+  _Aop_EndNS(?s, ?ls, ?rb), ?rb > ?ha,
+  _Aop_LastSpace(?s, ?rb, ?rs), ?rs >= ?ha, ?ra = ?rs + 1.
+_Aop_ExecTokens(?s, ?ta, ?tb, ?ha, ?ha, ?rb, ?ls + 1, ?hb) :-
+  _Aop_ExecHead(?s, ?ta, ?tb, ?ha, ?hb, _, _),
+  _Aop_LastSpace(?s, ?hb, ?ls), ?ls >= ?ha,
+  _Aop_EndNS(?s, ?ls, ?rb), ?rb > ?ha,
+  !_Aop_SpaceIn(?s, ?ha, ?rb).
+.decl _Aop_SpaceIn(?s:symbol, ?a:number, ?b:number)
+_Aop_SpaceIn(?s, ?a, ?b) :-
+  _Aop_ExecHead(?s, _, _, ?a, ?hb, _, _), _Aop_LastSpace(?s, ?hb, ?ls), _Aop_EndNS(?s, ?ls, ?b),
+  _Aop_LastSpace(?s, ?b, ?p), ?p >= ?a.
+// the last "." of the name token separates the declaring type pattern
+.decl _Aop_LastDot(?s:symbol, ?i:number, ?p:number)
+_Aop_LastDot(?s, ?i, ?k) :- _Aop_Char(?s, ?k, "."), ?i = ?k + 1.
+_Aop_LastDot(?s, ?i, ?p) :- _Aop_Char(?s, ?k, ?c), ?c != ".", ?i = ?k + 1, _Aop_LastDot(?s, ?k, ?p).
+.decl _Aop_ExecName(?s:symbol, ?ta:number, ?tb:number, ?decl:symbol, ?name:symbol)
+_Aop_ExecName(?s, ?ta, ?tb, ?decl, ?name) :-
+  _Aop_ExecTokens(?s, ?ta, ?tb, _, _, _, ?na, ?nb),
+  _Aop_LastDot(?s, ?nb, ?d), ?d >= ?na,
+  ?decl = substr(?s, ?na, ?d - ?na), ?name = substr(?s, ?d + 1, ?nb - ?d - 1).
+_Aop_ExecName(?s, ?ta, ?tb, "*", ?name) :-
+  _Aop_ExecTokens(?s, ?ta, ?tb, _, _, _, ?na, ?nb),
+  !_Aop_DotIn(?s, ?na, ?nb), ?name = substr(?s, ?na, ?nb - ?na).
+.decl _Aop_DotIn(?s:symbol, ?a:number, ?b:number)
+_Aop_DotIn(?s, ?a, ?b) :- _Aop_ExecTokens(?s, _, _, _, _, _, ?a, ?b), _Aop_LastDot(?s, ?b, ?d), ?d >= ?a.
+.decl _Aop_ExecAnn(?s:symbol, ?ta:number, ?tb:number, ?ann:symbol)
+_Aop_ExecAnn(?s, ?ta, ?tb, ?ann) :-
+  _Aop_ExecTokens(?s, ?ta, ?tb, ?ha, ?ra, _, _, _),
+  _Aop_Char(?s, ?at, "@"), ?ha <= ?at, ?at < ?ra,
+  _Aop_NextSpaceOrEnd(?s, ?at, ?ra, ?e), ?ann = substr(?s, ?at + 1, ?e - ?at - 1).
+.decl _Aop_NextSpaceOrEnd(?s:symbol, ?i:number, ?lim:number, ?p:number)
+_Aop_NextSpaceOrEnd(?s, ?i, ?lim, ?i) :-
+  _Aop_ExecTokens(?s, _, _, _, ?lim, _, _, _), _Aop_Char(?s, ?i, " "), ?i < ?lim.
+_Aop_NextSpaceOrEnd(?s, ?i, ?lim, ?lim) :-
+  _Aop_ExecTokens(?s, _, _, _, ?lim, _, _, _), ?i = ?lim.
+_Aop_NextSpaceOrEnd(?s, ?i, ?lim, ?p) :-
+  _Aop_NextSpaceOrEnd(?s, ?i + 1, ?lim, ?p), _Aop_Char(?s, ?i, ?c), ?c != " ", ?i < ?lim.
+_Aop_Exec(?s, ?ta, ?tb, ?ret, ?decl, ?name, ?pa, ?pb, ?ann) :-
+  _Aop_ExecHead(?s, ?ta, ?tb, _, _, ?pa, ?pb),
+  _Aop_ExecTokens(?s, ?ta, ?tb, _, ?ra, ?rb, _, _), ?ret = substr(?s, ?ra, ?rb - ?ra),
+  _Aop_ExecName(?s, ?ta, ?tb, ?decl, ?name),
+  ( _Aop_ExecAnn(?s, ?ta, ?tb, ?ann) ; ( !_Aop_ExecAnn(?s, ?ta, ?tb, _), ?ann = "" ) ).
+
+// args(...), and the single pattern of the other designators.
+_Aop_List(?s, ?aa, ?ab) :- _Aop_AtomCall(?s, _, _, "args", ?aa, ?ab).
+.decl _Aop_AtomArg(?s:symbol, ?ta:number, ?tb:number, ?name:symbol, ?pat:symbol)
+_Aop_AtomArg(?s, ?ta, ?tb, ?name, ?pat) :-
+  _Aop_AtomCall(?s, ?ta, ?tb, ?name, ?aa, ?ab),
+  ( ?name = "within" ; ?name = "@annotation" ; ?name = "@within" ; ?name = "@target" ; ?name = "this" ; ?name = "target" ),
+  _Aop_NextNS(?s, ?aa, ?pa), _Aop_EndNS(?s, ?ab, ?pb), ?pa < ?pb, ?pat = substr(?s, ?pa, ?pb - ?pa).
+
+
+
+
+// --------------------------------------------------------------------------
+// 4. Type patterns as regular expressions
+// --------------------------------------------------------------------------
+// AspectJ type and name patterns, over Doop's type names (nested classes with "$"):
+//   "*" alone: any type; in a name, "*" any characters but "."; ".." in a name: any package
+//   levels; a name with neither "." nor "*" is a simple name (as imports would resolve it: any
+//   package); a trailing "+" (subtypes) is handled by the reader; generic patterns ("<") match
+//   any type. No regular expression covers a comma, so parameter lists can be matched with
+//   one expression (Method_ParamTypes is comma-separated).
+
+.decl _Aop_Pattern(?p:symbol)
+_Aop_Pattern(?p) :- _Aop_Exec(_, _, _, ?p, _, _, _, _, _).
+_Aop_Pattern(?p) :- _Aop_Exec(_, _, _, _, ?p, _, _, _, _).
+_Aop_Pattern(?p) :- _Aop_Exec(_, _, _, _, _, ?p, _, _, _).
+_Aop_Pattern(?p) :- _Aop_Exec(_, _, _, _, _, _, _, _, ?p), ?p != "".
+_Aop_Pattern(?p) :- _Aop_Item(_, _, _, _, ?p).
+_Aop_Pattern(?p) :- _Aop_AtomArg(_, _, _, _, ?p).
+
+// pattern without a trailing "+"
+.decl _Aop_Base(?p:symbol, ?base:symbol, ?subtypes:number)
+_Aop_Base(?p, substr(?p, 0, strlen(?p) - 1), 1) :- _Aop_Pattern(?p), strlen(?p) > 1, substr(?p, strlen(?p) - 1, 1) = "+".
+_Aop_Base(?p, ?p, 0) :- _Aop_Pattern(?p), ( strlen(?p) <= 1 ; substr(?p, strlen(?p) - 1, 1) != "+" ).
+
+// character-by-character translation of a base pattern
+.decl _Aop_Tr(?p:symbol, ?i:number, ?re:symbol)
+_Aop_Tr(?b, 0, "") :- _Aop_Base(_, ?b, _).
+_Aop_Tr(?b, ?i + 2, cat(?re, "[.$]([^,]*[.$])?")) :-
+  _Aop_Tr(?b, ?i, ?re), ?i + 1 < strlen(?b), substr(?b, ?i, 2) = "..".
+_Aop_Tr(?b, ?i + 1, cat(?re, ?x)) :-
+  _Aop_Tr(?b, ?i, ?re), ?i < strlen(?b), ?c = substr(?b, ?i, 1),
+  ( ?i + 1 >= strlen(?b) ; substr(?b, ?i, 2) != ".." ),
+  ( ?c = "*", ?x = "[^.,]*" ;
+    ?c = ".", ?x = "[.$]" ;
+    ?c = "$", ?x = "[.$]" ;
+    ?c != "*", ?c != ".", ?c != "$", match("[A-Za-z0-9_]", ?c), ?x = ?c ;
+    !match("[A-Za-z0-9_*.$]", ?c), ?x = "." ).
+
+.decl _Aop_TypeRe(?p:symbol, ?re:symbol, ?subtypes:number)
+_Aop_TypeRe(?p, "[^,]*", ?st) :- _Aop_Base(?p, ?b, ?st), ( ?b = "*" ; contains("<", ?b) ).
+_Aop_TypeRe(?p, ?re, ?st) :-
+  _Aop_Base(?p, ?b, ?st), ?b != "*", !contains("<", ?b),
+  ( contains(".", ?b) ; contains("*", ?b) ),
+  _Aop_Tr(?b, strlen(?b), ?re).
+_Aop_TypeRe(?p, cat("([^,]*[.$])?", ?re), ?st) :-
+  _Aop_Base(?p, ?b, ?st), !contains("<", ?b), !contains(".", ?b), !contains("*", ?b),
+  _Aop_Tr(?b, strlen(?b), ?re).
+
+// Parameter-list expressions over "," + Method_ParamTypes ("" for none): ".." any items.
+.decl _Aop_ListRe(?s:symbol, ?a:number, ?b:number, ?k:number, ?re:symbol)
+_Aop_ListRe(?s, ?a, ?b, 0, "") :- _Aop_List(?s, ?a, ?b).
+_Aop_ListRe(?s, ?a, ?b, ?k + 1, cat(?re, "(,[^,]*)*")) :-
+  _Aop_ListRe(?s, ?a, ?b, ?k, ?re), _Aop_Item(?s, ?a, ?b, ?k, "..").
+_Aop_ListRe(?s, ?a, ?b, ?k + 1, cat(?re, ",", ?x)) :-
+  _Aop_ListRe(?s, ?a, ?b, ?k, ?re), _Aop_Item(?s, ?a, ?b, ?k, ?t), ?t != "..",
+  !_Aop_ArgBinding(?s, ?a, ?b, ?k, _), _Aop_TypeRe(?t, ?x, _).
+_Aop_ListRe(?s, ?a, ?b, ?k + 1, cat(?re, ",[^,]*")) :-
+  _Aop_ListRe(?s, ?a, ?b, ?k, ?re), _Aop_ArgBinding(?s, ?a, ?b, ?k, _).
+.decl _Aop_ListFull(?s:symbol, ?a:number, ?b:number, ?re:symbol)
+_Aop_ListFull(?s, ?a, ?b, ?re) :- _Aop_ItemCount(?s, ?a, ?b, ?n), _Aop_ListRe(?s, ?a, ?b, ?n, ?re).
+
+// An args(...) item that names a parameter of a method the expression annotates binds it
+// (any argument there: the binding's type is checked at run time, by the engine's type filter).
+.decl _Aop_ArgBinding(?s:symbol, ?a:number, ?b:number, ?k:number, ?name:symbol)
+_Aop_ArgBinding(?s, ?a, ?b, ?k, ?t) :-
+  _Aop_AtomCall(?s, _, _, "args", ?a, ?b), _Aop_Item(?s, ?a, ?b, ?k, ?t),
+  _SpringAop_ExprOf(?m, _, ?s), _SpringAop_ParamName(?m, _, ?t).
+
+// Parameter names: javac -parameters (what Spring 6.1+ reads), or the debug table.
+.decl _SpringAop_ParamName(?method:Method, ?index:number, ?name:symbol)
+_SpringAop_ParamName(?m, ?i, ?n) :- _SpringAop_ExprOf(?m, _, _), Param_Name(?m, ?i, ?n).
+_SpringAop_ParamName(?m, ?i, ?n) :- _SpringAop_ExprOf(?m, _, _), Param_DebugName(?m, ?i, ?n).
+_SpringAop_ParamName(?m, ?i, ?n) :-
+  SpringAop_Annotation("advice", ?ann), MethodAnnotationValue(?m, ?ann, _, _, _, _, _), Param_Name(?m, ?i, ?n).
+_SpringAop_ParamName(?m, ?i, ?n) :-
+  SpringAop_Annotation("advice", ?ann), MethodAnnotationValue(?m, ?ann, _, _, _, _, _), Param_DebugName(?m, ?i, ?n).
+
+
+
+
+// --------------------------------------------------------------------------
+// 5. Matching join points
+// --------------------------------------------------------------------------
+// A join point is a call of method ?method (declared in ?class or a supertype) on a bean of
+// ?class, running ?run. Aspects themselves are not advised (the auto-proxy creator treats them
+// as infrastructure); CGLIB cannot override final methods, and static or private methods are
+// not called through the proxy.
+
+.decl SpringAop_JoinPoint(?class:ClassType, ?method:Method, ?run:Method)
+SpringAop_JoinPoint(?class, ?method, ?run) :-
+  SpringAop_AutoProxy(),
+  Spring_Target(?class), !SpringAop_AspectBean(?class),
+  MethodRunOn(?method, ?class, ?run),
+  !Method_Modifier("static", ?run), !Method_Modifier("private", ?run), !Method_Modifier("final", ?run).
+
+// The types whose names an execution's declaring-type pattern is matched against: the bean's
+// class and the supertypes declaring the method (AspectJ matches every declaring type of the
+// signature); with "+" every supertype of those.
+.decl _SpringAop_DeclName(?class:ClassType, ?method:Method, ?type:ReferenceType)
+_SpringAop_DeclName(?class, ?method, ?class) :- SpringAop_JoinPoint(?class, ?method, _).
+_SpringAop_DeclName(?class, ?method, ?decl) :-
+  SpringAop_JoinPoint(?class, ?method, _), Method_DeclaringType(?method, ?decl).
+
+.decl _SpringAop_Params(?method:Method, ?list:symbol)
+_SpringAop_Params(?m, "") :- SpringAop_JoinPoint(_, ?m, _), Method_ParamTypes(?m, "").
+_SpringAop_Params(?m, cat(",", ?ps)) :- SpringAop_JoinPoint(_, ?m, _), Method_ParamTypes(?m, ?ps), ?ps != "".
+
+// A type that a pattern (with or without "+") denotes and ?type is a subtype of.
+.decl _SpringAop_TypeMatch(?p:symbol, ?type:ReferenceType)
+_SpringAop_TypeMatch(?p, ?t) :-
+  _Aop_TypeRe(?p, ?re, 0), _SpringAop_DeclName(_, _, ?t), match(?re, ?t).
+_SpringAop_TypeMatch(?p, ?t) :-
+  _Aop_TypeRe(?p, ?re, 1), _SpringAop_DeclName(_, _, ?t), basic.SubtypeOf(?t, ?sup), match(?re, ?sup).
+
+.decl _SpringAop_AtomMatch(?s:symbol, ?ta:number, ?tb:number, ?class:ClassType, ?method:Method)
+.decl _SpringAop_GroupMatch(?s:symbol, ?a:number, ?b:number, ?class:ClassType, ?method:Method)
+.decl _SpringAop_ConjMatch(?s:symbol, ?x:number, ?y:number, ?k:number, ?class:ClassType, ?method:Method)
+
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomTrue(?s, ?ta, ?tb), SpringAop_JoinPoint(?class, ?m, _).
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomGroup(?s, ?ta, ?tb, ?ga, ?gb), _SpringAop_GroupMatch(?s, ?ga, ?gb, ?class, ?m).
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_NamedRef(?s, ?ta, ?tb, ?expr), _SpringAop_GroupMatch(?expr, 0, strlen(?expr), ?class, ?m).
+// execution
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_Exec(?s, ?ta, ?tb, ?ret, ?decl, ?name, ?pa, ?pb, ?ann),
+  _Aop_TypeRe(?ret, ?retRe, _), _Aop_TypeRe(?name, ?nameRe, _), _Aop_ListFull(?s, ?pa, ?pb, ?paramsRe),
+  SpringAop_JoinPoint(?class, ?m, _),
+  Method_SimpleName(?m, ?mn), match(?nameRe, ?mn),
+  Method_ReturnType(?m, ?mr), match(?retRe, ?mr),
+  _SpringAop_Params(?m, ?ps), match(?paramsRe, ?ps),
+  _SpringAop_DeclName(?class, ?m, ?t), _SpringAop_TypeMatch(?decl, ?t),
+  ( ?ann = "" ;
+    _Aop_TypeRe(?ann, ?annRe, _), Method_Annotation(?m, ?a), match(?annRe, ?a) ).
+// an execution head with generic types ("<"): not split reliably, matches every method
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_ExecHead(?s, ?ta, ?tb, ?ha, ?hb, _, _), contains("<", substr(?s, ?ha, ?hb - ?ha)),
+  SpringAop_JoinPoint(?class, ?m, _).
+// within: the bean's class or the method's declaring type
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomArg(?s, ?ta, ?tb, "within", ?p),
+  SpringAop_JoinPoint(?class, ?m, _), _SpringAop_DeclName(?class, ?m, ?t), _SpringAop_TypeMatch(?p, ?t).
+// this / target: the bean is of the type (or of a bound parameter's type: any bean)
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomArg(?s, ?ta, ?tb, ?d, ?p), ( ?d = "this" ; ?d = "target" ),
+  SpringAop_JoinPoint(?class, ?m, _),
+  _Aop_TypeRe(?p, ?re, _), basic.SubtypeOf(?class, ?sup), match(?re, ?sup).
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomArg(?s, ?ta, ?tb, ?d, ?p), ( ?d = "this" ; ?d = "target" ; ?d = "@annotation" ; ?d = "@within" ; ?d = "@target" ),
+  _SpringAop_ExprOf(?am, _, ?s), _SpringAop_ParamName(?am, _, ?p),
+  SpringAop_JoinPoint(?class, ?m, _).
+// @annotation: the method carries it (on the declaration matched or the one that runs)
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomArg(?s, ?ta, ?tb, "@annotation", ?p), _Aop_TypeRe(?p, ?re, _),
+  SpringAop_JoinPoint(?class, ?m, ?run),
+  ( Method_Annotation(?m, ?a) ; Method_Annotation(?run, ?a) ), match(?re, ?a).
+// @within / @target: the bean's class (or the declaring type) carries it
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomArg(?s, ?ta, ?tb, ?d, ?p), ( ?d = "@within" ; ?d = "@target" ), _Aop_TypeRe(?p, ?re, _),
+  SpringAop_JoinPoint(?class, ?m, _), _SpringAop_DeclName(?class, ?m, ?t),
+  Type_Annotation(?t, ?a), match(?re, ?a).
+// args: the parameter list fits (bound items match any argument)
+_SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m) :-
+  _Aop_AtomCall(?s, ?ta, ?tb, "args", ?aa, ?ab), _Aop_ListFull(?s, ?aa, ?ab, ?re),
+  SpringAop_JoinPoint(?class, ?m, _), _SpringAop_Params(?m, ?ps), match(?re, ?ps).
+
+_SpringAop_ConjMatch(?s, ?x, ?y, 0, ?class, ?m) :-
+  _Aop_Conj(?s, ?x, ?y, 0, ?ca, ?cb), _Aop_Atom(?s, ?ca, ?cb, ?ta, ?tb),
+  _SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m).
+_SpringAop_ConjMatch(?s, ?x, ?y, ?k + 1, ?class, ?m) :-
+  _SpringAop_ConjMatch(?s, ?x, ?y, ?k, ?class, ?m),
+  _Aop_Conj(?s, ?x, ?y, ?k + 1, ?ca, ?cb), _Aop_Atom(?s, ?ca, ?cb, ?ta, ?tb),
+  _SpringAop_AtomMatch(?s, ?ta, ?tb, ?class, ?m).
+_SpringAop_GroupMatch(?s, ?a, ?b, ?class, ?m) :-
+  _Aop_Disjunct(?s, ?a, ?b, ?x, ?y), _Aop_ConjLast(?s, ?x, ?y, ?k),
+  _SpringAop_ConjMatch(?s, ?x, ?y, ?k, ?class, ?m).
+
+// An advice method of an aspect bean and the join points its pointcut matches.
+.decl SpringAop_Advises(?aspect:ClassType, ?advice:Method, ?class:ClassType, ?method:Method, ?run:Method)
+SpringAop_Advises(?aspect, ?advice, ?class, ?m, ?run) :-
+  SpringAop_AspectBean(?aspect), basic.SubtypeOf(?aspect, ?decl), Method_DeclaringType(?advice, ?decl),
+  _SpringAop_ExprOf(?advice, "advice", ?s),
+  _SpringAop_GroupMatch(?s, 0, strlen(?s), ?class, ?m),
+  SpringAop_JoinPoint(?class, ?m, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 6. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+// An advice runs (an entry point, on the aspect bean's objects: spring-aop runs in spring's
+// family) when its pointcut matches a join point, around the method that runs there.
 
 EntryPoint("spring-aop", ?run) :-
-  SpringAop_AspectBean(?class),
-  SpringAop_Annotation("advice", ?adviceAnn),
-  MethodCarries(?method, ?adviceAnn),
-  !Method_Modifier("static", ?method),
-  MethodRunOn(?method, ?class, ?run).
+  SpringAop_Advises(?aspect, ?advice, _, _, _),
+  !Method_Modifier("static", ?advice),
+  MethodRunOn(?advice, ?aspect, ?run).
 
-EntryPoint("spring-aop", ?method) :-
-  SpringAop_AspectBean(?class),
-  basic.SubtypeOf(?class, ?decl),
-  Method_DeclaringType(?method, ?decl),
-  SpringAop_Annotation("advice", ?adviceAnn),
-  MethodCarries(?method, ?adviceAnn),
-  Method_Modifier("static", ?method).
+EntryPoint("spring-aop", ?advice) :-
+  SpringAop_Advises(_, ?advice, _, _, _),
+  Method_Modifier("static", ?advice).
+
+.decl _SpringAop_AdviceRun(?advice:Method, ?adviceRun:Method, ?target:Method)
+_SpringAop_AdviceRun(?advice, ?ar, ?run) :-
+  SpringAop_Advises(?aspect, ?advice, _, _, ?run),
+  MethodRunOn(?advice, ?aspect, ?ar).
+_SpringAop_AdviceRun(?advice, ?advice, ?run) :-
+  SpringAop_Advises(_, ?advice, _, _, ?run), Method_Modifier("static", ?advice).
+
+Intercepts("spring-aop", ?ar, ?run) :- _SpringAop_AdviceRun(_, ?ar, ?run).
+
+// args(x): the advice's parameter named x gets the argument at x's position (counted from the
+// end after a "..").
+InterceptsArgument("spring-aop", ?ar, ?pi, ?run, ?k) :-
+  _SpringAop_AdviceRun(?advice, ?ar, ?run),
+  _SpringAop_ExprOf(?advice, "advice", ?s),
+  _Aop_ArgBinding(?s, ?a, ?b, ?k, ?name), !_Aop_DotsBefore(?s, ?a, ?b, ?k),
+  _SpringAop_ParamName(?advice, ?pi, ?name).
+InterceptsArgument("spring-aop", ?ar, ?pi, ?run, ?ai) :-
+  _SpringAop_AdviceRun(?advice, ?ar, ?run),
+  _SpringAop_ExprOf(?advice, "advice", ?s),
+  _Aop_ArgBinding(?s, ?a, ?b, ?k, ?name), _Aop_DotsBefore(?s, ?a, ?b, ?k),
+  _Aop_ItemCount(?s, ?a, ?b, ?n), Method_Arity(?run, ?arity), ?ai = ?arity - (?n - ?k), ?ai >= 0,
+  _SpringAop_ParamName(?advice, ?pi, ?name).
+.decl _Aop_DotsBefore(?s:symbol, ?a:number, ?b:number, ?k:number)
+_Aop_DotsBefore(?s, ?a, ?b, ?k) :- _Aop_Item(?s, ?a, ?b, ?j, ".."), _Aop_Item(?s, ?a, ?b, ?k, _), ?j < ?k.
+
+// @AfterReturning(returning = "r"): the parameter named r gets the target's results.
+InterceptsResult("spring-aop", ?ar, ?pi, ?run) :-
+  _SpringAop_AdviceRun(?advice, ?ar, ?run),
+  MethodAnnotationValue(?advice, "org.aspectj.lang.annotation.AfterReturning", "returning", -1, "string", ?name, _),
+  _SpringAop_ParamName(?advice, ?pi, ?name).
+
+// @Around: proceed() runs the call; the advice's result is the call's result.
+InterceptionProceed("spring-aop", "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed()>").
+InterceptionProceed("spring-aop", "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed(java.lang.Object[])>").
+InterceptorResultReplaces("spring-aop", ?ar) :-
+  _SpringAop_AdviceRun(?advice, ?ar, _),
+  Method_Annotation(?advice, "org.aspectj.lang.annotation.Around").
+
+// Not modelled (the parameter keeps a mock of its type): @AfterThrowing(throwing), bindings
+// through this/target/@annotation and through @Pointcut parameters, JoinPoint.getArgs/getTarget.

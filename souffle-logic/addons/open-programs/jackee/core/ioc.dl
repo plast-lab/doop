@@ -276,6 +276,24 @@ EntryPoint(?container, ?method) :-
 // objects of bean ?bean (Spring @Lookup).
 .decl GeneratedMethodReturns(?api:symbol, ?method:Method, ?bean:symbol)
 
+// Interception: the container runs method ?interceptor around each call of ?target (a Spring AOP
+// advice around the bean method its pointcut matches; ?target is the method that runs on the
+// bean's class). The intercepted call has no code of its own in the program (a proxy and a
+// reflective invocation), so the engine connects the values:
+//   - InterceptsArgument: parameter ?index of ?interceptor gets argument ?argIndex of ?target
+//     (Spring args(x)), objects of the parameter's type;
+//   - InterceptsResult: parameter ?index gets what ?target returns (@AfterReturning(returning));
+//   - InterceptionProceed: inside ?interceptor, a call of API method ?proceed runs the call and
+//     returns what ?target returns (ProceedingJoinPoint.proceed);
+//   - InterceptorResultReplaces: what ?interceptor returns is the result of the call of ?target,
+//     at its call sites (@Around).
+// ?interceptor itself runs as an EntryPoint of the API.
+.decl Intercepts(?api:symbol, ?interceptor:Method, ?target:Method)
+.decl InterceptsArgument(?api:symbol, ?interceptor:Method, ?index:number, ?target:Method, ?argIndex:number)
+.decl InterceptsResult(?api:symbol, ?interceptor:Method, ?index:number, ?target:Method)
+.decl InterceptionProceed(?api:symbol, ?proceed:Method)
+.decl InterceptorResultReplaces(?api:symbol, ?interceptor:Method)
+
 // A container that calls lifecycle callbacks by virtual dispatch: an override without the
 // annotation runs instead (Spring invokes the annotated Method reflectively). Without it, an
 // overridden lifecycle method is not called at all (Jakarta Interceptors 2.1 sec. 2.6, which

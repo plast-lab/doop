@@ -51,4 +51,7 @@
 .output CallbackArgumentBean
 .output CallbackArgumentFromCall
 .output GeneratedMethodReturns
+.output Intercepts
+.output InterceptsArgument
+.output InterceptsResult
 .output ContainerPresent
