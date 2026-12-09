@@ -197,6 +197,21 @@ EntryPoint("jakarta-servlet", ?run) :-
   JakartaServlet_ApiType(?apiType),
   ApiMethodRunOn(?apiType, ?class, ?run).
 
+// Jakarta: Servlet.init(ServletConfig) and Filter.init(FilterConfig) receive the container's own
+// configuration object for that component (its init parameters, its ServletContext), never a
+// servlet or filter, although GenericServlet and GenericFilter implement those interfaces too.
+// The argument is the container-supplied object of the interface (no registry entry: the engine
+// mints "<interface>::MockObject"), so the generic parameter mocks (which would pick the
+// application's own servlets) are not used.
+.decl JakartaServlet_ContainerArgName(?suffix:symbol)
+JakartaServlet_ContainerArgName("servlet.ServletConfig").
+JakartaServlet_ContainerArgName("servlet.FilterConfig").
+
+CallbackArgumentBean("jakarta-servlet", ?m, ?i, ?type) :-
+  EntryPoint("jakarta-servlet", ?m),
+  FormalParam(?i, ?m, ?p), Var_Type(?p, ?type),
+  JakartaServlet_ContainerArgName(?suffix), JakartaOrJavaxName(?suffix, ?type).
+
 
 
 

@@ -105,6 +105,16 @@ _E_MintedObject(?v, ?class) :-
   ( InjectedWith(_, _, _, ?b) ; HolderInjectedWith(_, _, _, ?b) ),
   InjectedBeanSource(?b, ?class), ?b = ?class, isClassOrInterfaceType(?class), !_HasBeanSource(?b),
   ?v = cat(?class, "::MockObject").
+// ... or passes as a callback argument (Servlet.init's ServletConfig): the bean id is the type.
+EngineBeanObject(?c, ?b, cat(?class, "::MockObject")) :-
+  CallbackArgumentBean(?api, ?m, ?i, ?b), RunsIn(?api, ?c),
+  FormalParam(?i, ?m, ?p), Var_Type(?p, ?class), ?b = ?class,
+  isClassOrInterfaceType(?class), !_HasBeanSource(?b).
+_E_MintedObject(?v, ?class) :-
+  CallbackArgumentBean(_, ?m, ?i, ?b),
+  FormalParam(?i, ?m, ?p), Var_Type(?p, ?class), ?b = ?class,
+  isClassOrInterfaceType(?class), !_HasBeanSource(?b),
+  ?v = cat(?class, "::MockObject").
 
 // A bean a BeanPostProcessor-like callback replaces (C5): also what the callback returns.
 // The callback returns either the bean's own object (it keeps it) or an object it creates (a
@@ -269,6 +279,26 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
 // Reachable: application methods the environment calls, and the methods whose results are
 // beans (library @Bean methods and FactoryBean products included).
 mainAnalysis.EntryPointMethod(?m) :- EntryPoint(_, ?m), ApplicationMethod(?m), !Method_Modifier("abstract", ?m).
+// A library method the environment calls on the program's own objects: a framework callback the
+// application inherits instead of overriding (HttpServlet.init(ServletConfig) on a servlet, which keeps
+// the container's ServletConfig in GenericServlet.config). It runs only on its receivers (C2:
+// MethodRunOn, the method their class really runs); one with no receiver stays out, as its objects
+// would be mocks of a library class. It runs only when the vocabulary says what the container passes
+// for each reference parameter (CallbackArgumentBean, CallbackArgumentFromCall): the core would otherwise
+// seed that parameter with mocks of every implementer of its type, which the container never passes
+// (sp-mvc-handler: onApplicationEvent(ContextRefreshedEvent) mocked every ApplicationContext class and
+// added 17k reachable methods, while Spring's own code, which the analysis follows, already called 24
+// of the 25 callbacks with the real objects).
+.decl _E_SuppliedFormal(?m:Method, ?i:number)
+_E_SuppliedFormal(?m, ?i) :- CallbackArgumentBean(_, ?m, ?i, _).
+_E_SuppliedFormal(?m, ?i) :- CallbackArgumentFromCall(_, ?m, ?i, _, _, _).
+.decl _E_UnsuppliedFormal(?m:Method)
+_E_UnsuppliedFormal(?m) :-
+  EntryPointReceiver(_, ?m, _), !ApplicationMethod(?m),
+  FormalParam(?i, ?m, ?p), Var_Type(?p, ?t), isReferenceType(?t), !_E_SuppliedFormal(?m, ?i).
+mainAnalysis.EntryPointMethod(?m) :-
+  EntryPointReceiver(_, ?m, _), !ApplicationMethod(?m), !Method_Modifier("abstract", ?m),
+  !_E_UnsuppliedFormal(?m).
 mainAnalysis.EntryPointMethod(?m) :-
   EntryPoint(_, ?m), RegistryEntry(_, _, ?b), BeanSource(?b, ?m), !Method_Modifier("abstract", ?m).
 
