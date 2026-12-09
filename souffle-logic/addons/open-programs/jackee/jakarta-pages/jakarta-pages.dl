@@ -1,0 +1,58 @@
+// ==========================================================================
+// Jakarta Server Pages (JSP; jakarta.servlet.jsp and javax.servlet.jsp):
+//
+// Compiled pages: the JSP container (e.g. Jasper) loads the servlet class it generated for
+// a page (HttpJspPage) and calls jspInit, _jspService per request and jspDestroy.
+// Tag handlers: for a custom tag the container creates the handler, sets its context, parent
+// and attributes (public setters) and calls its tag methods (Tag/IterationTag/BodyTag:
+// doStartTag, doAfterBody, doEndTag, release; SimpleTag: setJspBody, doTag).
+//
+// Known limits: tag library descriptors (.tld) are not read, so every application tag
+// handler counts as used and all its public setters as attributes.
+// ==========================================================================
+
+Api("jakarta-pages").
+ApiFamily("jakarta-pages", "jakarta").
+
+.decl JakartaPages_PageInterface(?type:ReferenceType)
+JakartaPages_PageInterface(?t) :- JakartaOrJavaxName("servlet.jsp.HttpJspPage", ?t).
+JakartaPages_PageInterface(?t) :- JakartaOrJavaxName("servlet.jsp.JspPage", ?t).
+
+.decl JakartaPages_TagInterface(?type:ReferenceType)
+JakartaPages_TagInterface(?t) :- JakartaOrJavaxName("servlet.jsp.tagext.Tag", ?t).
+JakartaPages_TagInterface(?t) :- JakartaOrJavaxName("servlet.jsp.tagext.IterationTag", ?t).
+JakartaPages_TagInterface(?t) :- JakartaOrJavaxName("servlet.jsp.tagext.BodyTag", ?t).
+JakartaPages_TagInterface(?t) :- JakartaOrJavaxName("servlet.jsp.tagext.SimpleTag", ?t).
+JakartaPages_TagInterface(?t) :- JakartaOrJavaxName("servlet.jsp.tagext.TryCatchFinally", ?t).
+
+.decl JakartaPages_Page(?class:ClassType)
+JakartaPages_Page(?class) :-
+  ApplicationClass(?class), ConcreteClassType(?class),
+  JakartaPages_PageInterface(?i), basic.SubtypeOf(?class, ?i).
+
+.decl JakartaPages_TagHandler(?class:ClassType)
+JakartaPages_TagHandler(?class) :-
+  ApplicationClass(?class), ConcreteClassType(?class),
+  JakartaPages_TagInterface(?i), basic.SubtypeOf(?class, ?i).
+
+EnvironmentCreatedType("jakarta-pages", ?c) :- JakartaPages_Page(?c).
+EnvironmentCreatedType("jakarta-pages", ?c) :- JakartaPages_TagHandler(?c).
+
+EntryPoint("jakarta-pages", ?ctor) :-
+  ( JakartaPages_Page(?c) ; JakartaPages_TagHandler(?c) ), NoArgConstructor(?ctor, ?c).
+
+// Page and servlet methods (jspInit, _jspService, jspDestroy, Servlet.init/service/destroy).
+EntryPoint("jakarta-pages", ?run) :-
+  JakartaPages_Page(?c), JakartaPages_PageInterface(?i), ApiMethodRunOn(?i, ?c, ?run).
+
+// Tag methods.
+EntryPoint("jakarta-pages", ?run) :-
+  JakartaPages_TagHandler(?c), JakartaPages_TagInterface(?i), ApiMethodRunOn(?i, ?c, ?run).
+
+// Tag attributes: public one-argument setters of the handler's application classes.
+EntryPoint("jakarta-pages", ?m) :-
+  JakartaPages_TagHandler(?c), MethodRunOn(_, ?c, ?m),
+  Method_Modifier("public", ?m), !Method_Modifier("static", ?m),
+  Method_SimpleName(?m, ?name), match("set[A-Z].*", ?name),
+  FormalParam(0, ?m, _), !FormalParam(1, ?m, _),
+  Method_DeclaringType(?m, ?decl), ApplicationClass(?decl).

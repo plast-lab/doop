@@ -23,11 +23,12 @@
 |---|---|
 | `jakarta-inject`, `jakarta-annotation`, `jakarta-interceptors`, `jakarta-cdi` | included |
 | `jakarta-servlet`, `jakarta-rest`, `jakarta-persistence`, `jakarta-validation`, `jakarta-websocket` | included |
+| `jakarta-ejb` (session beans as CDI beans, `@EJB`, message-driven beans, timers, remote views), `jakarta-pages` (JSP pages, tag handlers) | included; no runtime-captured apps yet |
+| `struts` (Struts 2 actions), `jdk` (Java serialization callbacks) | included; no runtime-captured apps yet |
 | `spring`, `spring-xml`, `spring-data`, `spring-boot`, `spring-aop`, `spring-web`, `spring-security`, `spring-messaging` | included |
 | `quarkus` | not included yet (gated on Quarkus classes; no test apps yet) |
 | `junit` | not included (test classes as entry points: opt-in) |
 
-Not yet ported from the previous JackEE (in git history before this commit): EJB, Struts, JSP,
-AspectJ, Java serialization callbacks, Spring transactions, JAXB/Jackson/MyBatis (need a data-binding
+Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions, JAXB/Jackson/MyBatis (need a data-binding
 module), service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.

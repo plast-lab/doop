@@ -1,0 +1,36 @@
+// ==========================================================================
+// Java serialization (java.io, Java Object Serialization Specification):
+//
+// ObjectOutputStream/ObjectInputStream call, reflectively, the serialization methods a
+// serializable class declares: private writeObject(ObjectOutputStream), readObject(
+// ObjectInputStream) and readObjectNoData(), and writeReplace()/readResolve() returning
+// Object; for Externalizable, writeExternal(ObjectOutput) and readExternal(ObjectInput).
+// They run on the objects being serialized, so they are entry points on objects of the
+// class (receivers: the program's objects; ioc.dl, EntryPointReceiver).
+// Restricted to application classes: JDK and library value types are serializable too.
+//
+// Known limits: not gated on the program (de)serializing anything.
+// ==========================================================================
+
+Api("jdk-serialization").
+ApiFamily("jdk-serialization", "jdk").
+
+.decl JdkSerialization_Method(?name:symbol, ?paramType:symbol, ?ret:symbol)
+JdkSerialization_Method("writeObject", "java.io.ObjectOutputStream", "void").
+JdkSerialization_Method("readObject", "java.io.ObjectInputStream", "void").
+JdkSerialization_Method("readObjectNoData", "", "void").
+JdkSerialization_Method("writeReplace", "", "java.lang.Object").
+JdkSerialization_Method("readResolve", "", "java.lang.Object").
+
+EntryPoint("jdk-serialization", ?m) :-
+  ApplicationClass(?class), isClassType(?class),
+  basic.SubtypeOf(?class, "java.io.Serializable"),
+  Method_DeclaringType(?m, ?class), !Method_Modifier("static", ?m),
+  JdkSerialization_Method(?name, ?ptype, ?ret),
+  Method_SimpleName(?m, ?name), Method_ReturnType(?m, ?ret),
+  ( ?ptype = "", !FormalParam(0, ?m, _)
+  ; ?ptype != "", FormalParam(0, ?m, ?p), Var_Type(?p, ?ptype), !FormalParam(1, ?m, _) ).
+
+EntryPoint("jdk-serialization", ?run) :-
+  ApplicationClass(?class),
+  ApiMethodRunOn("java.io.Externalizable", ?class, ?run).

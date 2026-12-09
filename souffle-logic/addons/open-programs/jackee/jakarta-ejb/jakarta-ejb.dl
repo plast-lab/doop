@@ -1,0 +1,124 @@
+// ==========================================================================
+// Jakarta Enterprise Beans (EJB 3.x / 4.0; jakarta.ejb and javax.ejb):
+//
+// Models the EJB container's session beans and message-driven beans:
+//   - session beans (@Stateless, @Stateful, @Singleton) are created and injected by the
+//     container and, since Java EE 6, are CDI beans as well (CDI spec, "Session beans"):
+//     they are registered in the "jakarta-cdi" registry, where CDI resolves @Inject slots
+//     against them and runs their lifecycle callbacks;
+//   - @EJB fields and setters are injection points resolved by type, routed to the CDI
+//     container like @Inject (the EE container resolves @EJB references for CDI beans);
+//   - message-driven beans (@MessageDriven) are created and injected by the container but
+//     are not CDI beans; their message-listener methods are entry points;
+//   - timer callbacks (@Schedule, @Schedules, @Timeout, TimedObject.ejbTimeout) and the
+//     methods of @Remote business interfaces (called by clients outside the application)
+//     are entry points.
+// A session bean implies an EE server, which provides CDI (Java EE 6+).
+//
+// Known limits: ejb-jar.xml deployment descriptors are not read; @EJB(beanName/lookup)
+// is resolved by type only; bean types are the class's supertypes (all business
+// interfaces, not only the local ones).
+// ==========================================================================
+
+Api("jakarta-ejb").
+ApiFamily("jakarta-ejb", "jakarta").
+
+// --------------------------------------------------------------------------
+// 1. Annotations and API types
+// --------------------------------------------------------------------------
+
+.decl JakartaEjb_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("jakarta-ejb", ?role, ?annotation) :- JakartaEjb_Annotation(?role, ?annotation).
+
+JakartaEjb_Annotation("session", ?a) :- JakartaOrJavaxName("ejb.Stateless", ?a).
+JakartaEjb_Annotation("session", ?a) :- JakartaOrJavaxName("ejb.Stateful", ?a).
+JakartaEjb_Annotation("session", ?a) :- JakartaOrJavaxName("ejb.Singleton", ?a).
+JakartaEjb_Annotation("message-driven", ?a) :- JakartaOrJavaxName("ejb.MessageDriven", ?a).
+JakartaEjb_Annotation("ejb", ?a) :- JakartaOrJavaxName("ejb.EJB", ?a).
+JakartaEjb_Annotation("timer", ?a) :- JakartaOrJavaxName("ejb.Schedule", ?a).
+JakartaEjb_Annotation("timer", ?a) :- JakartaOrJavaxName("ejb.Schedules", ?a).
+JakartaEjb_Annotation("timer", ?a) :- JakartaOrJavaxName("ejb.Timeout", ?a).
+JakartaEjb_Annotation("remote", ?a) :- JakartaOrJavaxName("ejb.Remote", ?a).
+
+// --------------------------------------------------------------------------
+// 2. Beans
+// --------------------------------------------------------------------------
+
+.decl JakartaEjb_SessionBean(?class:ClassType)
+JakartaEjb_SessionBean(?class) :-
+  ApplicationClass(?class), ConcreteClassType(?class),
+  JakartaEjb_Annotation("session", ?ann), Type_Annotation(?class, ?ann).
+
+.decl JakartaEjb_MessageDrivenBean(?class:ClassType)
+JakartaEjb_MessageDrivenBean(?class) :-
+  ApplicationClass(?class), ConcreteClassType(?class),
+  JakartaEjb_Annotation("message-driven", ?ann), Type_Annotation(?class, ?ann).
+
+.decl JakartaEjb_Bean(?class:ClassType)
+JakartaEjb_Bean(?class) :- JakartaEjb_SessionBean(?class).
+JakartaEjb_Bean(?class) :- JakartaEjb_MessageDrivenBean(?class).
+
+// An EE server (it provides CDI since Java EE 6) unless the application runs in Spring.
+ContainerPresent("jakarta-cdi") :-
+  JakartaEjb_SessionBean(_),
+  !isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory").
+
+// --------------------------------------------------------------------------
+// 3. Phase 1 (IoC inputs)
+// --------------------------------------------------------------------------
+
+// Session beans are CDI beans.
+RegistryEntry("jakarta-ejb", "jakarta-cdi", ?class) :- JakartaEjb_SessionBean(?class).
+
+// Message-driven beans: created and injected by the container, not registered.
+DelegatedClass("jakarta-ejb", "jakarta-cdi", ?class) :- JakartaEjb_MessageDrivenBean(?class).
+
+// @EJB on a non-static field, or on the single parameter of a non-static setter.
+InjectionPoint("jakarta-ejb", "jakarta-cdi", ?field) :-
+  JakartaEjb_Annotation("ejb", ?ann), FieldCarries(?field, ?ann),
+  !Field_Modifier("static", ?field).
+InjectionPoint("jakarta-ejb", "jakarta-cdi", ?param) :-
+  JakartaEjb_Annotation("ejb", ?ann), MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method), !ConstructorOf(?method, _),
+  FormalParam(0, ?method, ?param), !FormalParam(1, ?method, _).
+
+// --------------------------------------------------------------------------
+// 4. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+
+// Message listeners: the methods of the bean's message-listener interface (JMS MessageListener
+// by default; a connector's listener interface otherwise).
+.decl JakartaEjb_ListenerInterface(?iface:ReferenceType)
+JakartaEjb_ListenerInterface(?i) :- JakartaOrJavaxName("jms.MessageListener", ?i).
+JakartaEjb_ListenerInterface(?i) :-
+  JakartaEjb_Annotation("message-driven", ?ann),
+  TypeAnnotationValue(_, ?ann, "messageListenerInterface", _, "class", ?i, _).
+
+EntryPoint("jakarta-ejb", ?run) :-
+  JakartaEjb_MessageDrivenBean(?class),
+  JakartaEjb_ListenerInterface(?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).
+
+// Timer callbacks.
+EntryPoint("jakarta-ejb", ?m) :-
+  JakartaEjb_Bean(?class), Method_DeclaringType(?m, ?class),
+  JakartaEjb_Annotation("timer", ?ann), Method_Annotation(?m, ?ann).
+EntryPoint("jakarta-ejb", ?run) :-
+  JakartaEjb_Bean(?class),
+  JakartaOrJavaxName("ejb.TimedObject", ?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).
+
+// Remote business methods: clients outside the application call them.
+.decl JakartaEjb_RemoteInterface(?class:ClassType, ?iface:ReferenceType)
+JakartaEjb_RemoteInterface(?class, ?iface) :-
+  JakartaEjb_SessionBean(?class),
+  JakartaEjb_Annotation("remote", ?ann), Type_Annotation(?iface, ?ann),
+  isInterfaceType(?iface), basic.SubtypeOf(?class, ?iface).
+JakartaEjb_RemoteInterface(?class, ?iface) :-
+  JakartaEjb_SessionBean(?class),
+  JakartaEjb_Annotation("remote", ?ann),
+  TypeAnnotationValue(?class, ?ann, "value", _, "class", ?iface, _).
+
+EntryPoint("jakarta-ejb", ?run) :-
+  JakartaEjb_RemoteInterface(?class, ?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).

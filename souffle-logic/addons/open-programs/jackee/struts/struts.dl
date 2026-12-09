@@ -1,0 +1,72 @@
+// ==========================================================================
+// Apache Struts 2:
+//
+// Struts creates an action object per request (ObjectFactory.buildAction), sets request
+// parameters through its public setters (ParametersInterceptor), calls Preparable.prepare and
+// Validateable.validate, runs the action method (execute() by default, or the method an
+// @Action annotation marks) and reads its getters for the result (OGNL value stack).
+// Actions: classes implementing Action (or extending ActionSupport), or carrying the
+// Convention plugin's @Action / @Result.
+// Present when the Struts dispatcher is in the program.
+//
+// Known limits: struts.xml is not read (its action classes and methods are taken from the
+// Action interface and the annotations); request parameter names are unknown, so all public
+// setters run.
+// ==========================================================================
+
+Api("struts").
+ApiFamily("struts", "struts").
+
+ContainerPresent("struts") :-
+  ( ?d = "org.apache.struts2.dispatcher.Dispatcher" ; ?d = "org.apache.struts2.Dispatcher" ),
+  isClassType(?d), !PhantomType(?d).
+
+.decl Struts_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("struts", ?role, ?annotation) :- Struts_Annotation(?role, ?annotation).
+Struts_Annotation("action", "org.apache.struts2.convention.annotation.Action").
+Struts_Annotation("action", "org.apache.struts2.convention.annotation.Actions").
+Struts_Annotation("result", "org.apache.struts2.convention.annotation.Result").
+Struts_Annotation("result", "org.apache.struts2.convention.annotation.Results").
+
+.decl Struts_ActionInterface(?type:ReferenceType)
+Struts_ActionInterface("com.opensymphony.xwork2.Action").
+Struts_ActionInterface("org.apache.struts2.action.Action").
+
+.decl Struts_Action(?class:ClassType)
+Struts_Action(?class) :-
+  ContainerPresent("struts"), ApplicationClass(?class), ConcreteClassType(?class),
+  Struts_ActionInterface(?i), basic.SubtypeOf(?class, ?i).
+Struts_Action(?class) :-
+  ContainerPresent("struts"), ApplicationClass(?class), ConcreteClassType(?class),
+  ( Struts_Annotation("action", ?ann) ; Struts_Annotation("result", ?ann) ),
+  ( Type_Annotation(?class, ?ann)
+  ; Method_DeclaringType(?m, ?class), Method_Annotation(?m, ?ann) ).
+
+EnvironmentCreatedType("struts", ?class) :- Struts_Action(?class).
+
+EntryPoint("struts", ?ctor) :- Struts_Action(?class), NoArgConstructor(?ctor, ?class).
+
+// execute(), prepare(), validate() and the other Action/Preparable/Validateable methods.
+.decl Struts_CallbackInterface(?type:ReferenceType)
+Struts_CallbackInterface(?i) :- Struts_ActionInterface(?i).
+Struts_CallbackInterface("com.opensymphony.xwork2.Preparable").
+Struts_CallbackInterface("com.opensymphony.xwork2.Validateable").
+Struts_CallbackInterface("org.apache.struts2.Preparable").
+Struts_CallbackInterface("org.apache.struts2.Validateable").
+
+EntryPoint("struts", ?run) :-
+  Struts_Action(?class), Struts_CallbackInterface(?i), ApiMethodRunOn(?i, ?class, ?run).
+
+// Methods mapped by @Action.
+EntryPoint("struts", ?m) :-
+  Struts_Action(?class), Method_DeclaringType(?m, ?class),
+  Struts_Annotation("action", ?ann), Method_Annotation(?m, ?ann).
+
+// Request parameters (public setters) and result values (public getters).
+EntryPoint("struts", ?m) :-
+  Struts_Action(?class), MethodRunOn(_, ?class, ?m),
+  Method_Modifier("public", ?m), !Method_Modifier("static", ?m),
+  Method_SimpleName(?m, ?name),
+  ( match("set[A-Z].*", ?name), FormalParam(0, ?m, _), !FormalParam(1, ?m, _)
+  ; match("(get|is)[A-Z].*", ?name), !FormalParam(0, ?m, _) ),
+  Method_DeclaringType(?m, ?decl), ApplicationClass(?decl).

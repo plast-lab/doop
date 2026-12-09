@@ -13,6 +13,7 @@
 #include "jackee/jakarta-annotation/jakarta-annotation.dl"
 #include "jackee/jakarta-interceptors/jakarta-interceptors.dl"
 #include "jackee/jakarta-cdi/jakarta-cdi.dl"
+#include "jackee/jakarta-ejb/jakarta-ejb.dl"
 
 // ---- frameworks ----
 #include "jackee/spring/properties.dl"
@@ -36,6 +37,9 @@
 #include "jackee/jakarta-persistence/jakarta-persistence.dl"
 #include "jackee/jakarta-validation/jakarta-validation.dl"
 #include "jackee/jakarta-websocket/jakarta-websocket.dl"
+#include "jackee/jakarta-pages/jakarta-pages.dl"
+#include "jackee/struts/struts.dl"
+#include "jackee/jdk/serialization.dl"
 
 // ---- the engine: vocabulary -> points-to ----
 #include "jackee/engine/engine.dl"
