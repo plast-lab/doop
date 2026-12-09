@@ -82,6 +82,31 @@ Spring_ResolvableValue(?b) :- Spring_ResolvableKey(?b, _).
 // beans.dl (Spring_ResolvableSource; Spring_TypeFit, Spring_HolderCandidate) offers a resolvable value only for a
 // required type below one of its keys.
 
+// A web application context also registers the current request, response and session as resolvable dependencies
+// (WebApplicationContextUtils.registerWebApplicationScopes): ServletRequest, ServletResponse, HttpSession and WebRequest,
+// each an ObjectFactory of the current one. Autowiring turns such a factory into a JDK proxy implementing the slot's
+// own type (AutowireUtils.resolveAutowiringValue), which delegates to the current request's object: one proxy per
+// required interface type, below the key it was registered under.
+.decl _Spring_WebScopeKey(?key:ReferenceType, ?scope:symbol)
+_Spring_WebScopeKey(?k, "request") :- JakartaOrJavaxName("servlet.ServletRequest", ?k).
+_Spring_WebScopeKey(?k, "request") :- JakartaOrJavaxName("servlet.ServletResponse", ?k).
+_Spring_WebScopeKey(?k, "session") :- JakartaOrJavaxName("servlet.http.HttpSession", ?k).
+_Spring_WebScopeKey("org.springframework.web.context.request.WebRequest", "request").
+.decl _Spring_WebContext()
+_Spring_WebContext() :-
+  Spring_ContextBean(_, ?class), basic.SubtypeOf(?class, "org.springframework.web.context.WebApplicationContext").
+.decl Spring_ScopedProxyBean(?bean:symbol, ?type:ReferenceType, ?key:ReferenceType)
+Spring_ScopedProxyBean(cat("<<spring ", ?scope, "-scoped proxy ", ?type, ">>"), ?type, ?key) :-
+  _Spring_WebContext(),
+  InjectionPoint(_, "spring", ?slot), SlotType(?slot, ?type), isInterfaceType(?type),
+  _Spring_WebScopeKey(?key, ?scope), basic.SubtypeOf(?type, ?key).
+RegistryEntry("spring", "spring", ?b) :- Spring_ScopedProxyBean(?b, _, _).
+BeanSource(?b, ?type) :- Spring_ScopedProxyBean(?b, ?type, _).
+Spring_ResolvableKey(?b, ?key) :- Spring_ScopedProxyBean(?b, _, ?key).
+// The proxy implements exactly the slot's type: offered only to slots of that type (beans.dl, Spring_TypeFit).
+.decl Spring_ScopedProxySource(?type:ReferenceType)
+Spring_ScopedProxySource(?type) :- Spring_ScopedProxyBean(_, ?type, _).
+
 // Aware callbacks get them (ApplicationContextAwareProcessor, AbstractAutowireCapableBeanFactory.invokeAwareMethods).
 .decl _Spring_AwareMethod(?iface:ReferenceType, ?setter:symbol, ?gets:symbol)
 _Spring_AwareMethod("org.springframework.context.ApplicationContextAware", "setApplicationContext", "context").

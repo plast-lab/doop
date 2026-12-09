@@ -1,4 +1,5 @@
 package org.springframework.context.annotation;
 import java.lang.annotation.*;
-@Target({ElementType.TYPE}) @Retention(RetentionPolicy.RUNTIME)
+import org.springframework.stereotype.Component;
+@Target({ElementType.TYPE}) @Retention(RetentionPolicy.RUNTIME) @Component
 public @interface Configuration {  }

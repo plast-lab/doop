@@ -921,7 +921,8 @@ Spring_TypeFit(?view, ?class, ?slot, ?source) :-
   Spring_Visible(?view, ?source),
   Spring_SourceEffectiveType(?source, ?srcType),
   basic.SubtypeOf(?srcType, ?slotType),
-  ( !Spring_ResolvableSource(?source) ; Spring_ResolvableSourceKey(?source, ?key), basic.SubtypeOf(?slotType, ?key) ).
+  ( !Spring_ResolvableSource(?source) ; Spring_ResolvableSourceKey(?source, ?key), basic.SubtypeOf(?slotType, ?key) ),
+  ( !Spring_ScopedProxySource(?source) ; ?srcType = ?slotType ).
 
 // Self-references (DefaultListableBeanFactory.isSelfReference, contract C9): the bean being
 // injected itself, or a @Bean method it declares (its factory bean is the injecting bean).

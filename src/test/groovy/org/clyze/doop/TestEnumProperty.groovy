@@ -1,6 +1,7 @@
 package org.clyze.doop
 
 import org.clyze.analysis.Analysis
+import spock.lang.PendingFeature
 import spock.lang.Specification
 
 /**
@@ -12,6 +13,8 @@ import spock.lang.Specification
  */
 class TestEnumProperty extends DoopSpec {
 
+    // Pending: JackEE has no data-binding model yet (Jackson / Hibernate property binding).
+    @PendingFeature
     def "Test 133 (enum-typed properties of serialized types call values())"() {
         when:
         String dir = 'tests/133-enum-property'

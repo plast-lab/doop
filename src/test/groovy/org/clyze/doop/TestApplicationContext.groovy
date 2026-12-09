@@ -9,10 +9,11 @@ import spock.lang.Specification
  * classpath), an injection point of ApplicationContext or ResourceLoader gets the
  * context, an AnnotationConfigServletWebServerApplicationContext; BeanFactory and
  * ListableBeanFactory get the bean factory only; HttpServletRequest and
- * ServletRequest each get a request-scoped proxy implementing exactly that type.
+ * ServletRequest each get a request-scoped proxy implementing exactly that type (the
+ * engine's object for an interface bean is the mock of that interface).
  * An ApplicationEventPublisher field named after a bean that is also an
- * ApplicationEventPublisher gets the context: Spring prefers the resolvable
- * dependency over a by-name match.
+ * ApplicationEventPublisher gets the context in Spring <=6.1 (the resolvable
+ * dependency comes first) and the bean in 6.2+ (name match first): both.
  * With --full-facts, as for web applications: the context class is a library class
  * the application does not reference.
  */
@@ -29,18 +30,18 @@ class TestApplicationContext extends DoopSpec {
             String[] t = it.split('\t')
             if (t[2].startsWith('<app.Holder: ')) field[t[2]] << t[1]
         }
-        List<String> unresolved = new File("${analysis.database}/UnresolvedInjection.csv").readLines()
-        String context = '<spring application context org.springframework.boot.web.servlet.context.AnnotationConfigServletWebServerApplicationContext>'
-        String factory = '<spring bean factory org.springframework.beans.factory.support.DefaultListableBeanFactory>'
+        String context = '<<spring context org.springframework.boot.web.servlet.context.AnnotationConfigServletWebServerApplicationContext>>'
+        String factory = '<<spring bean factory>>'
 
         then:
         field['<app.Holder: org.springframework.context.ApplicationContext context>'] == [context] as Set
         field['<app.Holder: org.springframework.core.io.ResourceLoader loader>'] == [context] as Set
         field['<app.Holder: org.springframework.beans.factory.BeanFactory factory>'] == [factory] as Set
         field['<app.Holder: org.springframework.beans.factory.ListableBeanFactory listable>'] == [factory] as Set
-        field['<app.Holder: javax.servlet.http.HttpServletRequest request>'] == ['<spring request-scoped proxy javax.servlet.http.HttpServletRequest>'] as Set
-        field['<app.Holder: javax.servlet.ServletRequest plain>'] == ['<spring request-scoped proxy javax.servlet.ServletRequest>'] as Set
-        field['<app.Holder: org.springframework.context.ApplicationEventPublisher publisher>'] == [context] as Set
-        !unresolved.any { it.startsWith('<app.Holder: ') }
+        field['<app.Holder: javax.servlet.http.HttpServletRequest request>'] == ['javax.servlet.http.HttpServletRequest::MockObject'] as Set
+        field['<app.Holder: javax.servlet.ServletRequest plain>'] == ['javax.servlet.ServletRequest::MockObject'] as Set
+        // Spring <=6.1 returns the resolvable dependency (it comes first among the candidates); 6.2+
+        // checks the bean name first and returns the Publisher bean: JackEE keeps both versions' picks.
+        field['<app.Holder: org.springframework.context.ApplicationEventPublisher publisher>'] == [context, 'app.Publisher::MockObject'] as Set
     }
 }

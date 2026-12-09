@@ -1,4 +1,5 @@
 package org.springframework.web.bind.annotation;
 import java.lang.annotation.*;
-@Retention(RetentionPolicy.RUNTIME) @Target(ElementType.TYPE)
-public @interface RestController { }
+import org.springframework.stereotype.Controller;
+@Retention(RetentionPolicy.RUNTIME) @Target(ElementType.TYPE) @Controller @ResponseBody
+public @interface RestController { String value() default ""; }

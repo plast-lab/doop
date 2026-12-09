@@ -1,4 +1,4 @@
 package org.springframework.web.bind.annotation;
 import java.lang.annotation.*;
-@Target({ElementType.METHOD}) @Retention(RetentionPolicy.RUNTIME)
-public @interface GetMapping {  }
+@Retention(RetentionPolicy.RUNTIME) @Target(ElementType.METHOD) @RequestMapping
+public @interface GetMapping { String[] value() default {}; }
