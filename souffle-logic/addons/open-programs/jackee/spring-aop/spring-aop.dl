@@ -34,29 +34,54 @@ SpringAop_Annotation("advice", "org.aspectj.lang.annotation.AfterThrowing").
 
 
 // --------------------------------------------------------------------------
-// 2. Phase 2 (IoC outputs)
+// 2. Auto-proxying and aspect beans
 // --------------------------------------------------------------------------
-// Marks instance and static advice methods on concrete application @Aspect classes
-// as entry points. AbstractAspectJAdvisorFactory.isAspect uses AnnotationUtils.findAnnotation,
-// which walks superclasses even though @Aspect is not @Inherited.
+// Advice runs only through the auto-proxy creator (AnnotationAwareAspectJAutoProxyCreator), which
+// a bean registers with @EnableAspectJAutoProxy (its @Import of AspectJAutoProxyRegistrar), or
+// Boot's AopAutoConfiguration when auto-configuration is enabled by a bean and AspectJ's weaver
+// is on the classpath (spring.aop.auto defaults to true; the property is not read here).
+// The creator builds advisors from the @Aspect beans: AbstractAspectJAdvisorFactory.isAspect uses
+// AnnotationUtils.findAnnotation, which walks superclasses even though @Aspect is not @Inherited.
 
-EntryPoint("spring-aop", ?run) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+.decl SpringAop_AutoProxy()
+
+SpringAop_AutoProxy() :-
+  Spring_ImportHolder("org.springframework.context.annotation.EnableAspectJAutoProxy").
+
+SpringAop_AutoProxy() :-
+  Spring_ImportHolder("org.springframework.boot.autoconfigure.EnableAutoConfiguration"),
+  isClassType("org.springframework.boot.autoconfigure.aop.AopAutoConfiguration"),
+  isClassType("org.aspectj.weaver.Advice"),
+  !PhantomType("org.aspectj.weaver.Advice").
+
+.decl SpringAop_AspectBean(?class:ClassType)
+
+SpringAop_AspectBean(?class) :-
+  SpringAop_AutoProxy(),
+  Spring_Target(?class),
   basic.SubtypeOf(?class, ?aspectOwner),
   SpringAop_Annotation("aspect", ?aspectAnn),
-  TypeCarries(?aspectOwner, ?aspectAnn),
+  TypeCarries(?aspectOwner, ?aspectAnn).
+
+
+
+
+// --------------------------------------------------------------------------
+// 3. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+// Advice methods of aspect beans are entry points; instance advice runs on the aspect bean's
+// objects (spring-aop runs in spring's family). Pointcuts are not matched yet: an advice counts
+// as running if its aspect is applied at all.
+
+EntryPoint("spring-aop", ?run) :-
+  SpringAop_AspectBean(?class),
   SpringAop_Annotation("advice", ?adviceAnn),
   MethodCarries(?method, ?adviceAnn),
   !Method_Modifier("static", ?method),
   MethodRunOn(?method, ?class, ?run).
 
 EntryPoint("spring-aop", ?method) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
-  basic.SubtypeOf(?class, ?aspectOwner),
-  SpringAop_Annotation("aspect", ?aspectAnn),
-  TypeCarries(?aspectOwner, ?aspectAnn),
+  SpringAop_AspectBean(?class),
   basic.SubtypeOf(?class, ?decl),
   Method_DeclaringType(?method, ?decl),
   SpringAop_Annotation("advice", ?adviceAnn),

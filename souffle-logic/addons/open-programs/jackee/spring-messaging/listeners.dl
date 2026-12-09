@@ -79,14 +79,16 @@ SpringMessaging_ProvidedArgumentType("java.security.Principal").
 // --------------------------------------------------------------------------
 // 2. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
-// Marks non-static listener and message-handler methods on concrete application
-// classes as entry points (walking superclasses and interfaces for both method
+// Marks non-static listener and message-handler methods on beans Spring creates as entry
+// points (the listener annotation post-processors, e.g. KafkaListenerAnnotationBeanPostProcessor,
+// inspect beans only: contract C2) (walking superclasses and interfaces for both method
 // annotations and class-level Kafka/Rabbit listener annotations): ?method carries
 // the annotation, ?run is the method running on the class.
 
 .decl SpringMessaging_ListenerMethod(?method:Method, ?run:Method)
 
 SpringMessaging_ListenerMethod(?method, ?run) :-
+  Spring_Target(?class),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   SpringMessaging_Annotation("listener-method", ?ann),
@@ -95,6 +97,7 @@ SpringMessaging_ListenerMethod(?method, ?run) :-
   MethodRunOn(?method, ?class, ?run).
 
 SpringMessaging_ListenerMethod(?method, ?run) :-
+  Spring_Target(?class),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   basic.SubtypeOf(?class, ?listenerOwner),

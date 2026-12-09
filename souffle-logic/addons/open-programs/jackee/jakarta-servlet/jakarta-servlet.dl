@@ -99,12 +99,46 @@ JakartaServlet_Component(?class) :-
   JakartaServlet_ApiType(?apiType),
   basic.SubtypeOf(?class, ?apiType).
 
-// Jakarta: components the container instantiates. A class implementing both
-// a container-created type and a handed-over listener is still container-created.
+// Jakarta: components the container instantiates, which it does only for registered classes
+// (contract C2): a web.xml <servlet>, <filter> or <listener>; @WebServlet, @WebFilter or
+// @WebListener (8.1); a ServletContainerInitializer listed in META-INF/services (8.2.4); a class
+// passed to ServletContext.addServlet/addFilter/addListener or createServlet/createFilter/
+// createListener. A component the program creates itself and registers as an object
+// (addServlet(name, servlet), Boot's ServletRegistrationBean) keeps its entry points (section 4)
+// and runs on the program's objects. A class implementing both a container-created type and a
+// handed-over listener is still container-created.
+.decl JakartaServlet_Registered(?class:ClassType)
+
+JakartaServlet_Registered(?class) :- Servlet_Servlet(_, _, ?c), isClassType(?c), ?class = as(?c, ClassType).
+JakartaServlet_Registered(?class) :- Servlet_Filter(_, _, ?c), isClassType(?c), ?class = as(?c, ClassType).
+JakartaServlet_Registered(?class) :- Servlet_Listener(_, ?c), isClassType(?c), ?class = as(?c, ClassType).
+
+JakartaServlet_Registered(?class) :-
+  ( ?suffix = "servlet.annotation.WebServlet" ; ?suffix = "servlet.annotation.WebFilter" ; ?suffix = "servlet.annotation.WebListener" ),
+  JakartaOrJavaxName(?suffix, ?ann),
+  TypeCarries(?class, ?ann),
+  isClassType(?class).
+
+JakartaServlet_Registered(?class) :-
+  JakartaOrJavaxName("servlet.ServletContainerInitializer", ?sci),
+  ServiceProvider(?sci, ?c), isClassType(?c), ?class = as(?c, ClassType).
+
+// A Class constant passed to a ServletContext registration method.
+JakartaServlet_Registered(?class) :-
+  JakartaOrJavaxName("servlet.ServletContext", ?ctxType),
+  MethodInvocation_Method(?invo, ?callee), Method_DeclaringType(?callee, ?decl), basic.SubtypeOf(?decl, ?ctxType),
+  Method_SimpleName(?callee, ?name),
+  ( ?name = "addServlet" ; ?name = "addFilter" ; ?name = "addListener"
+  ; ?name = "createServlet" ; ?name = "createFilter" ; ?name = "createListener" ),
+  ActualParam(_, ?invo, ?arg), Var_Type(?arg, "java.lang.Class"),
+  AssignInstruction_To(?insn, ?arg), AssignHeapAllocation_Heap(?insn, ?heap), ClassHeap_InstanceType(?heap, ?type),
+  isClassType(?type), ?class = as(?type, ClassType).
+
 .decl JakartaServlet_CreatedComponent(?class:ClassType)
 
 JakartaServlet_CreatedComponent(?class) :-
   JakartaServlet_Component(?class),
+  JakartaServlet_Registered(?class),
   JakartaServlet_CreatedApiType(?apiType),
   basic.SubtypeOf(?class, ?apiType).
 

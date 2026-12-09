@@ -4,6 +4,9 @@
 // Models Spring Boot's startup runner callbacks (CommandLineRunner, ApplicationRunner)
 // and @ConfigurationProperties registration and binding (constructor binding vs
 // JavaBean setter binding, keeping the union of Boot 2.x and Boot 3+/4+ rules).
+// Boot's registrars run while Spring processes configuration classes, so only beans
+// count: an @EnableConfigurationProperties or @ConfigurationPropertiesScan on a class
+// that is not a Spring bean (or is excluded by @Profile) registers nothing.
 //
 // Sections:
 //   1. Annotations and framework types
@@ -49,11 +52,16 @@ SpringBoot_RunnerInterface("org.springframework.boot.ApplicationRunner").
 // --------------------------------------------------------------------------
 // 2. Runners
 // --------------------------------------------------------------------------
-// Marks CommandLineRunner.run and ApplicationRunner.run on concrete application classes.
+// SpringApplication.callRunners calls run on every runner bean of the context, after refresh
+// (contract C3: only when Boot is in the program).
+
+ContainerPresent("spring-boot") :-
+  isClassType("org.springframework.boot.SpringApplication"),
+  !PhantomType("org.springframework.boot.SpringApplication").
 
 EntryPoint("spring-boot", ?run) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+  ContainerPresent("spring-boot"),
+  Spring_Target(?class),
   SpringBoot_RunnerInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run),
   Method_SimpleName(?run, "run").
@@ -68,20 +76,15 @@ EntryPoint("spring-boot", ?run) :-
 // Boot bean names ("<prefix>-<FQCN>" or "<FQCN>") and classifies how Boot binds
 // them: constructor binding (annotated or Boot 3+ deduced) vs JavaBean setters.
 
-// Spring Boot: concrete application classes carrying @ConfigurationProperties.
+// Spring Boot: concrete classes carrying @ConfigurationProperties (library classes too:
+// auto-configurations enable library properties classes such as DataSourceProperties).
 .decl SpringBoot_PropertiesClass(?class:ClassType)
 
 SpringBoot_PropertiesClass(?class) :-
-  ApplicationClass(?class),
   ConcreteClassType(?class),
   SpringBoot_Annotation("configuration-properties", ?ann),
   TypeCarries(?class, ?ann).
 
-// Spring Boot: classes Boot registers as beans (ConfigurationPropertiesBeanRegistrar):
-//   - classes listed in @EnableConfigurationProperties;
-//   - when @ConfigurationPropertiesScan is present, all non-@Component properties classes
-//     (scanned packages are not filtered, matching Spring component scanning).
-// Both annotations are read wherever written, since only spring.dl knows bean classes.
 .decl SpringBoot_IsComponent(?class:ClassType)
 
 SpringBoot_IsComponent(?class) :-
@@ -89,18 +92,62 @@ SpringBoot_IsComponent(?class) :-
   EnvironmentAnnotation("spring", "component", ?component),
   TypeCarries(?class, ?component).
 
+// @EnableConfigurationProperties({A.class, ...}) where Spring processes it: on a bean class,
+// its superclasses or interfaces, or an annotation they carry (Spring_ImportHolder; the
+// annotation is meta-annotated with @Import(EnableConfigurationPropertiesRegistrar)).
 .decl SpringBoot_RegisteredProperties(?class:ClassType)
 
 SpringBoot_RegisteredProperties(?class) :-
+  ContainerPresent("spring-boot"),
   SpringBoot_Annotation("enable-configuration-properties", ?ann),
-  TypeAnnotationValue(_, ?ann, "value", _, "class", ?class, _),
+  Spring_ImportHolder(?holder),
+  TypeAnnotationValue(?holder, ?ann, "value", _, "class", ?class, _),
   SpringBoot_PropertiesClass(?class).
 
-SpringBoot_RegisteredProperties(?class) :-
+// @ConfigurationPropertiesScan on a bean class: value/basePackages, the packages of
+// basePackageClasses, or, with none given, the annotated class's package. Scanned classes
+// that are @Components are left to component scanning (ConfigurationPropertiesScanRegistrar).
+.decl SpringBoot_ScanGivenPackage(?config:ClassType, ?pkg:symbol)
+
+SpringBoot_ScanGivenPackage(?config, ?pkg) :-
+  Spring_Bean(?config),
   SpringBoot_Annotation("configuration-properties-scan", ?scan),
-  TypeCarries(_, ?scan),
+  TypeAnnotationValue(?config, ?scan, ?element, _, "string", ?pkg, _),
+  ( ?element = "value" ; ?element = "basePackages" ),
+  ?pkg != "".
+
+SpringBoot_ScanGivenPackage(?config, ?pkg) :-
+  Spring_Bean(?config),
+  SpringBoot_Annotation("configuration-properties-scan", ?scan),
+  TypeAnnotationValue(?config, ?scan, "basePackageClasses", _, "class", ?marker, _),
+  TypeNameWithoutPackage(?marker, ?simple), strlen(?marker) > strlen(?simple),
+  ?pkg = substr(?marker, 0, strlen(?marker) - strlen(?simple) - 1).
+
+.decl SpringBoot_ScanHasGivenPackage(?config:ClassType)
+
+SpringBoot_ScanHasGivenPackage(?config) :- SpringBoot_ScanGivenPackage(?config, _).
+
+.decl SpringBoot_ScanPackage(?pkg:symbol)
+
+SpringBoot_ScanPackage(?pkg) :- SpringBoot_ScanGivenPackage(_, ?pkg).
+
+SpringBoot_ScanPackage(?pkg) :-
+  Spring_Bean(?config),
+  SpringBoot_Annotation("configuration-properties-scan", ?scan),
+  TypeCarries(?config, ?scan),
+  !SpringBoot_ScanHasGivenPackage(?config),
+  TypeNameWithoutPackage(?config, ?simple), strlen(?config) > strlen(?simple),
+  ?pkg = substr(?config, 0, strlen(?config) - strlen(?simple) - 1).
+
+SpringBoot_RegisteredProperties(?class) :-
+  ContainerPresent("spring-boot"),
+  SpringBoot_ScanPackage(?pkg),
   SpringBoot_PropertiesClass(?class),
-  !SpringBoot_IsComponent(?class).
+  !SpringBoot_IsComponent(?class),
+  ?plen = strlen(?pkg),
+  strlen(?class) > ?plen + 1,
+  substr(?class, 0, ?plen) = ?pkg,
+  substr(?class, ?plen, 1) = ".".
 
 // Spring Boot: explicit prefix (or its alias `value`) used to build "<prefix>-<FQCN>".
 .decl SpringBoot_PropertiesPrefix(?class:ClassType, ?prefix:symbol)
@@ -115,6 +162,9 @@ SpringBoot_PropertiesPrefix(?class, ?prefix) :-
 .decl SpringBoot_HasPropertiesPrefix(?class:ClassType)
 
 SpringBoot_HasPropertiesPrefix(?class) :- SpringBoot_PropertiesPrefix(?class, _).
+
+
+
 
 // Classes carrying explicit @ConstructorBinding (on a constructor, or on the class in Boot 2.x).
 .decl SpringBoot_HasAnnotatedBinding(?class:ClassType)
@@ -181,9 +231,9 @@ SpringBoot_JavaBeanProperties(?class) :-
 // Spring Boot: classes whose setters JavaBeanBinder invokes:
 //   - JavaBean-bound registered classes;
 //   - deduced-constructor classes (kept for Boot 2.x, which creates them as plain beans);
-//   - other @ConfigurationProperties classes without @ConstructorBinding (e.g. @Component
-//     beans bound by ConfigurationPropertiesBindingPostProcessor);
-//   - the declared return class of @Bean @ConfigurationProperties methods.
+//   - other @ConfigurationProperties classes without @ConstructorBinding that Spring
+//     creates (@Component beans), bound by ConfigurationPropertiesBindingPostProcessor;
+//   - the declared return class of @Bean @ConfigurationProperties methods of bean classes.
 // Nested objects reached through getters are not followed here.
 .decl SpringBoot_SetterBound(?class:ClassType)
 
@@ -192,17 +242,18 @@ SpringBoot_SetterBound(?class) :- SpringBoot_JavaBeanProperties(?class).
 SpringBoot_SetterBound(?class) :- SpringBoot_DeducedBindConstructor(_, ?class).
 
 SpringBoot_SetterBound(?class) :-
+  ContainerPresent("spring-boot"),
   SpringBoot_PropertiesClass(?class),
+  Spring_Target(?class),
   !SpringBoot_RegisteredProperties(?class),
   !SpringBoot_HasAnnotatedBinding(?class).
 
 SpringBoot_SetterBound(?class) :-
-  EnvironmentAnnotation("spring", "bean", ?bean),
-  MethodCarries(?method, ?bean),
+  ContainerPresent("spring-boot"),
+  Spring_BeanMethodClass(_, ?method),
   SpringBoot_Annotation("configuration-properties", ?ann),
   MethodCarries(?method, ?ann),
   Method_ReturnType(?method, ?class),
-  ApplicationClass(?class),
   isClassType(?class).
 
 

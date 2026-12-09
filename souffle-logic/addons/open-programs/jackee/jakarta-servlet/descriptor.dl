@@ -7,6 +7,7 @@
 //   Servlet_ContextParam(file, name, value)              <context-param>
 //   Servlet_Listener(file, class)                         <listener><listener-class>
 //   Servlet_Servlet(file, servletName, class)            <servlet> with a <servlet-class>
+//   Servlet_Filter(file, filterName, class)              <filter> with a <filter-class>
 //   Servlet_InitParam(file, servletName, name, value)    a servlet's <init-param>
 // ==========================================================================
 
@@ -43,6 +44,20 @@ Servlet_ContextParam(?file, ?name, "") :-
 Servlet_Listener(?file, ?class) :-
   _Servlet_TopElement(?file, ?node, "listener"),
   _Servlet_ChildText(?file, ?node, "listener-class", ?class).
+
+.decl _Servlet_FilterNode(?file:symbol, ?node:symbol, ?name:symbol)
+_Servlet_FilterNode(?file, ?node, ?name) :-
+  _Servlet_TopElement(?file, ?node, "filter"),
+  _Servlet_ChildText(?file, ?node, "filter-name", ?name).
+
+.decl Servlet_Filter(?file:symbol, ?name:symbol, ?class:symbol)
+Servlet_Filter(?file, ?name, ?class) :-
+  _Servlet_FilterNode(?file, ?node, ?name),
+  _Servlet_ChildText(?file, ?node, "filter-class", ?class).
+
+// metadata-complete="true" on <web-app>: the container ignores the @WebServlet, @WebFilter and
+// @WebListener annotations (Servlet 6.0, 8.1). Attribute values are not in the XML facts, so an
+// app whose descriptor sets it is still read as if annotations counted (sound).
 
 .decl _Servlet_ServletNode(?file:symbol, ?node:symbol, ?name:symbol)
 _Servlet_ServletNode(?file, ?node, ?name) :-

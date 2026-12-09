@@ -106,11 +106,20 @@ SpringWeb_FilterTemplateHook("org.springframework.web.filter.GenericFilterBean",
 // Controllers, advice, HTTP clients and entry points
 // --------------------------------------------------------------------------
 
-// Spring: concrete application classes carrying @Controller (or @RestController via chain),
-// or (Spring 5.3) a class-level @RequestMapping.
+// Spring MVC is present when its DispatcherServlet is in the program (contract C3).
+ContainerPresent("spring-web") :-
+  isClassType("org.springframework.web.servlet.DispatcherServlet"),
+  !PhantomType("org.springframework.web.servlet.DispatcherServlet").
+
+// Spring: beans Spring creates whose class carries @Controller (or @RestController via chain),
+// or (Spring 5.3) a class-level @RequestMapping. RequestMappingHandlerMapping looks for
+// handlers among the context's beans (AbstractHandlerMethodMapping.initHandlerMethods), so a
+// class that is not a bean handles nothing (contract C2).
 .decl SpringWeb_Controller(?class:ClassType)
 
 SpringWeb_Controller(?class) :-
+  ContainerPresent("spring-web"),
+  Spring_Target(?class),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   ( SpringWeb_Annotation("controller", ?ann)
@@ -122,6 +131,8 @@ SpringWeb_Controller(?class) :-
 .decl SpringWeb_Advice(?class:ClassType)
 
 SpringWeb_Advice(?class) :-
+  ContainerPresent("spring-web"),
+  Spring_Target(?class),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   SpringWeb_Annotation("controller-advice", ?ann),
@@ -202,6 +213,41 @@ SpringWeb_HandlerMethod(?method, ?run) :-
 
 EntryPoint("spring-web", ?run) :- SpringWeb_HandlerMethod(_, ?run).
 
+// Spring: arguments Spring creates and fills from the request. A handler parameter of an
+// application class that carries @ModelAttribute, or no annotation at all (the default
+// @ModelAttribute resolution, ServletModelAttributeMethodProcessor), is created and its public
+// setters called by WebDataBinder for each request parameter; a @RequestBody parameter is read
+// by the message converter (Jackson), which also uses public setters. Which properties a request
+// carries is not known, so every public setter of the class runs; nested properties (a.b.c) are
+// not followed here. Parameters the request binds otherwise (@RequestParam, @PathVariable, ...)
+// and arguments the framework provides are excluded.
+.decl SpringWeb_BoundArgumentClass(?class:ClassType)
+
+SpringWeb_BoundArgumentClass(?class) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  FormalParam(_, ?run, ?param),
+  Var_Type(?param, ?type),
+  ApplicationClass(?type), ConcreteClassType(?type), isClassType(?type),
+  !_SpringWeb_OtherwiseBoundParam(?param),
+  ?class = as(?type, ClassType).
+
+.decl _SpringWeb_OtherwiseBoundParam(?param:Var)
+_SpringWeb_OtherwiseBoundParam(?param) :-
+  SpringWeb_Annotation("request-param", ?ann),
+  ?ann != "org.springframework.web.bind.annotation.ModelAttribute",
+  ?ann != "org.springframework.web.bind.annotation.RequestBody",
+  ParamCarries(?param, ?ann).
+_SpringWeb_OtherwiseBoundParam(?param) :-
+  SpringWeb_Annotation("provided-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+EntryPoint("spring-web", ?run) :-
+  SpringWeb_BoundArgumentClass(?class),
+  SetterPropertyName(?method, _),
+  Method_Modifier("public", ?method),
+  !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
 
 // Spring: @ExceptionHandler, @InitBinder and @ModelAttribute methods on controllers
 // and @ControllerAdvice classes.
@@ -213,11 +259,26 @@ EntryPoint("spring-web", ?run) :-
   MethodRunOn(?method, ?class, ?run).
 
 
-// Spring: structural web callbacks on concrete application classes.
+// Spring: web callbacks. Configurers and the Aware interfaces are called on beans; interceptors,
+// argument resolvers, return value handlers and body advice are often created with `new` in a
+// WebMvcConfigurer and registered in code, so every concrete application class counts.
+.decl SpringWeb_BeanOnlyCallbackInterface(?iface:ReferenceType)
+SpringWeb_BeanOnlyCallbackInterface("org.springframework.web.servlet.config.annotation.WebMvcConfigurer").
+SpringWeb_BeanOnlyCallbackInterface("org.springframework.web.context.ServletContextAware").
+SpringWeb_BeanOnlyCallbackInterface("org.springframework.web.context.ServletConfigAware").
+
 EntryPoint("spring-web", ?run) :-
+  ContainerPresent("spring-web"),
+  Spring_Target(?class),
+  SpringWeb_BeanOnlyCallbackInterface(?iface),
+  ApiMethodRunOn(?iface, ?class, ?run).
+
+EntryPoint("spring-web", ?run) :-
+  ContainerPresent("spring-web"),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   SpringWeb_CallbackInterface(?iface),
+  !SpringWeb_BeanOnlyCallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
 // Spring: servlet filter template hooks on OncePerRequestFilter / GenericFilterBean subclasses.

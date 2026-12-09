@@ -76,17 +76,25 @@ SpringSecurity_TemplateHook("org.springframework.security.config.annotation.meth
 // --------------------------------------------------------------------------
 // 2. Phase 2 (IoC outputs)
 // --------------------------------------------------------------------------
+// Spring Security is present when its filter chain is in the program (contract C3).
+ContainerPresent("spring-security") :-
+  isClassType("org.springframework.security.web.FilterChainProxy"),
+  !PhantomType("org.springframework.security.web.FilterChainProxy").
+
 // Marks security callback methods on concrete application implementations as
-// entry points. Components registered as beans are created by spring.dl;
+// entry points (structural: handlers and providers are often created with `new` in the
+// security configuration; beans among them run on their bean objects). Components registered as beans are created by spring.dl;
 // servlet filters also get EnvironmentCreatedType from jakarta-servlet.dl.
 
 EntryPoint("spring-security", ?run) :-
+  ContainerPresent("spring-security"),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   SpringSecurity_CallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
 EntryPoint("spring-security", ?run) :-
+  ContainerPresent("spring-security"),
   ApplicationClass(?class),
   ConcreteClassType(?class),
   SpringSecurity_TemplateHook(?base, ?name),

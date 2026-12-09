@@ -27,6 +27,16 @@
 #include "jackee/spring-xml/spring-xml.dl"
 #include "jackee/spring-data/repositories.dl"
 #include "jackee/spring-data/cdi-extension.dl"
+#include "jackee/spring-boot/boot.dl"
+#include "jackee/spring-aop/spring-aop.dl"
+#include "jackee/spring-web/spring-web.dl"
+#include "jackee/spring-security/security.dl"
+#include "jackee/spring-messaging/listeners.dl"
+#include "jackee/jakarta-servlet/jakarta-servlet.dl"
+#include "jackee/jakarta-rest/jakarta-rest.dl"
+#include "jackee/jakarta-persistence/jakarta-persistence.dl"
+#include "jackee/jakarta-validation/jakarta-validation.dl"
+#include "jackee/jakarta-websocket/jakarta-websocket.dl"
 
 // ---- the engine: vocabulary -> points-to ----
 #include "jackee/engine/engine.dl"
