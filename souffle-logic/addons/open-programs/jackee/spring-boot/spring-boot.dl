@@ -1,7 +1,0 @@
-// jackee/spring-boot/spring-boot.dl: Spring Boot: the application class and auto-configuration.
-
-EntryPointClassAnnotation("org.springframework.boot.autoconfigure.SpringBootApplication").
-EntryPointClassAnnotation("org.springframework.boot.autoconfigure.EnableAutoConfiguration").
-
-MockObjectTypeAnnotation("org.springframework.boot.autoconfigure.SpringBootApplication").
-MockObjectTypeAnnotation("org.springframework.boot.autoconfigure.EnableAutoConfiguration").

@@ -1,129 +1,56 @@
 // ==========================================================================
-// rules-jackee.dl -- entry point. Framework logic lives in jackee/<framework>/;
-// this file holds only the include list + non-feature glue.
+// rules-jackee.dl -- JackEE (--open-programs jackee): API modules on the shared vocabulary
+// (jackee/core: registry and IoC patterns), turned into points-to by jackee/engine.
 // ==========================================================================
 #include "../../commonMacros.dl"
-
-// Receiver mock (`this`) for entry-point methods is created in the main analysis
-// (souffle-logic/main/implicit-reachable.dl, "Mock receivers for entry points"):
-// EntryPointMethod + Method_DeclaringType via TypeToConcreteImplementation.
-// Set flag to enable statistics print logic.
 #define OPEN_PROGRAM_MOCK_OBJS
 
-// ---- per-framework logic (jackee/README.md) ----
-// core
-#include "jackee/core/annotation-tables.dl"
-// core/annotations.dl reports through the vocabulary's API_CHECK; this build has no vocabulary.
-#ifndef API_CHECK
-#define API_CHECK(relation, value, args)
-#endif
-#include "jackee/core/annotations.dl"
-#include "jackee/core/names.dl"
-// Types core/members.dl uses; in the new build they come from core/ioc.dl and core/registry.dl.
-.type Slot = Field | Var
-.type Source = Type | Method | Field
-#include "jackee/core/members.dl"
-#include "jackee/core/constructors.dl"
-#include "jackee/core/common-helpers.dl"
-#include "jackee/core/container.dl"
-#include "jackee/core/entry-points.dl"
-#include "jackee/core/field-precision.dl"
-#include "jackee/core/generic-supertypes.dl"
-#include "jackee/core/injection.dl"
-#include "jackee/core/serialization.dl"
-#include "jackee/core/spi-callbacks.dl"
+// ---- vocabulary, helpers, checks ----
+#include "jackee/core/vocabulary.dl"
 
-// spring
-#include "jackee/spring/application-context.dl"
-#include "jackee/spring/aware.dl"
-#include "jackee/spring/bean-methods.dl"
+// ---- specifications ----
+#include "jackee/jakarta-inject/jakarta-inject.dl"
+#include "jackee/jakarta-annotation/jakarta-annotation.dl"
+#include "jackee/jakarta-interceptors/jakarta-interceptors.dl"
+#include "jackee/jakarta-cdi/jakarta-cdi.dl"
+
+// ---- frameworks ----
+#include "jackee/spring/properties.dl"
+#include "jackee/spring/profiles.dl"
 #include "jackee/spring/component-scan.dl"
-#include "jackee/spring/constructors.dl"
-#include "jackee/spring/container-lookup.dl"
-#include "jackee/spring/injection.dl"
-#include "jackee/spring/per-instance-mocking.dl"
-#include "jackee/spring/post-processors.dl"
-#include "jackee/spring/profile.dl"
-#include "jackee/spring/property-placeholder.dl"
-#include "jackee/spring/spring.dl"
-#include "jackee/spring/xml-beans.dl"
-#include "jackee/spring/xml-property-injection.dl"
+#include "jackee/spring/contexts.dl"
+#include "jackee/jakarta-servlet/descriptor.dl"
+#include "jackee/spring-web/web-contexts.dl"
+#include "jackee/spring/beans.dl"
+#include "jackee/spring/context.dl"
+#include "jackee/spring-xml/spring-xml.dl"
+#include "jackee/spring-data/repositories.dl"
+#include "jackee/spring-data/cdi-extension.dl"
+#include "jackee/spring-boot/boot.dl"
+#include "jackee/spring-aop/spring-aop.dl"
+#include "jackee/spring-web/spring-web.dl"
+#include "jackee/spring-security/security.dl"
+#include "jackee/spring-messaging/listeners.dl"
+#include "jackee/jakarta-servlet/jakarta-servlet.dl"
+#include "jackee/jakarta-rest/jakarta-rest.dl"
+#include "jackee/jakarta-persistence/jakarta-persistence.dl"
+#include "jackee/jakarta-validation/jakarta-validation.dl"
+#include "jackee/jakarta-websocket/jakarta-websocket.dl"
 
-// spring-boot
-#include "jackee/spring-boot/configuration-properties.dl"
-#include "jackee/spring-boot/spring-boot.dl"
+// ---- the engine: vocabulary -> points-to ----
+#include "jackee/engine/engine.dl"
 
-// spring-mvc
-#include "jackee/spring-mvc/binding-callbacks.dl"
-#include "jackee/spring-mvc/form-binding.dl"
-#include "jackee/spring-mvc/spring-mvc.dl"
-
-// spring-messaging
-#include "jackee/spring-messaging/spring-messaging.dl"
-
-// spring-security
-#include "jackee/spring-security/spring-security.dl"
-
-// spring-data
-#include "jackee/spring-tx/transactions.dl"
-#include "jackee/spring-data/fragments.dl"
-#include "jackee/spring-data/spring-data.dl"
-
-// servlet
-#include "jackee/servlet/servlet.dl"
-
-// jsp
-#include "jackee/jsp/jsp.dl"
-
-// jaxrs
-#include "jackee/jaxrs/jaxrs.dl"
-
-// inject
-#include "jackee/inject/inject.dl"
-
-// cdi
-#include "jackee/cdi/cdi.dl"
-
-// ejb
-#include "jackee/ejb/ejb.dl"
-
-// common-annotations
-#include "jackee/common-annotations/common-annotations.dl"
-#include "jackee/common-annotations/resource-injection.dl"
-
-// websocket
-#include "jackee/websocket/websocket.dl"
-
-// jpa
-#include "jackee/jpa/jpa.dl"
-
-// jaxb
-#include "jackee/jaxb/jaxb.dl"
-
-// jackson
-#include "jackee/jackson/message-bodies.dl"
-
-// mybatis
-#include "jackee/mybatis/mapper.dl"
-#include "jackee/mybatis/mybatis-plus.dl"
-
-// aspectj
-#include "jackee/aspectj/aspectj.dl"
-
-// struts
-#include "jackee/struts/struts.dl"
-
-// jdk
-#include "jackee/jdk/serialization.dl"
-
-// heuristics
-#include "jackee/heuristics/bean-public-methods.dl"
-#include "jackee/heuristics/data-carrier.dl"
-#include "jackee/heuristics/fluent-builder-dispatch.dl"
-#include "jackee/heuristics/name-patterns.dl"
-
-// ---- non-feature diagnostic outputs ----
-.output ProfileGatedType
-
-// Output for the mock-quality diagnostics (bin/mock-quality.py 'data-class' classification).
-.output SerializedType
+// ---- the vocabulary the analysis used, for checking it against runtime captures ----
+.output InjectedWith
+.output HolderInjectedWith
+.output EntryPoint
+.output RegistryEntry
+.output RegistryEntryName
+.output BeanSource
+.output CallbackArgumentBean
+.output CallbackArgumentFromCall
+.output GeneratedMethodReturns
+.output Intercepts
+.output InterceptsArgument
+.output InterceptsResult
+.output ContainerPresent
