@@ -324,11 +324,16 @@ NoMockSeedVar(?p) :- CallbackArgumentBean(_, ?m, ?i, _), FormalParam(?i, ?m, ?p)
 
 // Arguments the program passes through a framework call (published events), of the parameter's type.
 .decl _E_CallArgument(?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number, ?value:Value)
-_E_CallArgument(?ct, ?cn, ?ai, ?v) :-
+// The argument variables are found from the facts alone, outside the points-to recursion
+// (joining each new VarPointsTo tuple against the call sites cost 16 s on a small Boot app).
+.decl _E_CallArgumentVar(?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number, ?arg:Var)
+_E_CallArgumentVar(?ct, ?cn, ?ai, ?arg) :-
   CallbackArgumentFromCall(_, _, _, ?ct, ?cn, ?ai),
   MethodInvocation_Method(?invo, ?callee), Method_SimpleName(?callee, ?cn),
   Method_DeclaringType(?callee, ?decl), basic.SubtypeOf(?decl, ?ct),
-  ActualParam(?ai, ?invo, ?arg),
+  ActualParam(?ai, ?invo, ?arg).
+_E_CallArgument(?ct, ?cn, ?ai, ?v) :-
+  _E_CallArgumentVar(?ct, ?cn, ?ai, ?arg),
   mainAnalysis.VarPointsTo(_, ?v, _, ?arg).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
   CallbackArgumentFromCall(_, ?m, ?i, ?ct, ?cn, ?ai), FormalParam(?i, ?m, ?p),
