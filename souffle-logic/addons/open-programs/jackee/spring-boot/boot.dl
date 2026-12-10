@@ -43,6 +43,14 @@ SpringBoot_Annotation("enable-auto-configuration", "org.springframework.boot.aut
 SpringBoot_Annotation("enable-auto-configuration", "org.springframework.boot.autoconfigure.SpringBootApplication").
 SpringBoot_Annotation("conditional-on-class", "org.springframework.boot.autoconfigure.condition.ConditionalOnClass").
 SpringBoot_Annotation("conditional-on-missing-class", "org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass").
+SpringBoot_Annotation("conditional-on-bean", "org.springframework.boot.autoconfigure.condition.ConditionalOnBean").
+SpringBoot_Annotation("conditional-on-missing-bean", "org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean").
+SpringBoot_Annotation("conditional-on-single-candidate", "org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate").
+SpringBoot_Annotation("conditional-on-property", "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty").
+SpringBoot_Annotation("conditional-on-boolean-property", "org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty").
+SpringBoot_Annotation("conditional-on-web-application", "org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication").
+SpringBoot_Annotation("conditional-on-not-web-application", "org.springframework.boot.autoconfigure.condition.ConditionalOnNotWebApplication").
+SpringBoot_Annotation("conditional-on-threading", "org.springframework.boot.autoconfigure.condition.ConditionalOnThreading").
 
 
 .decl SpringBoot_RunnerInterface(?iface:ReferenceType)
@@ -318,14 +326,12 @@ BindsIntoExistingValues("spring-boot").
 // in META-INF/spring.factories (Boot 2.x), minus the exclude/excludeName of the enabling
 // annotation (getExclusions), and keeps those whose class conditions hold: every class named
 // by @ConditionalOnClass is present and none named by @ConditionalOnMissingClass
-// (OnClassCondition, applied before import by AutoConfigurationImportFilter). A class counts as
-// present when the program has it (ClassPresent: not a JPhantom stand-in). Other conditions (OnBean,
-// OnMissingBean, OnProperty, OnWebApplication, ...) are not evaluated: those classes are kept,
-// which can only add beans. Spring then processes the imported classes like any @Import.
+// (OnClassCondition, applied before import by AutoConfigurationImportFilter). Spring then processes
+// the imported classes like any @Import, their member classes and @Bean methods included, each
+// under its own conditions (section 6).
 .decl SpringBoot_AutoConfigEnabled()
 .decl SpringBoot_AutoConfigCandidate(?class:symbol)
 .decl SpringBoot_AutoConfigExcluded(?class:symbol)
-.decl SpringBoot_ClassConditionFails(?class:symbol)
 
 SpringBoot_AutoConfigEnabled() :-
   Spring_ImportHelper("org.springframework.boot.autoconfigure.AutoConfigurationImportSelector").
@@ -345,23 +351,256 @@ SpringBoot_AutoConfigExcluded(?class) :-
   ; TypeAnnotationValue(?holder, ?ann, "excludeName", _, "string", ?class, _) ).
 
 
-SpringBoot_ClassConditionFails(?class) :-
-  SpringBoot_AutoConfigCandidate(?class),
-  isReferenceType(?class),
-  SpringBoot_Annotation("conditional-on-class", ?ann),
-  ( TypeAnnotationValue(?class, ?ann, "value", _, "class", ?name, _)
-  ; TypeAnnotationValue(?class, ?ann, "name", _, "string", ?name, _) ),
-  !ClassPresent(?name).
-SpringBoot_ClassConditionFails(?class) :-
-  SpringBoot_AutoConfigCandidate(?class),
-  isReferenceType(?class),
-  SpringBoot_Annotation("conditional-on-missing-class", ?ann),
-  TypeAnnotationValue(?class, ?ann, "value", _, "string", ?name, _),
-  ClassPresent(?name).
-
 Spring_ImportRaw(?class) :-
   SpringBoot_AutoConfigEnabled(),
   SpringBoot_AutoConfigCandidate(?class),
   isReferenceType(?class),
   !SpringBoot_AutoConfigExcluded(?class),
-  !SpringBoot_ClassConditionFails(?class).
+  !Spring_ConditionFails(?class).
+
+
+// --------------------------------------------------------------------------
+// 6. Conditions
+// --------------------------------------------------------------------------
+// Boot's conditions on configuration classes and @Bean methods (Spring_ConditionFails, read by
+// spring/beans.dl). They are decided from the program's classes and its packaged configuration
+// (PropertyValue: application.properties / application.yml), the way the profiles are
+// (spring/profiles.dl); a value given only at deployment (command line, environment) is not
+// seen. Conditions that depend on the bean set are decided only where the bean set needed is
+// known without them (@ConditionalOnMissingBean, below). A condition that is not decided holds,
+// which can only add beans.
+
+// The values written on a condition of a class or a method.
+.decl _SpringBoot_Cond(?element:symbol, ?role:symbol, ?el:symbol, ?kind:symbol, ?value:symbol)
+_SpringBoot_Cond(?e, ?role, ?el, ?kind, ?value) :-
+  SpringBoot_Annotation(?role, ?ann),
+  ( ?where = "type" ; ?where = "method" ),
+  AnnotationValue(?where, ?e, ?ann, ?el, _, ?kind, ?value, _).
+.decl _SpringBoot_HasCond(?element:symbol, ?role:symbol)
+_SpringBoot_HasCond(?e, ?role) :-
+  SpringBoot_Annotation(?role, ?ann),
+  ( Type_Annotation(?e, ?ann) ; Method_Annotation(?e, ?ann) ).
+
+// @ConditionalOnClass: every class named is present. @ConditionalOnMissingClass: none is.
+Spring_ConditionFails(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-class", ?el, ?kind, ?name),
+  ( ?el = "value", ?kind = "class" ; ?el = "name", ?kind = "string" ),
+  !ClassPresent(?name).
+Spring_ConditionFails(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-missing-class", "value", "string", ?name),
+  ClassPresent(?name).
+
+// @ConditionalOnBean / @ConditionalOnSingleCandidate on a type the program does not have: no
+// bean can have it (OnBeanCondition matches by type name).
+Spring_ConditionFails(?e) :-
+  ( ?role = "conditional-on-bean" ; ?role = "conditional-on-single-candidate" ),
+  _SpringBoot_Cond(?e, ?role, ?el, ?kind, ?type),
+  ( ?el = "value", ?kind = "class" ; ?el = "type", ?kind = "string" ),
+  !ClassPresent(?type).
+
+// --- Properties (OnPropertyCondition) ----------------------------------------------------------
+// @ConditionalOnProperty(prefix, name/value, havingValue = "", matchIfMissing = false): each
+// property prefix.name must be set to havingValue (ignoring case), or, without havingValue, to
+// anything but "false"; a property that is not set matches only with matchIfMissing.
+// @ConditionalOnBooleanProperty (Boot 3.5): the same with havingValue = true by default.
+// A property with several packaged values (one per file) matches when one of them does; a
+// value with a placeholder ("${...}") is not decided.
+.decl _SpringBoot_PropCond(?role:symbol)
+_SpringBoot_PropCond("conditional-on-property").
+_SpringBoot_PropCond("conditional-on-boolean-property").
+
+.decl _SpringBoot_PropPrefix(?e:symbol, ?role:symbol, ?prefix:symbol)
+_SpringBoot_PropPrefix(?e, ?role, ?p) :-
+  _SpringBoot_PropCond(?role), _SpringBoot_Cond(?e, ?role, "prefix", "string", ?p),
+  strlen(?p) > 0, substr(?p, strlen(?p) - 1, 1) = ".".
+_SpringBoot_PropPrefix(?e, ?role, cat(?p, ".")) :-
+  _SpringBoot_PropCond(?role), _SpringBoot_Cond(?e, ?role, "prefix", "string", ?p),
+  strlen(?p) > 0, substr(?p, strlen(?p) - 1, 1) != ".".
+.decl _SpringBoot_HasPropPrefix(?e:symbol, ?role:symbol)
+_SpringBoot_HasPropPrefix(?e, ?role) :- _SpringBoot_Cond(?e, ?role, "prefix", "string", ?p), strlen(?p) > 0.
+_SpringBoot_PropPrefix(?e, ?role, "") :-
+  _SpringBoot_PropCond(?role), _SpringBoot_HasCond(?e, ?role), !_SpringBoot_HasPropPrefix(?e, ?role).
+
+.decl _SpringBoot_PropKey(?e:symbol, ?role:symbol, ?key:symbol)
+_SpringBoot_PropKey(?e, ?role, cat(?p, ?n)) :-
+  _SpringBoot_PropPrefix(?e, ?role, ?p),
+  ( _SpringBoot_Cond(?e, ?role, "name", "string", ?n) ; _SpringBoot_Cond(?e, ?role, "value", "string", ?n) ).
+
+// The value a property must have, case aside ("" for any value but "false").
+.decl _SpringBoot_PropHaving(?e:symbol, ?role:symbol, ?having:symbol)
+_SpringBoot_PropHaving(?e, ?role, ?v) :-
+  _SpringBoot_PropCond(?role), _SpringBoot_Cond(?e, ?role, "havingValue", _, ?v).
+.decl _SpringBoot_HasPropHaving(?e:symbol, ?role:symbol)
+_SpringBoot_HasPropHaving(?e, ?role) :- _SpringBoot_Cond(?e, ?role, "havingValue", _, _).
+_SpringBoot_PropHaving(?e, "conditional-on-property", "") :-
+  _SpringBoot_HasCond(?e, "conditional-on-property"), !_SpringBoot_HasPropHaving(?e, "conditional-on-property").
+_SpringBoot_PropHaving(?e, "conditional-on-boolean-property", "true") :-
+  _SpringBoot_HasCond(?e, "conditional-on-boolean-property"), !_SpringBoot_HasPropHaving(?e, "conditional-on-boolean-property").
+
+.decl _SpringBoot_MatchIfMissing(?e:symbol, ?role:symbol)
+_SpringBoot_MatchIfMissing(?e, ?role) :-
+  _SpringBoot_PropCond(?role), _SpringBoot_Cond(?e, ?role, "matchIfMissing", "boolean", "true").
+
+// Boolean spellings Boot accepts (String.equalsIgnoreCase / Boolean.parseBoolean).
+.decl _SpringBoot_Bool(?spelling:symbol, ?value:symbol)
+_SpringBoot_Bool("true", "true").  _SpringBoot_Bool("True", "true").  _SpringBoot_Bool("TRUE", "true").
+_SpringBoot_Bool("false", "false"). _SpringBoot_Bool("False", "false"). _SpringBoot_Bool("FALSE", "false").
+
+.decl _SpringBoot_PropValueMatches(?e:symbol, ?role:symbol, ?key:symbol)
+_SpringBoot_PropValueMatches(?e, ?role, ?key) :-
+  _SpringBoot_PropKey(?e, ?role, ?key), _SpringBoot_PropHaving(?e, ?role, ""),
+  PropertyValue(?key, ?v), !_SpringBoot_Bool(?v, "false").
+_SpringBoot_PropValueMatches(?e, ?role, ?key) :-
+  _SpringBoot_PropKey(?e, ?role, ?key), _SpringBoot_PropHaving(?e, ?role, ?h), ?h != "",
+  PropertyValue(?key, ?h).
+_SpringBoot_PropValueMatches(?e, ?role, ?key) :-
+  _SpringBoot_PropKey(?e, ?role, ?key), _SpringBoot_PropHaving(?e, ?role, ?h),
+  _SpringBoot_Bool(?h, ?b), PropertyValue(?key, ?v), _SpringBoot_Bool(?v, ?b).
+_SpringBoot_PropValueMatches(?e, ?role, ?key) :-
+  _SpringBoot_PropKey(?e, ?role, ?key), PropertyValue(?key, ?v), contains("${", ?v).
+
+.decl _SpringBoot_PropSet(?key:symbol)
+_SpringBoot_PropSet(?key) :- _SpringBoot_PropKey(_, _, ?key), PropertyValue(?key, _).
+
+Spring_ConditionFails(?e) :-
+  _SpringBoot_PropKey(?e, ?role, ?key), _SpringBoot_PropSet(?key),
+  !_SpringBoot_PropValueMatches(?e, ?role, ?key).
+Spring_ConditionFails(?e) :-
+  _SpringBoot_PropKey(?e, ?role, ?key), !_SpringBoot_PropSet(?key),
+  !_SpringBoot_MatchIfMissing(?e, ?role).
+
+// --- Web application type (OnWebApplicationCondition) -----------------------------------------
+// SpringApplication's type: spring.main.web-application-type, else deduced from the classes
+// present (WebApplicationType.deduceFromClasspath): REACTIVE with WebFlux's DispatcherHandler and
+// neither DispatcherServlet nor Jersey's ServletContainer, NONE without the servlet API or
+// ConfigurableWebApplicationContext, else SERVLET. Not decided when the program sets the type
+// itself (SpringApplication.setWebApplicationType, SpringApplicationBuilder.web).
+.decl SpringBoot_WebApplicationType(?type:symbol)
+.decl _SpringBoot_WebTypeSetInCode()
+_SpringBoot_WebTypeSetInCode() :-
+  MethodInvocation_Method(_, ?m), Method_DeclaringType(?m, ?c),
+  ( ?c = "org.springframework.boot.SpringApplication", Method_SimpleName(?m, "setWebApplicationType")
+  ; ?c = "org.springframework.boot.builder.SpringApplicationBuilder", Method_SimpleName(?m, "web") ).
+.decl _SpringBoot_WebTypeProperty(?spelling:symbol, ?type:symbol)
+_SpringBoot_WebTypeProperty("none", "NONE").       _SpringBoot_WebTypeProperty("NONE", "NONE").
+_SpringBoot_WebTypeProperty("servlet", "SERVLET"). _SpringBoot_WebTypeProperty("SERVLET", "SERVLET").
+_SpringBoot_WebTypeProperty("reactive", "REACTIVE"). _SpringBoot_WebTypeProperty("REACTIVE", "REACTIVE").
+.decl _SpringBoot_WebTypeConfigured()
+_SpringBoot_WebTypeConfigured() :- PropertyValue("spring.main.web-application-type", _).
+SpringBoot_WebApplicationType(?t) :-
+  !_SpringBoot_WebTypeSetInCode(),
+  PropertyValue("spring.main.web-application-type", ?v), _SpringBoot_WebTypeProperty(?v, ?t).
+.decl _SpringBoot_ServletIndicators()
+_SpringBoot_ServletIndicators() :-
+  ClassPresent("jakarta.servlet.Servlet"),
+  ClassPresent("org.springframework.web.context.ConfigurableWebApplicationContext").
+.decl _SpringBoot_ReactiveOnly()
+_SpringBoot_ReactiveOnly() :-
+  ClassPresent("org.springframework.web.reactive.DispatcherHandler"),
+  !ClassPresent("org.springframework.web.servlet.DispatcherServlet"),
+  !ClassPresent("org.glassfish.jersey.servlet.ServletContainer").
+SpringBoot_WebApplicationType("REACTIVE") :-
+  !_SpringBoot_WebTypeSetInCode(), !_SpringBoot_WebTypeConfigured(), _SpringBoot_ReactiveOnly().
+SpringBoot_WebApplicationType("NONE") :-
+  !_SpringBoot_WebTypeSetInCode(), !_SpringBoot_WebTypeConfigured(),
+  !_SpringBoot_ReactiveOnly(), !_SpringBoot_ServletIndicators().
+SpringBoot_WebApplicationType("SERVLET") :-
+  !_SpringBoot_WebTypeSetInCode(), !_SpringBoot_WebTypeConfigured(),
+  !_SpringBoot_ReactiveOnly(), _SpringBoot_ServletIndicators().
+
+// @ConditionalOnWebApplication(type = ANY by default): a SERVLET or REACTIVE application of that
+// type. @ConditionalOnNotWebApplication: NONE.
+.decl _SpringBoot_WebTypeMatches(?e:symbol)
+_SpringBoot_WebTypeMatches(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-web-application", "type", "enum", ?t),
+  SpringBoot_WebApplicationType(?t).
+_SpringBoot_WebTypeMatches(?e) :-
+  _SpringBoot_HasCond(?e, "conditional-on-web-application"),
+  !_SpringBoot_Cond(?e, "conditional-on-web-application", "type", _, _),
+  SpringBoot_WebApplicationType(?t), ?t != "NONE".
+_SpringBoot_WebTypeMatches(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-web-application", "type", "enum", "ANY"),
+  SpringBoot_WebApplicationType(?t), ?t != "NONE".
+.decl _SpringBoot_WebTypeKnown()
+_SpringBoot_WebTypeKnown() :- SpringBoot_WebApplicationType(_).
+Spring_ConditionFails(?e) :-
+  _SpringBoot_HasCond(?e, "conditional-on-web-application"), _SpringBoot_WebTypeKnown(),
+  !_SpringBoot_WebTypeMatches(?e).
+Spring_ConditionFails(?e) :-
+  _SpringBoot_HasCond(?e, "conditional-on-not-web-application"),
+  SpringBoot_WebApplicationType(?t), ?t != "NONE",
+  !SpringBoot_WebApplicationType("NONE").
+
+// --- Threading (OnThreadingCondition) ---------------------------------------------------------
+// VIRTUAL needs spring.threads.virtual.enabled=true (and Java 21, which the program cannot say).
+Spring_ConditionFails(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-threading", "value", "enum", "VIRTUAL"),
+  !_SpringBoot_VirtualThreadsEnabled().
+.decl _SpringBoot_VirtualThreadsEnabled()
+_SpringBoot_VirtualThreadsEnabled() :- PropertyValue("spring.threads.virtual.enabled", ?v), _SpringBoot_Bool(?v, "true").
+_SpringBoot_VirtualThreadsEnabled() :- PropertyValue("spring.threads.virtual.enabled", ?v), contains("${", ?v).
+
+// --- Missing beans (OnBeanCondition, @ConditionalOnMissingBean) -------------------------------
+// Auto-configuration runs after the application's own configuration (AutoConfigurationImportSelector
+// is a DeferredImportSelector), so its @ConditionalOnMissingBean sees the application's bean
+// definitions: a class or @Bean method of an auto-configuration is skipped when the application
+// defines a bean of one of the condition's types (value, type; for a @Bean method with neither,
+// its return type). The application's beans counted are those known without any condition:
+// scanned components and the classes given to a context, and their @Bean methods, none carrying a
+// condition or an inactive profile. A condition naming beans by name or annotation, or ignoring
+// types, is not decided; neither is one outside auto-configuration (its order relative to the
+// application's configuration is the program's).
+
+// The classes of the auto-configuration: the candidates, their static member classes and the
+// classes they import (directly or through an annotation they carry), transitively.
+.decl SpringBoot_AutoConfigElement(?class:symbol)
+SpringBoot_AutoConfigElement(?c) :- SpringBoot_AutoConfigCandidate(?c), isReferenceType(?c).
+SpringBoot_AutoConfigElement(?m) :- SpringBoot_AutoConfigElement(?c), MemberClass(?c, ?m, "static").
+SpringBoot_AutoConfigElement(?i) :-
+  SpringBoot_AutoConfigElement(?c),
+  Spring_Annotation("import", ?import),
+  ( TypeAnnotationValue(?c, ?import, "value", _, "class", ?i, _)
+  ; Type_Annotation(?c, ?a), TypeAnnotationValue(?a, ?import, "value", _, "class", ?i, _) ).
+
+.decl _SpringBoot_AnyCondition(?element:symbol)
+_SpringBoot_AnyCondition(?e) :- _SpringBoot_HasCond(?e, _).
+_SpringBoot_AnyCondition(?e) :-
+  ( Type_Annotation(?e, ?a) ; Method_Annotation(?e, ?a) ),
+  CarriesAnnotation(?a, "org.springframework.context.annotation.Conditional").
+_SpringBoot_AnyCondition(?e) :- Spring_ProfileToken(?e, _).
+
+.decl _SpringBoot_AppBeanClass(?class:symbol)
+_SpringBoot_AppBeanClass(?c) :- Spring_ScannedBean(?c), !_SpringBoot_AnyCondition(?c).
+_SpringBoot_AppBeanClass(?c) :-
+  Spring_ContextConfigClass(_, ?c), ApplicationClass(?c), !_SpringBoot_AnyCondition(?c).
+.decl SpringBoot_AppBeanType(?type:symbol)
+SpringBoot_AppBeanType(?t) :- _SpringBoot_AppBeanClass(?c), basic.SubtypeOf(?c, ?t).
+SpringBoot_AppBeanType(?t) :-
+  _SpringBoot_AppBeanClass(?c),
+  Method_DeclaringType(?m, ?c), Spring_Annotation("bean", ?bean), MethodCarries(?m, ?bean),
+  !_SpringBoot_AnyCondition(?m),
+  Method_ReturnType(?m, ?r), basic.SubtypeOf(?r, ?t).
+
+.decl _SpringBoot_MissingBeanType(?e:symbol, ?type:symbol)
+_SpringBoot_MissingBeanType(?e, ?t) :-
+  _SpringBoot_Cond(?e, "conditional-on-missing-bean", ?el, ?kind, ?t),
+  ( ?el = "value", ?kind = "class" ; ?el = "type", ?kind = "string" ).
+.decl _SpringBoot_MissingBeanUndecided(?e:symbol)
+_SpringBoot_MissingBeanUndecided(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-missing-bean", ?el, _, _),
+  ( ?el = "name" ; ?el = "annotation" ; ?el = "ignored" ; ?el = "ignoredType" ; ?el = "parameterizedContainer" ).
+.decl _SpringBoot_HasMissingBeanType(?e:symbol)
+_SpringBoot_HasMissingBeanType(?e) :-
+  _SpringBoot_Cond(?e, "conditional-on-missing-bean", ?el, _, _), ( ?el = "value" ; ?el = "type" ).
+_SpringBoot_MissingBeanType(?m, ?r) :-
+  _SpringBoot_HasCond(?m, "conditional-on-missing-bean"), isMethod(?m),
+  !_SpringBoot_HasMissingBeanType(?m), !_SpringBoot_MissingBeanUndecided(?m),
+  Method_ReturnType(?m, ?r).
+
+.decl _SpringBoot_InAutoConfig(?e:symbol)
+_SpringBoot_InAutoConfig(?c) :- SpringBoot_AutoConfigElement(?c).
+_SpringBoot_InAutoConfig(?m) :- SpringBoot_AutoConfigElement(?c), Method_DeclaringType(?m, ?c).
+
+Spring_ConditionFails(?e) :-
+  _SpringBoot_InAutoConfig(?e), !_SpringBoot_MissingBeanUndecided(?e),
+  _SpringBoot_MissingBeanType(?e, ?t), SpringBoot_AppBeanType(?t).

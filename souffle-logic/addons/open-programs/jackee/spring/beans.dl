@@ -189,13 +189,20 @@ ContainerPresent("spring") :-
   isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory"),
   ClassPresent("org.springframework.beans.factory.support.DefaultListableBeanFactory").
 
-Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
-Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
+// Conditions (@Conditional and the annotations built on it) that the models evaluate as false on a
+// class or a @Bean method (ConditionEvaluator.shouldSkip): such a class is not registered and such a
+// method gives no bean. Evaluated from the program's static structure and configuration only
+// (spring-boot/boot.dl), never from the bean set, since it decides the bean set. A condition no
+// model evaluates holds, which can only add beans.
+.decl Spring_ConditionFails(?element:symbol)
+
+Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class), !Spring_ConditionFails(?class).
+Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class), !Spring_ConditionFails(?class).
 // Spring: a class passed to a context's constructor or register(...) is a bean, whatever its annotations
 // (AnnotatedBeanDefinitionReader.registerBean); contexts.dl finds them.
 Spring_Bean(?class) :-
   Spring_ContextConfigClass(_, ?class), Spring_InstantiableClass(?class),
-  ContainerPresent("spring"), !Spring_ProfileInactive(?class).
+  ContainerPresent("spring"), !Spring_ProfileInactive(?class), !Spring_ConditionFails(?class).
 
 Spring_ImportHolder(?type) :-
   Spring_Bean(?class),
@@ -210,6 +217,32 @@ Spring_ImportRaw(?imported) :-
   Spring_ImportHolder(?holder),
   Spring_Annotation("import", ?ann),
   TypeAnnotationValue(?holder, ?ann, "value", _, "class", ?imported, _).
+
+// Spring: member classes of a configuration class are configuration classes too
+// (ConfigurationClassParser.processMemberClasses, for classes carrying @Component, which
+// @Configuration does): the static member classes that are configuration candidates
+// (ConfigurationClassUtils.isConfigurationCandidate: not an interface, and @Component,
+// @ComponentScan, @Import or @ImportResource, or a @Bean method). A non-static member class
+// cannot be created by the container (it needs its enclosing instance).
+.decl Spring_ConfigurationCandidate(?class:ClassType)
+Spring_ConfigurationCandidate(?class) :-
+  isClassType(?class),
+  ( Spring_Annotation("component", ?ann) ; Spring_Annotation("import", ?ann)
+  ; ?ann = "org.springframework.context.annotation.ComponentScan"
+  ; ?ann = "org.springframework.context.annotation.ImportResource" ),
+  TypeCarries(?class, ?ann).
+Spring_ConfigurationCandidate(?class) :-
+  isClassType(?class),
+  Method_DeclaringType(?method, ?class),
+  Spring_Annotation("bean", ?ann),
+  MethodCarries(?method, ?ann).
+
+Spring_ImportRaw(?member) :-
+  Spring_Bean(?outer),
+  Spring_Annotation("component", ?component),
+  TypeCarries(?outer, ?component),
+  MemberClass(?outer, ?member, "static"),
+  Spring_ConfigurationCandidate(?member).
 
 Spring_ImportHelper(?class) :-
   Spring_ImportRaw(?class),
@@ -230,6 +263,7 @@ Spring_BeanMethodClass(?bean, ?run) :-
   MethodCarries(?method, ?ann),
   !Method_Modifier("abstract", ?method),
   !Method_Modifier("static", ?method),
+  !Spring_ConditionFails(?method),
   MethodRunOn(?method, ?bean, ?run).
 
 Spring_BeanMethodClass(?bean, ?method) :-
@@ -237,6 +271,7 @@ Spring_BeanMethodClass(?bean, ?method) :-
   Spring_Annotation("bean", ?ann),
   MethodCarries(?method, ?ann),
   Method_Modifier("static", ?method),
+  !Spring_ConditionFails(?method),
   MethodRunOn(?method, ?bean, ?method).
 
 // A @Bean method whose @Profile is inactive is not registered, unless every @Bean method of its
