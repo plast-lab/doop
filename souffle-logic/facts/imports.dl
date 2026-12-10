@@ -308,6 +308,10 @@ AssignReturnValue(?invocation, ?to) :-
 .decl TypeParameter_Bound(?typeVar:symbol, ?index:number, ?bound:symbol)
 .input TypeParameter_Bound(filename="TypeParameter-Bound.facts")
 // A direct supertype as the class declares it: ?super is its class, ?type its id.
+// A member class and the class that declares it (InnerClasses attribute): "static" or "inner".
+.decl MemberClass(?outer:ReferenceType, ?member:ReferenceType, ?kind:symbol)
+.input MemberClass(filename="MemberClass.facts")
+
 .decl Class_SignatureSupertype(?class:ReferenceType, ?super:ReferenceType, ?type:symbol)
 .input Class_SignatureSupertype(filename="Class-SignatureSupertype.facts")
 .decl Field_SignatureType(?field:Field, ?type:symbol)

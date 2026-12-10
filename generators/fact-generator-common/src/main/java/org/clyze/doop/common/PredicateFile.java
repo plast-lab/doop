@@ -98,6 +98,7 @@ public enum PredicateFile
     IF_CONSTANT("IfConstant"),
     IF_VAR("IfVar"),
     INTERFACE_TYPE("InterfaceType"),
+    MEMBER_CLASS("MemberClass"),
     LAYOUT_CONTROL("LayoutControl"),
     LOAD_ARRAY_INDEX("LoadArrayIndex"),
     LOAD_INST_FIELD("LoadInstanceField"),

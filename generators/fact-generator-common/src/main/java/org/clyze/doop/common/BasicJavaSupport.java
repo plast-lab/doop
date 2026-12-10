@@ -70,6 +70,12 @@ public class BasicJavaSupport {
         }
     }
 
+    /** Spring Boot's YAML configuration files (ConfigDataEnvironment: application[-profile].yml/.yaml). */
+    private static boolean isBootYamlConfig(String entryName) {
+        String base = entryName.substring(entryName.lastIndexOf('/') + 1);
+        return base.startsWith("application") && (base.endsWith(".yml") || base.endsWith(".yaml"));
+    }
+
     /**
      * Preprocess an input archive.
      *
@@ -95,6 +101,9 @@ public class BasicJavaSupport {
                 // keying by archive alone made them clobber each other in the map, so only
                 // one survived per jar (e.g. shopizer's config.cms.method was lost).
                 propertyProvider.addProperties(jarFile.getInputStream(entry), artScanner.artifactName(filename) + "!" + entryName);
+            else if (isBootYamlConfig(entryName))
+                // Spring Boot's YAML configuration, read into the same Properties facts.
+                propertyProvider.addYamlProperties(jarFile.getInputStream(entry), artScanner.artifactName(filename) + "!" + entryName);
             else if (entryName.startsWith("meta-inf/services/"))
                 // Java service-provider registry (JAR File Spec / java.util.ServiceLoader):
                 // the entry name below META-INF/services/ is the service-interface FQN, and

@@ -182,6 +182,7 @@ import static org.clyze.doop.common.PredicateFile.TABLE_SWITCH_TARGET;
 import static org.clyze.doop.common.PredicateFile.THROW;
 import static org.clyze.doop.common.PredicateFile.THROW_NULL;
 import static org.clyze.doop.common.PredicateFile.TYPE_ANNOTATION;
+import static org.clyze.doop.common.PredicateFile.MEMBER_CLASS;
 import static org.clyze.doop.common.PredicateFile.TYPE_SIMPLENAME;
 import static org.clyze.doop.common.PredicateFile.UNSUPPORTED_INSTRUCTION;
 import static org.clyze.doop.common.PredicateFile.VAR_SIMPLENAME;
@@ -429,6 +430,25 @@ class FactWriter extends JavaFactWriter {
         return "-::" + name;
     }
 
+    /**
+     * A member class (JLS 8.5) and the class that declares it, from the class's own InnerClasses
+     * entry (JVMS 4.7.6): an entry naming the class itself with an outer class. Local and anonymous
+     * classes have no outer class there. Kind: "static" (a static member class or interface) or
+     * "inner".
+     */
+    private void writeMemberClass(SootClass c) {
+        String internalName = c.getName().replace('.', '/');
+        for (Tag t : c.getTags())
+            if (t instanceof InnerClassTag) {
+                InnerClassTag ict = (InnerClassTag) t;
+                if (internalName.equals(ict.getInnerClass()) && ict.getOuterClass() != null) {
+                    boolean isStatic = (ict.getAccessFlags() & 0x0008) != 0 || c.isInterface();
+                    _db.add(MEMBER_CLASS, ict.getOuterClass().replace('/', '.'), c.getName(), isStatic ? "static" : "inner");
+                    return;
+                }
+            }
+    }
+
     /** The class whose type variables a class can use, or null. */
     private static SootClass enclosingClassForTypeVariables(SootClass c) {
         String internalName = c.getName().replace('.', '/');
@@ -458,6 +478,7 @@ class FactWriter extends JavaFactWriter {
         }
         _db.add(c.isInterface() ? INTERFACE_TYPE : CLASS_TYPE, classStr);
         writeClassHeap(Representation.classConstant(c), classStr);
+        writeMemberClass(c);
         if (c.getTag("VisibilityAnnotationTag") != null) {
             VisibilityAnnotationTag vTag = (VisibilityAnnotationTag) c.getTag("VisibilityAnnotationTag");
             for (AnnotationTag aTag : vTag.getAnnotations()) {

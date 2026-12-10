@@ -30,6 +30,7 @@ dependencies {
     implementation "net.dongliu:apk-parser:2.6.10"                          // needed for reading binary XML entries from APK inputs
     implementation "org.antlr:antlr4-runtime:${antlrVersion}"
     implementation "org.apache.commons:commons-collections4:4.5.0"    
+    implementation "org.yaml:snakeyaml:2.4"                                 // Spring Boot application.yml files (Properties facts)
 }
 
 compileJava {
