@@ -8,7 +8,9 @@
   - `registry.dl`: the container's directory of beans (`RegistryEntry`, `RegistryEntryName`, `BeanSource`).
   - `ioc.dl`: inversion of control in two phases. Phase 1, discovery: `InjectionPoint`, `LifecycleCallback`,
     `DelegatedClass`. Phase 2, resolution: `EnvironmentCreatedType`, `EntryPoint`, `InjectedWith`,
-    `HolderInjectedWith`, `Intercepts*`.
+    `HolderInjectedWith`, `Intercepts*`, `GeneratedMethodResult` (a generated method's result: the minted
+    class, wrapped as value/Optional/List/Page), `DelegatedCall` (an interface method forwarded to a bean).
+  - `databinding.dl`: `BoundDeclaredType`, `BoundRootType`, `SerializedResult` (see Data binding).
   - `vocabulary.dl`: `Api`, `Implements`, `ContainerPresent`, `EnvironmentWarning`.
   - `annotations.dl`, `constructors.dl`, `members.dl`, `generics.dl`, `names.dl`: helpers over the facts.
 - One folder per API: `jakarta-*` for the Jakarta standards (also javax), `spring-*` for Spring.
@@ -26,6 +28,8 @@
 | `jakarta-ejb` (session beans as CDI beans, `@EJB`, message-driven beans, timers, remote views), `jakarta-pages` (JSP pages, tag handlers) | included; no runtime-captured apps yet |
 | `struts` (Struts 2 actions), `jdk` (Java serialization callbacks) | included; no runtime-captured apps yet |
 | `spring`, `spring-xml`, `spring-data`, `spring-boot`, `spring-aop`, `spring-web`, `spring-security`, `spring-messaging` | included |
+| `jackson`, `jakarta-xml-binding` | included (data binding) |
+| `mybatis` (`@MapperScan`/Boot `@Mapper` mappers, statement results, mapper-XML parameter paths) | included |
 | `quarkus` | not included yet (gated on Quarkus classes; no test apps yet) |
 | `junit` | not included (test classes as entry points: opt-in) |
 
@@ -33,7 +37,10 @@ Data binding (`core/databinding.dl`): APIs declare the types their binders read 
 JAX-RS entities, Boot `@ConfigurationProperties`); the core follows nested and generic property types and runs the
 accessors. `jackson` adds Jackson's annotations (`@JsonCreator`, `@JsonProperty`, ...) for message bodies;
 `jakarta-xml-binding` binds the classes the program creates a `JAXBContext` for.
+Written results (`SerializedResult`: response bodies, returned entities) are also followed by value: the engine
+runs the getters of the objects that actually reach the result, and of what those getters return, walking library
+containers through their contents. A declared `Object` binds no class by type.
 
-Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions, MyBatis (on the
-data-binding module), service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
+Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions,
+service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.
