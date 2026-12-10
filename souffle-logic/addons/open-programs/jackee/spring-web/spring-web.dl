@@ -109,7 +109,7 @@ SpringWeb_FilterTemplateHook("org.springframework.web.filter.GenericFilterBean",
 // Spring MVC is present when its DispatcherServlet is in the program (contract C3).
 ContainerPresent("spring-web") :-
   isClassType("org.springframework.web.servlet.DispatcherServlet"),
-  !PhantomType("org.springframework.web.servlet.DispatcherServlet").
+  ClassPresent("org.springframework.web.servlet.DispatcherServlet").
 
 // Spring: beans Spring creates whose class carries @Controller (or @RestController via chain),
 // or (Spring 5.3) a class-level @RequestMapping. RequestMappingHandlerMapping looks for

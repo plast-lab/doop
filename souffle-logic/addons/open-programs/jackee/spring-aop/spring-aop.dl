@@ -53,7 +53,7 @@ SpringAop_AutoProxy() :-
   Spring_ImportHolder("org.springframework.boot.autoconfigure.EnableAutoConfiguration"),
   isClassType("org.springframework.boot.autoconfigure.aop.AopAutoConfiguration"),
   isClassType("org.aspectj.weaver.Advice"),
-  !PhantomType("org.aspectj.weaver.Advice").
+  ClassPresent("org.aspectj.weaver.Advice").
 
 .decl SpringAop_AspectBean(?class:ClassType)
 

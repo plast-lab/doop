@@ -187,7 +187,7 @@ LifecycleDispatchVirtual("spring").
 // Spring is present when its bean factory is in the program (contract C3).
 ContainerPresent("spring") :-
   isClassType("org.springframework.beans.factory.support.DefaultListableBeanFactory"),
-  !PhantomType("org.springframework.beans.factory.support.DefaultListableBeanFactory").
+  ClassPresent("org.springframework.beans.factory.support.DefaultListableBeanFactory").
 
 Spring_Bean(?class) :- Spring_ScannedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).
 Spring_Bean(?class) :- Spring_ImportedBean(?class), ContainerPresent("spring"), !Spring_ProfileInactive(?class).

@@ -67,6 +67,13 @@
 // standards are routed only to present containers.
 .decl ContainerPresent(?container:symbol)
 
+// A class the program really has: listed in an input archive other than the one JPhantom's
+// generated stand-ins go to (GeneratedStubArtifact, main/mocking/mocking-core.dl). JPhantom
+// makes classes the libraries reference but the class path lacks; they are not PhantomType,
+// so presence checks (container gates, Boot's class conditions) use this relation.
+.decl ClassPresent(?class:symbol)
+ClassPresent(?class) :- _ClassArtifact(?artifact, ?class, _, _), !GeneratedStubArtifact(?artifact).
+
 .decl ActiveImplements(?impl:symbol, ?spec:symbol)
 ActiveImplements(?impl, ?spec) :- Implements(?impl, ?spec), ContainerPresent(?impl).
 

@@ -13,23 +13,20 @@
 // program allocates of its class, else one object of that class.
 .decl ContainerObjectBean(?container:symbol, ?bean:symbol)
 
-.decl _Spring_ClassPresent(?class:symbol)
-_Spring_ClassPresent(?class) :- _ClassArtifact(?artifact, ?class, _, _), ?artifact != "jphantom-phantoms.jar".
-
 .decl Spring_BootApplication()
 Spring_BootApplication() :-
   Type_Annotation(?app, "org.springframework.boot.autoconfigure.SpringBootApplication"), ApplicationClass(?app),
-  _Spring_ClassPresent("org.springframework.boot.SpringApplication").
+  ClassPresent("org.springframework.boot.SpringApplication").
 
 .decl _Spring_ReactiveIndicated()
 _Spring_ReactiveIndicated() :-
-  _Spring_ClassPresent("org.springframework.web.reactive.DispatcherHandler"),
-  !_Spring_ClassPresent("org.springframework.web.servlet.DispatcherServlet"),
-  !_Spring_ClassPresent("org.glassfish.jersey.servlet.ServletContainer").
+  ClassPresent("org.springframework.web.reactive.DispatcherHandler"),
+  !ClassPresent("org.springframework.web.servlet.DispatcherServlet"),
+  !ClassPresent("org.glassfish.jersey.servlet.ServletContainer").
 .decl _Spring_ServletIndicated()
 _Spring_ServletIndicated() :-
-  ( _Spring_ClassPresent("jakarta.servlet.Servlet") ; _Spring_ClassPresent("javax.servlet.Servlet") ),
-  _Spring_ClassPresent("org.springframework.web.context.ConfigurableWebApplicationContext").
+  ( ClassPresent("jakarta.servlet.Servlet") ; ClassPresent("javax.servlet.Servlet") ),
+  ClassPresent("org.springframework.web.context.ConfigurableWebApplicationContext").
 .decl _Spring_WebType(?type:symbol)
 _Spring_WebType("REACTIVE") :- Spring_BootApplication(), _Spring_ReactiveIndicated().
 _Spring_WebType("SERVLET") :- Spring_BootApplication(), !_Spring_ReactiveIndicated(), _Spring_ServletIndicated().
@@ -44,7 +41,7 @@ _Spring_BootContextClass("NONE", "org.springframework.context.annotation.Annotat
 
 // The classes of the context objects.
 .decl Spring_ContextClass(?class:ClassType)
-Spring_ContextClass(?class) :- _Spring_WebType(?t), _Spring_BootContextClass(?t, ?class), _Spring_ClassPresent(?class).
+Spring_ContextClass(?class) :- _Spring_WebType(?t), _Spring_BootContextClass(?t, ?class), ClassPresent(?class).
 Spring_ContextClass(?class) :-
   !Spring_BootApplication(),
   AssignHeapAllocation(?heap, _, ?method), ApplicationMethod(?method),

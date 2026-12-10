@@ -61,7 +61,7 @@ SpringBoot_RunnerInterface("org.springframework.boot.ApplicationRunner").
 
 ContainerPresent("spring-boot") :-
   isClassType("org.springframework.boot.SpringApplication"),
-  !PhantomType("org.springframework.boot.SpringApplication").
+  ClassPresent("org.springframework.boot.SpringApplication").
 
 EntryPoint("spring-boot", ?run) :-
   ContainerPresent("spring-boot"),
@@ -319,14 +319,13 @@ BindsIntoExistingValues("spring-boot").
 // annotation (getExclusions), and keeps those whose class conditions hold: every class named
 // by @ConditionalOnClass is present and none named by @ConditionalOnMissingClass
 // (OnClassCondition, applied before import by AutoConfigurationImportFilter). A class counts as
-// present when the program has it and it is not phantom. Other conditions (OnBean,
+// present when the program has it (ClassPresent: not a JPhantom stand-in). Other conditions (OnBean,
 // OnMissingBean, OnProperty, OnWebApplication, ...) are not evaluated: those classes are kept,
 // which can only add beans. Spring then processes the imported classes like any @Import.
 .decl SpringBoot_AutoConfigEnabled()
 .decl SpringBoot_AutoConfigCandidate(?class:symbol)
 .decl SpringBoot_AutoConfigExcluded(?class:symbol)
 .decl SpringBoot_ClassConditionFails(?class:symbol)
-.decl _SpringBoot_Present(?name:symbol)
 
 SpringBoot_AutoConfigEnabled() :-
   Spring_ImportHelper("org.springframework.boot.autoconfigure.AutoConfigurationImportSelector").
@@ -345,7 +344,6 @@ SpringBoot_AutoConfigExcluded(?class) :-
   ( TypeAnnotationValue(?holder, ?ann, "exclude", _, "class", ?class, _)
   ; TypeAnnotationValue(?holder, ?ann, "excludeName", _, "string", ?class, _) ).
 
-_SpringBoot_Present(?name) :- isType(?name), !PhantomType(?name).
 
 SpringBoot_ClassConditionFails(?class) :-
   SpringBoot_AutoConfigCandidate(?class),
@@ -353,13 +351,13 @@ SpringBoot_ClassConditionFails(?class) :-
   SpringBoot_Annotation("conditional-on-class", ?ann),
   ( TypeAnnotationValue(?class, ?ann, "value", _, "class", ?name, _)
   ; TypeAnnotationValue(?class, ?ann, "name", _, "string", ?name, _) ),
-  !_SpringBoot_Present(?name).
+  !ClassPresent(?name).
 SpringBoot_ClassConditionFails(?class) :-
   SpringBoot_AutoConfigCandidate(?class),
   isReferenceType(?class),
   SpringBoot_Annotation("conditional-on-missing-class", ?ann),
   TypeAnnotationValue(?class, ?ann, "value", _, "string", ?name, _),
-  _SpringBoot_Present(?name).
+  ClassPresent(?name).
 
 Spring_ImportRaw(?class) :-
   SpringBoot_AutoConfigEnabled(),

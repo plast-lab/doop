@@ -79,7 +79,7 @@ SpringSecurity_TemplateHook("org.springframework.security.config.annotation.meth
 // Spring Security is present when its filter chain is in the program (contract C3).
 ContainerPresent("spring-security") :-
   isClassType("org.springframework.security.web.FilterChainProxy"),
-  !PhantomType("org.springframework.security.web.FilterChainProxy").
+  ClassPresent("org.springframework.security.web.FilterChainProxy").
 
 // Marks security callback methods on concrete application implementations as
 // entry points (structural: handlers and providers are often created with `new` in the
