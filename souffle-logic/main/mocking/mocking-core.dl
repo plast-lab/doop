@@ -324,7 +324,7 @@ FieldWrittenInProgram(?field) :- _StoreStaticField(_, _, _, ?field, _).
 .decl InstanceFieldInClass(?field:Field, ?fieldType:Type, ?class:ReferenceType)
 InstanceFieldInClass(?field, ?fieldType, ?class) :-
   ( MockFieldInjection() ; EnvironmentOnlyField(?field) ; EnvironmentSuppliedField(?field) ),
-  MockedObject(_, ?class),
+  ( MockedObject(_, ?class) ; EnvironmentObject(_, ?class) ),
   ApplicationClass(?class),
   !ConstructedMockClass(?class),
   basic.SubtypeOf(?class, ?declaring),
@@ -336,7 +336,7 @@ InstanceFieldInClass(?field, ?fieldType, ?class) :-
 .decl StaticFieldInClass(?field:Field, ?fieldType:Type, ?class:ReferenceType)
 StaticFieldInClass(?field, ?fieldType, ?class) :-
   ( MockFieldInjection() ; EnvironmentOnlyField(?field) ; EnvironmentSuppliedField(?field) ),
-  MockedObject(_, ?class),
+  ( MockedObject(_, ?class) ; EnvironmentObject(_, ?class) ),
   ApplicationClass(?class),
   !ConstructedMockClass(?class),
   Field_DeclaringType(?field, ?class),
@@ -384,6 +384,12 @@ StaticFieldInClass(?field, ?fieldType, ?class) :-
 // and wire their fields; the policy below then skips the single per-class mock so the
 // class is represented ONLY by the precise per-instance mocks. Empty by default.
 .decl RefinedClass(?class:ClassType)
+
+// Objects a precision layer creates itself as the environment's (jackee: the canonical object of
+// a bean class). They are not stand-ins for their types, but their environment-only and
+// environment-supplied fields are filled like a mock's (the fallback for an injection the layer
+// cannot resolve). Must not depend on the mock registry.
+.decl EnvironmentObject(?value:Value, ?class:ReferenceType)
 
 // ===========================================================================
 // 5. WIRING  (point program locations at the mocks; skip precisely-wired sites)
@@ -439,9 +445,9 @@ mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?formal) :-
   mainAnalysis.isImmutableContext(?ctx),
   mainAnalysis.isImmutableHContext(?hctx).
 
-// Instance fields: each field of a mocked object points at mocks of its type.
+// Instance fields: each field of a mocked object (or an environment object) points at mocks of its type.
 mainAnalysis.InstanceFieldPointsTo(?hctx, ?value, ?field, ?hctx, ?baseValue) :-
-  MockedObject(?baseValue, ?baseClass),
+  ( MockedObject(?baseValue, ?baseClass) ; EnvironmentObject(?baseValue, ?baseClass) ),
   InstanceFieldInClass(?field, ?fieldType, ?baseClass),
   !PreciselyMockedField(?field),
   MockObjectForType(?value, ?fieldType),

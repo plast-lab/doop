@@ -59,6 +59,10 @@ EngineBeanObject(?c, ?b, ?heap) :- _E_ContainerAllocation(?c, ?b, ?heap).
 EngineBeanObject(?c, ?b, cat(?iface, "::MockObject")) :-
   RegistryEntry(_, ?c, ?b), BeanSource(?b, ?iface), isInterfaceType(?iface).
 
+// The engine's objects are the environment's: the core fills their environment-supplied fields
+// (an injection the models cannot resolve) and environment-only fields with mocks.
+EnvironmentObject(?v, ?class) :- _E_MintedObject(?v, ?class), isClassType(?class).
+
 // Minting: the objects the engine makes, and only those (never a program allocation or a value a
 // method returns): canonical class objects, another container's object of a class, an XML
 // element's object (unless the program makes the container object), an interface's object.
