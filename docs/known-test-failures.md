@@ -6,7 +6,7 @@ what is still open. Remove an entry when its test passes again.
 
 All of these fail the same way on master (c633415a6) and before #26
 (771e1b91a), so none comes from the changes that updated this list. They were
-measured on ursa with `SERVER_ANALYSIS_TESTS_DIR` set (without it the
+measured with `SERVER_ANALYSIS_TESTS_DIR` set (without it the
 server-analysis tests are skipped).
 
 ## Fact generation: locals named after another variable in the same slot

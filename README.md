@@ -1,4 +1,5 @@
 [![Java CI with Gradle](https://github.com/plast-lab/doop/actions/workflows/gradle.yml/badge.svg?branch=master)](https://github.com/plast-lab/doop/actions/workflows/gradle.yml)
+[![Full tests](https://github.com/plast-lab/doop/actions/workflows/full-tests.yml/badge.svg?branch=master)](https://github.com/plast-lab/doop/actions/workflows/full-tests.yml)
 
 # Doop - Framework for Java Pointer and Taint Analysis (using P/Taint)
 
