@@ -59,19 +59,29 @@ JakartaWebSocket_MessageHandlerApi(?type) :-
   ; ?suffix = "websocket.MessageHandler$Partial" ),
   JakartaOrJavaxName(?suffix, ?type).
 
-.decl JakartaWebSocket_HelperApi(?type:ReferenceType)
-JakartaWebSocket_HelperApi(?type) :-
+.decl JakartaWebSocket_DecoderApi(?type:ReferenceType)
+JakartaWebSocket_DecoderApi(?type) :-
   ( ?suffix = "websocket.Decoder"
   ; ?suffix = "websocket.Decoder$Text"
   ; ?suffix = "websocket.Decoder$Binary"
   ; ?suffix = "websocket.Decoder$TextStream"
-  ; ?suffix = "websocket.Decoder$BinaryStream"
-  ; ?suffix = "websocket.Encoder"
+  ; ?suffix = "websocket.Decoder$BinaryStream" ),
+  JakartaOrJavaxName(?suffix, ?type).
+
+.decl JakartaWebSocket_EncoderApi(?type:ReferenceType)
+JakartaWebSocket_EncoderApi(?type) :-
+  ( ?suffix = "websocket.Encoder"
   ; ?suffix = "websocket.Encoder$Text"
   ; ?suffix = "websocket.Encoder$Binary"
   ; ?suffix = "websocket.Encoder$TextStream"
-  ; ?suffix = "websocket.Encoder$BinaryStream"
-  ; ?suffix = "websocket.server.ServerEndpointConfig$Configurator"
+  ; ?suffix = "websocket.Encoder$BinaryStream" ),
+  JakartaOrJavaxName(?suffix, ?type).
+
+.decl JakartaWebSocket_HelperApi(?type:ReferenceType)
+JakartaWebSocket_HelperApi(?type) :- JakartaWebSocket_DecoderApi(?type).
+JakartaWebSocket_HelperApi(?type) :- JakartaWebSocket_EncoderApi(?type).
+JakartaWebSocket_HelperApi(?type) :-
+  ( ?suffix = "websocket.server.ServerEndpointConfig$Configurator"
   ; ?suffix = "websocket.ClientEndpointConfig$Configurator" ),
   JakartaOrJavaxName(?suffix, ?type).
 
@@ -168,12 +178,13 @@ EntryPoint("jakarta-websocket", ?run) :-
   JakartaWebSocket_EndpointBase(?base),
   ApiMethodRunOn(?base, ?class, ?run).
 
-// Programmatic MessageHandler.Whole / MessageHandler.Partial onMessage callbacks.
-EntryPoint("jakarta-websocket", ?run) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+// Programmatic MessageHandler.Whole / MessageHandler.Partial onMessage callbacks: the container
+// calls them on the handlers the program registers with Session.addMessageHandler(handler) or
+// addMessageHandler(Class, handler) (WebSocket 1.1).
+CallbackReceiverFromCall("jakarta-websocket", ?api, ?session, "addMessageHandler", ?i) :-
   JakartaWebSocket_MessageHandlerApi(?api),
-  ApiMethodRunOn(?api, ?class, ?run).
+  JakartaOrJavaxName("websocket.Session", ?session),
+  ( ?i = 0 ; ?i = 1 ).
 
 // ServerApplicationConfig discovery callbacks (getEndpointConfigs, getAnnotatedEndpointClasses).
 EntryPoint("jakarta-websocket", ?run) :-
@@ -186,6 +197,38 @@ EntryPoint("jakarta-websocket", ?run) :-
   JakartaWebSocket_HelperClass(?class),
   JakartaWebSocket_HelperApi(?api),
   ApiMethodRunOn(?api, ?class, ?run).
+
+// An encoder encodes the objects the program sends: what it passes to
+// RemoteEndpoint.Basic/Async.sendObject (the declared encode method, behind its bridge).
+.decl _JakartaWebSocket_EncodeMethod(?method:Method)
+_JakartaWebSocket_EncodeMethod(?m) :-
+  JakartaWebSocket_HelperClass(?class),
+  JakartaWebSocket_EncoderApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run), Method_SimpleName(?run, "encode"),
+  ( BridgeTarget(?run, ?m) ; !BridgeTarget(?run, _), ?m = ?run ).
+CallbackArgumentFromCall("jakarta-websocket", ?m, 0, ?remote, "sendObject", 0) :-
+  _JakartaWebSocket_EncodeMethod(?m),
+  ( JakartaOrJavaxName("websocket.RemoteEndpoint$Basic", ?remote)
+  ; JakartaOrJavaxName("websocket.RemoteEndpoint$Async", ?remote) ).
+
+// An @OnMessage parameter of a type an endpoint's decoder produces gets what the decoder's
+// decode method returns (the declared one, behind its bridge).
+.decl _JakartaWebSocket_DecodeMethod(?endpoint:ClassType, ?method:Method, ?result:ReferenceType)
+_JakartaWebSocket_DecodeMethod(?endpoint, ?m, ?r) :-
+  JakartaWebSocket_AnnotatedEndpoint(?endpoint),
+  JakartaWebSocket_Annotation("endpoint", ?ann),
+  TypeAnnotationValue(?endpoint, ?ann, "decoders", _, "class", ?decoder, _),
+  JakartaWebSocket_DecoderApi(?api),
+  ApiMethodRunOn(?api, ?decoder, ?run), Method_SimpleName(?run, "decode"),
+  ( BridgeTarget(?run, ?m) ; !BridgeTarget(?run, _), ?m = ?run ),
+  Method_ReturnType(?m, ?r), ?r != "java.lang.Object".
+CallbackArgumentFromReturn("jakarta-websocket", ?run, ?i, ?decode) :-
+  JakartaWebSocket_AnnotatedEndpoint(?endpoint),
+  JakartaWebSocket_Annotation("on-message", ?ann),
+  MethodCarries(?method, ?ann), MethodRunOn(?method, ?endpoint, ?run),
+  FormalParam(?i, ?run, ?p), Var_Type(?p, ?pt),
+  _JakartaWebSocket_DecodeMethod(?endpoint, ?decode, ?r),
+  ( basic.SubtypeOf(?r, ?pt) ; basic.SubtypeOf(?pt, ?r) ).
 
 
 

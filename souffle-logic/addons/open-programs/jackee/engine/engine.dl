@@ -328,7 +328,7 @@ NoMockSeedVar(?p) :- CallbackArgumentBean(_, ?m, ?i, _), FormalParam(?i, ?m, ?p)
 // (joining each new VarPointsTo tuple against the call sites cost 16 s on a small Boot app).
 .decl _E_CallArgumentVar(?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number, ?arg:Var)
 _E_CallArgumentVar(?ct, ?cn, ?ai, ?arg) :-
-  CallbackArgumentFromCall(_, _, _, ?ct, ?cn, ?ai),
+  ( CallbackArgumentFromCall(_, _, _, ?ct, ?cn, ?ai) ; CallbackReceiverFromCall(_, _, ?ct, ?cn, ?ai) ),
   MethodInvocation_Method(?invo, ?callee), Method_SimpleName(?callee, ?cn),
   Method_DeclaringType(?callee, ?decl), basic.SubtypeOf(?decl, ?ct),
   ActualParam(?ai, ?invo, ?arg).
@@ -346,6 +346,40 @@ PreciselyMockedVar(?p) :-
   CallbackArgumentFromCall(_, ?m, ?i, _, _, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
 NoMockSeedVar(?p) :-
   CallbackArgumentFromCall(_, ?m, ?i, _, _, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
+
+// Arguments the framework takes from what a method returns (C5), of the parameter's type.
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  CallbackArgumentFromReturn(_, ?m, ?i, ?src), FormalParam(?i, ?m, ?p),
+  ReturnVar(?r, ?src), mainAnalysis.VarPointsTo(_, ?v, _, ?r),
+  Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// As for calls: only an application parameter type is fully determined by the program.
+PreciselyMockedVar(?p) :-
+  CallbackArgumentFromReturn(_, ?m, ?i, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
+NoMockSeedVar(?p) :-
+  CallbackArgumentFromReturn(_, ?m, ?i, _), FormalParam(?i, ?m, ?p), Var_Type(?p, ?pt), ApplicationClass(?pt).
+
+// Callbacks on the objects the program registers (C5): the method an object's class runs for an
+// API method runs on that object. A bridge forwards to its target, an entry point with the
+// declared parameter types; the parameters the framework fills get mocks there (their caller is
+// outside the program), the receivers never do.
+.decl _E_RegisteredReceiver(?run:Method, ?value:Value)
+_E_RegisteredReceiver(?run, ?v) :-
+  CallbackReceiverFromCall(_, ?apiType, ?ct, ?cn, ?ai), _E_CallArgument(?ct, ?cn, ?ai, ?v),
+  mainAnalysis.Value_Type(?v, ?t), ApiMethodRunOn(?apiType, ?t, ?run).
+mainAnalysis.ReachableContext(?ctx, ?run), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  _E_RegisteredReceiver(?run, ?v), ThisVar(?run, ?this),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+mainAnalysis.EntryPointMethod(?run) :- _E_RegisteredReceiver(?run, _), !BridgeTarget(?run, _), !Method_Modifier("abstract", ?run).
+mainAnalysis.EntryPointMethod(?target) :- _E_RegisteredReceiver(?run, _), BridgeTarget(?run, ?target).
+.decl _E_RegisteredRun(?run:Method)
+_E_RegisteredRun(?run) :-
+  CallbackReceiverFromCall(_, ?apiType, _, _, _), ConcreteClassType(?class), ApiMethodRunOn(?apiType, ?class, ?run).
+_E_RegisteredRun(?target) :- _E_RegisteredRun(?run), BridgeTarget(?run, ?target).
+PreciselyMockedVar(?this) :- _E_RegisteredRun(?run), ThisVar(?run, ?this).
+NoMockSeedVar(?this) :- _E_RegisteredRun(?run), ThisVar(?run, ?this).
+PreciselyMockedVar(?p) :- _E_RegisteredRun(?b), BridgeTarget(?b, _), FormalParam(_, ?b, ?p).
+NoMockSeedVar(?p) :- _E_RegisteredRun(?b), BridgeTarget(?b, _), FormalParam(_, ?b, ?p).
 
 // A bridge only casts its arguments and forwards them to its target, which is an entry point
 // of its own with the declared parameter types (C6). Whatever the bridge's parameters could
