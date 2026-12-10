@@ -474,11 +474,13 @@ Spring_ConditionFails(?e) :-
 // present (WebApplicationType.deduceFromClasspath): REACTIVE with WebFlux's DispatcherHandler and
 // neither DispatcherServlet nor Jersey's ServletContainer, NONE without the servlet API or
 // ConfigurableWebApplicationContext, else SERVLET. Not decided when the program sets the type
-// itself (SpringApplication.setWebApplicationType, SpringApplicationBuilder.web).
+// itself (SpringApplication.setWebApplicationType, SpringApplicationBuilder.web, called by the
+// application; Boot's own code calls them on its behalf).
 .decl SpringBoot_WebApplicationType(?type:symbol)
 .decl _SpringBoot_WebTypeSetInCode()
 _SpringBoot_WebTypeSetInCode() :-
-  MethodInvocation_Method(_, ?m), Method_DeclaringType(?m, ?c),
+  MethodInvocation_Method(?invo, ?m), Instruction_Method(?invo, ?caller), ApplicationMethod(?caller),
+  Method_DeclaringType(?m, ?c),
   ( ?c = "org.springframework.boot.SpringApplication", Method_SimpleName(?m, "setWebApplicationType")
   ; ?c = "org.springframework.boot.builder.SpringApplicationBuilder", Method_SimpleName(?m, "web") ).
 .decl _SpringBoot_WebTypeProperty(?spelling:symbol, ?type:symbol)
