@@ -1,7 +1,6 @@
 package org.clyze.doop
 
 import org.clyze.analysis.Analysis
-import spock.lang.PendingFeature
 import spock.lang.Specification
 
 /**
@@ -54,9 +53,8 @@ class TestConfigurationProperties extends DoopSpec {
         reachable.containsAll(['<app.Item: void <init>()>', '<app.Item: void setSku(java.lang.String)>', '<app.Item: java.lang.String getSku()>'])
     }
 
-    // Not modelled yet: library auto-configurations (META-INF/spring/...AutoConfiguration.imports,
-    // with their conditions), and @Resource by explicit name also offers app.App.
-    @PendingFeature
+    // Library auto-configurations (META-INF/spring/...AutoConfiguration.imports) filtered by their
+    // class conditions, and @Resource by explicit name (App is named "app", so it does not match).
     def "Test 142 (auto-configuration, @Resource by name)"() {
         when:
         Analysis analysis = analyze()
@@ -64,6 +62,8 @@ class TestConfigurationProperties extends DoopSpec {
 
         then:
         slot['<org.example.autoconfig.LibAutoConfiguration: org.example.autoconfig.LibProperties properties>'] == ['org.example.autoconfig.LibProperties'] as Set
+        // AbsentAutoConfiguration is listed too, but its @ConditionalOnClass class is missing.
+        !slot.containsKey('<org.example.autoconfig.AbsentAutoConfiguration: org.example.autoconfig.AbsentProperties properties>')
         slot['<app.Holder: java.lang.Object byName>'] == ['app.ShopProperties'] as Set
     }
 }

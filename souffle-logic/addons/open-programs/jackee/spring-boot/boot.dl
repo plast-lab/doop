@@ -39,6 +39,10 @@ SpringBoot_Annotation("enable-configuration-properties", "org.springframework.bo
 SpringBoot_Annotation("configuration-properties-scan", "org.springframework.boot.context.properties.ConfigurationPropertiesScan").
 SpringBoot_Annotation("constructor-binding", "org.springframework.boot.context.properties.bind.ConstructorBinding").
 SpringBoot_Annotation("constructor-binding", "org.springframework.boot.context.properties.ConstructorBinding").
+SpringBoot_Annotation("enable-auto-configuration", "org.springframework.boot.autoconfigure.EnableAutoConfiguration").
+SpringBoot_Annotation("enable-auto-configuration", "org.springframework.boot.autoconfigure.SpringBootApplication").
+SpringBoot_Annotation("conditional-on-class", "org.springframework.boot.autoconfigure.condition.ConditionalOnClass").
+SpringBoot_Annotation("conditional-on-missing-class", "org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass").
 
 
 .decl SpringBoot_RunnerInterface(?iface:ReferenceType)
@@ -303,3 +307,63 @@ EntryPoint("spring-boot", ?run) :-
 // to bind into an existing nested object), so the getters run too, nested ones included.
 BoundRootType("spring-boot", ?class, "read") :- SpringBoot_SetterBound(?class).
 BindsIntoExistingValues("spring-boot").
+
+
+// --------------------------------------------------------------------------
+// 5. Auto-configuration
+// --------------------------------------------------------------------------
+// @EnableAutoConfiguration imports AutoConfigurationImportSelector. The selector imports the
+// classes listed under org.springframework.boot.autoconfigure.AutoConfiguration in
+// META-INF/spring/*.imports (Boot 2.7+, ImportCandidates.load) or under EnableAutoConfiguration
+// in META-INF/spring.factories (Boot 2.x), minus the exclude/excludeName of the enabling
+// annotation (getExclusions), and keeps those whose class conditions hold: every class named
+// by @ConditionalOnClass is present and none named by @ConditionalOnMissingClass
+// (OnClassCondition, applied before import by AutoConfigurationImportFilter). A class counts as
+// present when the program has it and it is not phantom. Other conditions (OnBean,
+// OnMissingBean, OnProperty, OnWebApplication, ...) are not evaluated: those classes are kept,
+// which can only add beans. Spring then processes the imported classes like any @Import.
+.decl SpringBoot_AutoConfigEnabled()
+.decl SpringBoot_AutoConfigCandidate(?class:symbol)
+.decl SpringBoot_AutoConfigExcluded(?class:symbol)
+.decl SpringBoot_ClassConditionFails(?class:symbol)
+.decl _SpringBoot_Present(?name:symbol)
+
+SpringBoot_AutoConfigEnabled() :-
+  Spring_ImportHelper("org.springframework.boot.autoconfigure.AutoConfigurationImportSelector").
+
+SpringBoot_AutoConfigCandidate(?class) :-
+  ServiceProvider("org.springframework.boot.autoconfigure.AutoConfiguration", ?class).
+SpringBoot_AutoConfigCandidate(?class) :-
+  ServiceProvider("org.springframework.boot.autoconfigure.EnableAutoConfiguration", ?class).
+
+// Exclusions are read from the application classes carrying the enabling annotation (in
+// practice the main class), not from the bean set: the bean set depends on these imports.
+SpringBoot_AutoConfigExcluded(?class) :-
+  ApplicationClass(?holder),
+  SpringBoot_Annotation("enable-auto-configuration", ?ann),
+  TypeCarries(?holder, ?ann),
+  ( TypeAnnotationValue(?holder, ?ann, "exclude", _, "class", ?class, _)
+  ; TypeAnnotationValue(?holder, ?ann, "excludeName", _, "string", ?class, _) ).
+
+_SpringBoot_Present(?name) :- isType(?name), !PhantomType(?name).
+
+SpringBoot_ClassConditionFails(?class) :-
+  SpringBoot_AutoConfigCandidate(?class),
+  isReferenceType(?class),
+  SpringBoot_Annotation("conditional-on-class", ?ann),
+  ( TypeAnnotationValue(?class, ?ann, "value", _, "class", ?name, _)
+  ; TypeAnnotationValue(?class, ?ann, "name", _, "string", ?name, _) ),
+  !_SpringBoot_Present(?name).
+SpringBoot_ClassConditionFails(?class) :-
+  SpringBoot_AutoConfigCandidate(?class),
+  isReferenceType(?class),
+  SpringBoot_Annotation("conditional-on-missing-class", ?ann),
+  TypeAnnotationValue(?class, ?ann, "value", _, "string", ?name, _),
+  _SpringBoot_Present(?name).
+
+Spring_ImportRaw(?class) :-
+  SpringBoot_AutoConfigEnabled(),
+  SpringBoot_AutoConfigCandidate(?class),
+  isReferenceType(?class),
+  !SpringBoot_AutoConfigExcluded(?class),
+  !SpringBoot_ClassConditionFails(?class).

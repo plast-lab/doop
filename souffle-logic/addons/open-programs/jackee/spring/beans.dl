@@ -374,7 +374,16 @@ Spring_BeanName(?class, ?name) :-
 Spring_BeanName(?class, ?class) :-
   Spring_ImportedBean(?class),
   !Spring_ScannedBean(?class),
+  !Spring_ContextConfigClass(_, ?class),
   !Spring_HasExplicitClassBeanName(?class).
+// Classes passed to a context (constructor, register(...), SpringApplication.run) are named by
+// AnnotatedBeanDefinitionReader with AnnotationBeanNameGenerator: the decapitalized simple name.
+Spring_BeanName(?class, ?name) :-
+  Spring_Bean(?class),
+  Spring_ContextConfigClass(_, ?class),
+  !Spring_ScannedBean(?class),
+  !Spring_HasExplicitClassBeanName(?class),
+  DecapitalizedTypeName(?class, ?name).
 Spring_BeanName(?method, ?name) :- Spring_ExplicitMethodBeanName(?method, ?name).
 Spring_BeanName(?method, ?name) :-
   Spring_BeanMethod(?method),
