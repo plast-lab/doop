@@ -15,7 +15,7 @@ class TestBootAop extends DoopSpec {
     Analysis analyze(String id, String app) {
         String dir = 'tests/146-boot-aop'
         analyzeTest(id, "${dir}/${app}", ['-l', "${dir}/146-boot-aop-lib.jar", '--open-programs', 'jackee',
-                     '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', "test-${id}")
+                     '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', "test-" + id)
     }
 
     static Set<String> pointsTo(Analysis analysis, String var) {
@@ -23,14 +23,21 @@ class TestBootAop extends DoopSpec {
             .collect { it.split('\t') }.findAll { it[3] == var }.collect { it[1] } as Set
     }
 
-    def "Test 146 (Boot AOP on and off)"() {
+    static final String R = '<app.Asp: void ar(java.lang.Object)>/r#_0'
+
+    def "Test 146 (Boot AOP on)"() {
         when:
-        String r = '<app.Asp: void ar(java.lang.Object)>/r#_0'
-        Set<String> on = pointsTo(analyze('146-boot-aop', '146-boot-aop.jar'), r)
-        Set<String> off = pointsTo(analyze('146-boot-aop-off', '146-boot-aop-off.jar'), r)
+        Set<String> on = pointsTo(analyze('146-boot-aop', '146-boot-aop.jar'), R)
 
         then:
         on == ['<app.Svc: app.Item make()>/new app.Item/0'] as Set
+    }
+
+    def "Test 146 (Boot AOP off: spring.aop.auto=false)"() {
+        when:
+        Set<String> off = pointsTo(analyze('146-boot-aop-off', '146-boot-aop-off.jar'), R)
+
+        then:
         off.isEmpty()
     }
 }
