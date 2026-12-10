@@ -646,8 +646,66 @@ NoMockSeedField(?f) :- ( InjectedWith(_, _, ?f, _) ; HolderInjectedWith(_, _, ?f
 PreciselyMockedVar(?p) :- ( InjectedWith(_, _, ?p, _) ; HolderInjectedWith(_, _, ?p, _) ), isVar(?p).
 NoMockSeedVar(?p) :- ( InjectedWith(_, _, ?p, _) ; HolderInjectedWith(_, _, ?p, _) ), isVar(?p).
 
+// Unresolved injection points. A container fails at startup on a required injection point it
+// cannot resolve (Spring NoSuchBeanDefinitionException / NoUniqueBeanDefinitionException, CDI
+// unsatisfied and ambiguous dependencies), so in an application that runs every such point
+// resolves. One the API models leave without an InjectedWith means the model lacks what the
+// container used: a bean defined outside the analysed code (auto-configuration, a library @Bean
+// method, programmatic registration) or a rule it does not model. The point is still filled
+// soundly: a field gets mocks of its declared type through the mocking core's
+// EnvironmentSuppliedField (unless an InjectedWith makes it PreciselyMockedField), a parameter
+// keeps the mock of its type every entry-point parameter gets. Static: the core's mock-site
+// closure must not depend on resolution.
+EnvironmentSuppliedField(?f) :- InjectedField(_, ?f).
+
 // --------------------------------------------------------------------------
 // 6. Diagnostics
 // --------------------------------------------------------------------------
+
+// UnresolvedInjection(?slot, ?kind, ?reason): for inspection, the injection points of the objects
+// a container injects into (its injection targets) that the models leave unresolved ("no-candidate":
+// no InjectedWith, so the fallback above fills them) or resolve to several beans for one target
+// ("ambiguous": a model keeps every candidate the container may choose). UnresolvedInjectionOutsideBeans
+// lists the injection points in classes no container injects into (e.g. a class the program creates
+// with new), with "no-candidate" when no registered bean has a type assignable to the slot.
+.decl UnresolvedInjection(?slot:Slot, ?kind:symbol, ?reason:symbol)
+.decl UnresolvedInjectionOutsideBeans(?slot:Slot, ?kind:symbol, ?reason:symbol)
+.output UnresolvedInjection
+.output UnresolvedInjectionOutsideBeans
+
+.decl _E_SlotKind(?slot:Slot, ?kind:symbol)
+_E_SlotKind(?s, "field") :- InjectionPoint(_, _, ?s), isField(?s).
+_E_SlotKind(?s, "param") :- InjectionPoint(_, _, ?s), isVar(?s).
+
+.decl _E_PointOfTarget(?container:symbol, ?target:symbol, ?slot:Slot)
+_E_PointOfTarget(?c, ?t, ?s) :-
+  InjectionPoint(_, ?c, ?s), InjectionTarget(?c, ?t, ?class), SlotOf(?s, ?class),
+  ( InjectedField(?c, ?s) ; InjectedParam(?c, ?s) ).
+
+.decl _E_Filled(?container:symbol, ?target:symbol, ?slot:Slot)
+_E_Filled(?c, ?t, ?s) :- _E_PointOfTarget(?c, ?t, ?s), ( InjectedWith(_, ?t, ?s, _) ; HolderInjectedWith(_, ?t, ?s, _) ).
+
+// "no-candidate": no bean of the container has a type assignable to the slot; "unresolved": some
+// do, but the API's rules pick none (e.g. a @Resource name that names no bean, which Spring
+// resolves by name only).
+.decl _E_TypeCandidate(?container:symbol, ?slot:Slot)
+_E_TypeCandidate(?c, ?s) :-
+  InjectionPoint(_, ?c, ?s), SlotType(?s, ?st),
+  RegistryEntry(_, ?c, ?b), BeanSource(?b, ?src), SourceType(?src, ?bt), basic.SubtypeOf(?bt, ?st).
+
+UnresolvedInjection(?s, ?k, "no-candidate") :-
+  _E_PointOfTarget(?c, ?t, ?s), !_E_Filled(?c, ?t, ?s), !_E_TypeCandidate(?c, ?s), _E_SlotKind(?s, ?k).
+UnresolvedInjection(?s, ?k, "unresolved") :-
+  _E_PointOfTarget(?c, ?t, ?s), !_E_Filled(?c, ?t, ?s), _E_TypeCandidate(?c, ?s), _E_SlotKind(?s, ?k).
+UnresolvedInjection(?s, ?k, "ambiguous") :-
+  _E_PointOfTarget(_, ?t, ?s), InjectedWith(_, ?t, ?s, ?b1), InjectedWith(_, ?t, ?s, ?b2), ?b1 != ?b2,
+  _E_SlotKind(?s, ?k).
+
+.decl _E_InTarget(?slot:Slot)
+_E_InTarget(?s) :- _E_PointOfTarget(_, _, ?s).
+.decl _E_HasCandidate(?slot:Slot)
+_E_HasCandidate(?s) :- InjectionPoint(_, ?c, ?s), !_E_InTarget(?s), _E_TypeCandidate(?c, ?s).
+UnresolvedInjectionOutsideBeans(?s, ?k, "no-candidate") :-
+  InjectionPoint(_, _, ?s), !_E_InTarget(?s), !_E_HasCandidate(?s), _E_SlotKind(?s, ?k).
 .output EngineBeanObject
 .output EngineTargetObject

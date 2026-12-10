@@ -18,7 +18,7 @@ class TestGenericInjection extends DoopSpec {
         String dir = 'tests/137-generic-injection'
         Analysis analysis = analyzeTest('137-generic-injection', "${dir}/137-generic-injection.jar",
                                         ['-l', "${dir}/137-generic-injection-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-137-generic-injection')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-137-generic-injection')
         Map<String, Set<String>> field = [:].withDefault { [] as Set }
         new File("${analysis.database}/InstanceFieldPointsTo.csv").eachLine {
             String[] t = it.split('\t')
@@ -30,7 +30,7 @@ class TestGenericInjection extends DoopSpec {
         field['<app.Converters: app.Mapper first>'] == ['app.AMapper::MockObject'] as Set
         field['<app.Converters: app.Mapper second>'] == ['app.CMapper::MockObject'] as Set
         field['<app.Converters: app.Mapper third>'] == ['app.BMapper::MockObject'] as Set
-        field['<app.Converters: org.springframework.data.repository.CrudRepository fourth>'] == ['<spring-data-repository app.ZoneRepository>'] as Set
+        field['<app.Converters: org.springframework.data.repository.CrudRepository fourth>'] == ['app.ZoneRepository::MockObject'] as Set
         !unresolved.any { it.startsWith('<app.Converters: ') }
     }
 }

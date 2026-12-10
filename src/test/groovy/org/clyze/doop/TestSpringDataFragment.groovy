@@ -23,7 +23,7 @@ class TestSpringDataFragment extends DoopSpec {
         String dir = 'tests/129-spring-data-fragment'
         Analysis analysis = analyzeTest('129-spring-data-fragment', "${dir}/129-spring-data-fragment.jar",
                                         ['-l', "${dir}/129-spring-data-fragment-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-129-spring-data-fragment')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-129-spring-data-fragment')
         String call = '<app.ItemController: java.lang.String item(java.lang.String)>/app.ItemRepository.findSpecial/0'
         Set<String> targets = new File("${analysis.database}/CallGraphEdge.csv").readLines()
             .collect { it.split('\t') }.findAll { it[1] == call }.collect { it[3] } as Set

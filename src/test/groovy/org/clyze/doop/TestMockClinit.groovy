@@ -15,7 +15,7 @@ class TestMockClinit extends DoopSpec {
         String dir = 'tests/130-mock-clinit'
         Analysis analysis = analyzeTest('130-mock-clinit', "${dir}/130-mock-clinit.jar",
                                         ['-l', "${dir}/130-mock-clinit-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-130-mock-clinit')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-130-mock-clinit')
         List<String> reachable = new File("${analysis.database}/Reachable.csv").readLines()
 
         then:

@@ -18,7 +18,7 @@ class TestUnresolvedInjection extends DoopSpec {
         String dir = 'tests/134-unresolved-injection'
         Analysis analysis = analyzeTest('134-unresolved-injection', "${dir}/134-unresolved-injection.jar",
                                         ['-l', "${dir}/134-unresolved-injection-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-134-unresolved-injection')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-134-unresolved-injection')
         String pay = '<app.PayController: java.lang.String pay()>'
         List<String> targets = new File("${analysis.database}/CallGraphEdge.csv").readLines()
                 .collect { it.split('\t') }.findAll { it[1].startsWith(pay) }.collect { it[3] }

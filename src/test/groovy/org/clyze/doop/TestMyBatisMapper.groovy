@@ -19,7 +19,7 @@ class TestMyBatisMapper extends DoopSpec {
         String dir = 'tests/140-mybatis-mapper'
         Analysis analysis = analyzeTest('140-mybatis-mapper', "${dir}/140-mybatis-mapper.jar",
                                         ['-l', "${dir}/140-mybatis-mapper-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-140-mybatis-mapper')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-140-mybatis-mapper')
         Map<String, Set<String>> field = [:].withDefault { [] as Set }
         new File("${analysis.database}/InstanceFieldPointsTo.csv").eachLine {
             String[] t = it.split('\t')

@@ -9,7 +9,8 @@ import spock.lang.Specification
  * the field name or the setter's property name), falling back to a type match only
  * for a default name that names no bean. Two Repo beans make a type match ambiguous,
  * so only the name can pick them; the single Greeter bean is found by type; an
- * explicit name that names no bean is reported (the core fills it with its mock).
+ * explicit name that names no bean is reported as unresolved (Greeter beans exist, but Spring
+ * resolves an explicit name by name only; the core fills it with its mock).
  */
 class TestResourceInjection extends DoopSpec {
 
@@ -18,7 +19,7 @@ class TestResourceInjection extends DoopSpec {
         String dir = 'tests/139-resource-injection'
         Analysis analysis = analyzeTest('139-resource-injection', "${dir}/139-resource-injection.jar",
                                         ['-l', "${dir}/139-resource-injection-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-139-resource-injection')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-139-resource-injection')
         Map<String, Set<String>> field = [:].withDefault { [] as Set }
         new File("${analysis.database}/InstanceFieldPointsTo.csv").eachLine {
             String[] t = it.split('\t')
@@ -38,6 +39,6 @@ class TestResourceInjection extends DoopSpec {
         field['<app.Holder: app.Greeter greeter>'] == ['app.GreeterImpl::MockObject'] as Set
         param['<app.Holder: void setSpecial(app.Repo)>/@parameter0'] == ['app.SecondRepo::MockObject'] as Set
         param['<app.Holder: void setGreeting(app.Greeter)>/@parameter0'] == ['app.GreeterImpl::MockObject'] as Set
-        unresolved.findAll { it.startsWith('<app.Holder: ') } == ['<app.Holder: app.Greeter g>\tfield\tresource-name']
+        unresolved.findAll { it.startsWith('<app.Holder: ') } == ['<app.Holder: app.Greeter g>\tfield\tunresolved']
     }
 }

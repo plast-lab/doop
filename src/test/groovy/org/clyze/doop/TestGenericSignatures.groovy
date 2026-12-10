@@ -21,7 +21,7 @@ class TestGenericSignatures extends DoopSpec {
         String dir = 'tests/135-generic-signatures'
         Analysis analysis = analyzeTest('135-generic-signatures', "${dir}/135-generic-signatures.jar",
                                         ['-l', "${dir}/135-generic-signatures-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-135-generic-signatures')
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-135-generic-signatures')
         String max = '<app.Shapes: java.lang.Comparable max(java.util.List,java.lang.Comparable)>'
         String u = "U@${max}"
         Map<String, String> fieldType = rows(analysis, 'Field-SignatureType.facts').collectEntries { [(it[0]): it[1]] }

@@ -1602,23 +1602,28 @@ _Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_DirectCandidate(?view, ?class, ?slot, ?source),
   !Spring_IsNamedEntry(?source).
 
-// Direct slots (normal slots and direct holder fallbacks).
+// Direct slots (normal slots and direct holder fallbacks). A @Resource with an explicit name is
+// resolved by that name only (CommonAnnotationBeanPostProcessor.autowireResource falls back to
+// resolveDependency only for a default name that names no bean): no type fallback for it.
 _Spring_InjectedSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_SingleChosen(?view, ?class, ?slot, ?source),
-  !Spring_HasHolderCandidate(?view, ?class, ?slot).
+  !Spring_HasHolderCandidate(?view, ?class, ?slot),
+  !Spring_ResourceExplicitName(?slot, _).
 
 // Single-bean wrapper holders (Optional, Provider, ObjectFactory).
 _Spring_HolderSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_SingleChosen(?view, ?class, ?slot, ?source),
-  Spring_HasHolderCandidate(?view, ?class, ?slot).
+  Spring_HasHolderCandidate(?view, ?class, ?slot),
+  !Spring_ResourceExplicitName(?slot, _).
 
 // Multi-bean holders (arrays, Collection/Map interfaces, ObjectProvider).
 _Spring_HolderSource(?target, ?slot, ?source) :-
   Spring_TargetOf(?target, ?class),
   Spring_ResolvedAsMultiHolder(?view, ?class, ?slot),
-  Spring_AfterQualifier(?view, ?class, ?slot, ?source).
+  Spring_AfterQualifier(?view, ?class, ?slot, ?source),
+  !Spring_ResourceExplicitName(?slot, _).
 
 // View "spring?" (section 5b): the class may sit in any context, so its slots get every registered source of their
 // type (direct) or element type (holders), without qualifier, generics or tie-break narrowing: whatever the real

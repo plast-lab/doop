@@ -20,8 +20,8 @@ class TestSpringDataRepositoryBean extends DoopSpec {
         String dir = 'tests/136-spring-data-repository-bean'
         Analysis analysis = analyzeTest('136-spring-data-repository-bean', "${dir}/136-spring-data-repository-bean.jar",
                                         ['-l', "${dir}/136-spring-data-repository-bean-lib.jar", '--open-programs', 'jackee',
-                                         '--platform', 'java_8'] + souffleInterpreter, 'context-insensitive', 'test-136-spring-data-repository-bean')
-        String proxy = '<spring-data-repository app.ZoneRepository>'
+                                         '--platform', 'java_8', '--full-facts'] + souffleInterpreter, 'context-insensitive', 'test-136-spring-data-repository-bean')
+        String proxy = 'app.ZoneRepository::MockObject'
         Set<String> fieldValues = rows(analysis, 'InstanceFieldPointsTo.csv')
             .findAll { it[2] == '<app.ZoneController: app.ZoneRepository zones>' }.collect { it[1] } as Set
         List<List<String>> edges = rows(analysis, 'CallGraphEdge.csv')
