@@ -1,0 +1,64 @@
+# Full Doop test suite (the root :test task) on the self-hosted runner on ursa.
+# `./gradlew build` in gradle.yml does not run these tests.
+#
+# Never add a pull_request trigger: the runner is on a lab machine, and a pull
+# request from a fork must not run code there.
+name: Full tests (ursa)
+
+on:
+  push:
+    branches: [ "master" ]
+  schedule:
+    - cron: '0 1 * * *'   # nightly, 01:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ursa-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'plast-lab/doop'
+    runs-on: [ self-hosted, ursa ]
+    timeout-minutes: 300
+    env:
+      DOOP_BENCHMARKS: /home/doop-ci/doop-benchmarks
+      CI_WORK: /home/doop-ci/ci-work
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v4
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+
+    - name: Update doop-benchmarks
+      run: |
+        git -C "$DOOP_BENCHMARKS" pull --ff-only
+        "$DOOP_BENCHMARKS/merge-split-files.sh" > /dev/null
+        "$DOOP_BENCHMARKS/Android/fetch-android-platforms.sh" > /dev/null
+
+    - name: Run the test suite
+      run: bin/ci/ursa-tests.sh
+
+    - name: Compare with the known failures
+      if: always()
+      run: bin/ci/check-test-results.py build/test-results/test src/test/known-failures.txt 150
+
+    - name: Upload test reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-reports
+        path: |
+          build/test-results/test/*.xml
+          build/reports/tests/test/
+        retention-days: 30
+
+    - name: Remove analysis outputs
+      if: always()
+      run: rm -rf "${CI_WORK:?}"/out "${CI_WORK:?}"/cache "${CI_WORK:?}"/tmp
