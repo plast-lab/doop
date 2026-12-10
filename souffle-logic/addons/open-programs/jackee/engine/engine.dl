@@ -132,6 +132,47 @@ EngineBeanObject(?c, ?b, ?v) :-
   mainAnalysis.VarPointsTo(_, ?v, _, ?ret),
   AssignHeapAllocation(?v, _, ?method).
 
+// Proxies (core/proxies.dl): a JDK proxy object per object of a bean the container proxies. What the
+// program receives for a bean (EngineBeanReference: injected, held, looked up) is its proxy objects
+// when it has them, else its own objects; the container itself (receivers, callback arguments)
+// works on the bean's own objects.
+.decl _E_JdkProxiedBean(?container:symbol, ?bean:symbol)
+_E_JdkProxiedBean(?c, ?b) :- ProxiedBean(?api, ?b, "jdk"), RunsIn(?api, ?c).
+.decl _E_ProxyValue(?container:symbol, ?bean:symbol, ?proxy:Value, ?target:Value)
+_E_ProxyValue(?c, ?b, cat("<<jdk-proxy ", ?v, ">>"), ?v) :-
+  _E_JdkProxiedBean(?c, ?b), EngineBeanObject(?c, ?b, ?v),
+  mainAnalysis.Value_Type(?v, ?vt), JdkProxyType(?vt, _).
+MockObject(?p, ?pt),
+mainAnalysis_MockValueConsMacro(?p, ?pt) :-
+  _E_ProxyValue(_, _, ?p, ?v), mainAnalysis.Value_Type(?v, ?vt), JdkProxyType(?vt, ?pt).
+
+.decl EngineBeanReference(?container:symbol, ?bean:symbol, ?value:Value)
+EngineBeanReference(?c, ?b, ?v) :- EngineBeanObject(?c, ?b, ?v), !_E_JdkProxiedBean(?c, ?b).
+EngineBeanReference(?c, ?b, ?p) :- _E_ProxyValue(?c, ?b, ?p, _).
+
+// A call on a proxy runs the method the target object's class runs for it, on the target
+// (JdkDynamicAopProxy.invoke ends in AopUtils.invokeJoinpointUsingReflection); arguments and
+// result pass through the edge as for any call.
+.decl _E_ProxyCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?target:Method, ?value:Value)
+_E_ProxyCall(?ctx, ?invo, ?t, ?v) :-
+  _E_ProxyValue(_, _, ?p, ?v),
+  VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?p, ?ctx, ?base),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d),
+  mainAnalysis.Value_Type(?v, ?vt), basic.MethodLookup(?n, ?d, ?vt, ?t).
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?t),
+mainAnalysis.VarPointsTo(?h, ?v, ?calleeCtx, ?this) :-
+  _E_ProxyCall(?ctx, ?invo, ?t, ?v), ThisVar(?t, ?this),
+  mainAnalysis.isImmutableContext(?calleeCtx), mainAnalysis.isImmutableHContext(?h).
+
+// Intercepted methods of a JDK-proxied bean: only calls through the proxy, and the environment's
+// own calls (an entry point, which the container calls through it), are intercepted.
+.decl _E_ProxiedTarget(?t:Method)
+_E_ProxiedTarget(?t) :-
+  _E_JdkProxiedBean(?c, ?b), InjectionTarget(?c, ?b, ?class),
+  Intercepts(_, _, ?t), Method_DeclaringType(?t, ?d), basic.SubtypeOf(?class, ?d).
+.decl _E_EnvironmentCalled(?t:Method)
+_E_EnvironmentCalled(?t) :- EntryPoint(_, ?t).
+
 // --------------------------------------------------------------------------
 // 2. Target objects (C2)
 // --------------------------------------------------------------------------
@@ -160,7 +201,7 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?to) :-
 
 _E_SlotValue(?api, ?t, ?slot, ?v) :-
   InjectedWith(?api, ?t, ?slot, ?b), RunsIn(?api, ?c),
-  EngineBeanObject(?c, ?b, ?v),
+  EngineBeanReference(?c, ?b, ?v),
   SlotType(?slot, ?st), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?st),
   !_E_OtherContextObject(?t, ?v).
 
@@ -225,7 +266,7 @@ mainAnalysis.VarPointsTo(?h, ?hv, ?ctx, ?param) :-
 // What a holder holds: the objects of its beans.
 .decl _E_HolderContent(?slot:Slot, ?value:Value)
 _E_HolderContent(?slot, ?v) :-
-  HolderInjectedWith(?api, _, ?slot, ?b), RunsIn(?api, ?c), EngineBeanObject(?c, ?b, ?v).
+  HolderInjectedWith(?api, _, ?slot, ?b), RunsIn(?api, ?c), EngineBeanReference(?c, ?b, ?v).
 
 // List/Set: an ArrayList whose elementData holds them.
 mainAnalysis_MockValueConsMacro(?arr, "java.lang.Object[]"),
@@ -397,7 +438,14 @@ NoMockSeedVar(?p) :- EntryPoint(_, ?b), BridgeTarget(?b, _), FormalParam(_, ?b, 
 // Arguments of the target (what its parameters hold), of the interceptor parameter's type.
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
   InterceptsArgument(_, ?i, ?k, ?t, ?ak), FormalParam(?k, ?i, ?p),
+  ( !_E_ProxiedTarget(?t) ; _E_EnvironmentCalled(?t) ),
   FormalParam(?ak, ?t, ?tp), mainAnalysis.VarPointsTo(_, ?v, _, ?tp),
+  Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+// A proxied target: the arguments of the calls through the proxy.
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
+  InterceptsArgument(_, ?i, ?k, ?t, ?ak), FormalParam(?k, ?i, ?p), _E_ProxiedTarget(?t),
+  _E_ProxyCall(?cctx, ?invo, ?t, _), ActualParam(?ak, ?invo, ?a), mainAnalysis.VarPointsTo(_, ?v, ?cctx, ?a),
   Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
   mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
 // The target's results, to a parameter or to the proceed calls inside the interceptor.
@@ -431,7 +479,8 @@ mainAnalysis.ModelledReturn(?invo) :- _E_ProceedCall(?invo, _).
 // The interceptor's results at the call sites of the target, of the call's declared type.
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r) :-
   InterceptorResultReplaces(_, ?i), Intercepts(_, ?i, ?t),
-  mainAnalysis.CallGraphEdge(_, ?invo, _, ?t), AssignReturnValue(?invo, ?r),
+  ( !_E_ProxiedTarget(?t), mainAnalysis.CallGraphEdge(_, ?invo, _, ?t) ; _E_ProxyCall(_, ?invo, ?t, _) ),
+  AssignReturnValue(?invo, ?r),
   ReturnVar(?rv, ?i), mainAnalysis.VarPointsTo(_, ?v, _, ?rv),
   Var_Type(?r, ?rt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?rt),
   mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
@@ -474,7 +523,7 @@ EngineLookupYields(?ctx, ?invo, ?v) :-
   ActualParam(_, ?invo, ?actual),
   mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
   ClassHeap_InstanceType(?classValue, ?requested),
-  EngineBeanObject("spring", ?b, ?v), !Spring_ResolvableValue(?b),
+  EngineBeanReference("spring", ?b, ?v), !Spring_ResolvableValue(?b),
   mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
 EngineLookupYields(?ctx, ?invo, ?v) :-
   _E_SpringLookup(?ctx, ?invo, "getBean"),
@@ -482,7 +531,7 @@ EngineLookupYields(?ctx, ?invo, ?v) :-
   ActualParam(_, ?invo, ?actual),
   mainAnalysis.VarPointsTo(_, ?name, ?ctx, ?actual),
   RegistryEntryName(_, "spring", ?b, ?name), !Spring_ResolvableValue(?b),
-  EngineBeanObject("spring", ?b, ?v).
+  EngineBeanReference("spring", ?b, ?v).
 
 // Which beans a lookup sees. Without exact contexts (zero or one context, or an inexact one):
 // the whole registry ("all"). With exact contexts: the context object the call's base points
@@ -535,7 +584,7 @@ EngineLookupYields(?ctx, ?invo, ?v) :-
   _E_SpringLookup(?ctx, ?invo, "getBean"), _E_TypeOnlyLookup(?invo, ?requested),
   _E_LookupView(?ctx, ?invo, ?view), _E_TypeAnswerIn(?view, ?requested, ?a),
   Spring_InContext(?a, ?b), !Spring_ResolvableValue(?b),
-  EngineBeanObject("spring", ?b, ?v),
+  EngineBeanReference("spring", ?b, ?v),
   mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
 EngineLookupYields(?ctx, ?invo, ?v) :-
   _E_SpringLookup(?ctx, ?invo, ?kind),
@@ -544,7 +593,7 @@ EngineLookupYields(?ctx, ?invo, ?v) :-
   ActualParam(_, ?invo, ?actual),
   mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
   ClassHeap_InstanceType(?classValue, ?requested),
-  EngineBeanObject("spring", ?b, ?v),
+  EngineBeanReference("spring", ?b, ?v),
   mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
 EngineLookupYields(?ctx, ?invo, ?v) :-
   _E_SpringLookup(?ctx, ?invo, "getBean"),
@@ -552,7 +601,7 @@ EngineLookupYields(?ctx, ?invo, ?v) :-
   ActualParam(_, ?invo, ?actual),
   mainAnalysis.VarPointsTo(_, ?name, ?ctx, ?actual),
   RegistryEntryName(_, "spring", ?b, ?name),
-  EngineBeanObject("spring", ?b, ?v).
+  EngineBeanReference("spring", ?b, ?v).
 // getBean(name, Class): both constraints (a name and a type) hold.
 .decl _E_LookupHasClassArg(?invo:MethodInvocation)
 _E_LookupHasClassArg(?invo) :- _E_SpringLookup(_, ?invo, _), ActualParam(_, ?invo, ?a), Var_Type(?a, "java.lang.Class").

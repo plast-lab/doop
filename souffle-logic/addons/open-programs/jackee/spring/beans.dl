@@ -966,10 +966,19 @@ Spring_FactoryBeanProductFullType(?getObj, ?prodFull) :-
 .decl Spring_SourceEffectiveType(?source:Source, ?type:Type)
 Spring_SourceEffectiveType(?source, ?srcType) :-
   Spring_Entry(?source),
-  SourceType(?source, ?srcType).
+  SourceType(?source, ?srcType),
+  !_Spring_JdkProxiedSource(?source).
 Spring_SourceEffectiveType(?method, ?prodClass) :-
   Spring_Entry(?method),
-  Spring_BeanMethodProduct(?method, ?prodClass).
+  Spring_BeanMethodProduct(?method, ?prodClass),
+  !_Spring_JdkProxiedSource(?method).
+// A bean the container hands out as a JDK proxy (core/proxies.dl) has the proxy's type: its
+// interfaces only (the bean factory predicts the proxy class, AbstractAutoProxyCreator
+// .predictBeanType), so a slot of the bean's class gets none of it.
+.decl _Spring_JdkProxiedSource(?source:Source)
+_Spring_JdkProxiedSource(?source) :- ProxiedBean(_, ?source, "jdk"), Spring_Entry(?source).
+Spring_SourceEffectiveType(?source, ?proxy) :-
+  _Spring_JdkProxiedSource(?source), Spring_TargetOf(?source, ?class), JdkProxyType(?class, ?proxy).
 Spring_SourceEffectiveType(?getObj, ?prodType) :-
   Spring_FactoryBeanProductFullType(?getObj, ?prodFull),
   GenericErasure(?prodFull, ?prodType).

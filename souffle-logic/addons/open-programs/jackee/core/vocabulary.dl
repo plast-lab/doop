@@ -103,6 +103,7 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 #include "registry.dl"
 #include "ioc.dl"
 #include "databinding.dl"
+#include "proxies.dl"
 
 
 

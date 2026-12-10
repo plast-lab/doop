@@ -1,0 +1,36 @@
+// ==========================================================================
+// core/proxies.dl: proxies a container hands out instead of a bean's object.
+// ==========================================================================
+
+// The container hands out a proxy of bean ?bean (an advised bean under AOP auto-proxying, a
+// @Transactional bean): the program's references to the bean, injected or looked up, are the
+// proxy's objects; a call on the proxy runs the method the bean's objects run for it, on them;
+// and only calls through the proxy are intercepted (a call the bean makes on itself is not).
+// ?kind is how the proxy is made:
+//   "jdk":   java.lang.reflect.Proxy over the bean class's interfaces (JdkProxyType): the proxy is
+//            an object of none of the bean's classes, only of its interfaces;
+//   "cglib": a generated subclass of the bean class (not modelled here yet: the bean's own
+//            objects stand in for the proxy, and every call of an advised method is intercepted).
+.decl ProxiedBean(?api:symbol, ?bean:symbol, ?kind:symbol)
+
+// The class of a JDK proxy of the objects of a concrete application class that implements
+// interfaces: it extends java.lang.reflect.Proxy and implements every interface of the class
+// (Spring's ProxyFactory adds all of them). Like Doop's $Proxy$for$ classes (reflection/delta.dl),
+// these are derived from the class facts alone, before any analysis.
+.decl JdkProxyType(?class:ClassType, ?proxy:ClassType)
+
+.decl _JdkProxy_Ancestor(?class:ClassType, ?super:ClassType)
+_JdkProxy_Ancestor(?c, ?s) :- _ApplicationClass(?c), isClassType(?c), DirectSuperclass(?c, ?s).
+_JdkProxy_Ancestor(?c, ?s) :- _JdkProxy_Ancestor(?c, ?m), DirectSuperclass(?m, ?s).
+
+.decl _JdkProxy_ClassInterface(?class:ClassType, ?iface:InterfaceType)
+_JdkProxy_ClassInterface(?c, ?i) :- _ApplicationClass(?c), isClassType(?c), DirectSuperinterface(?c, ?i).
+_JdkProxy_ClassInterface(?c, ?i) :- _JdkProxy_Ancestor(?c, ?s), DirectSuperinterface(?s, ?i).
+_JdkProxy_ClassInterface(?c, ?i) :- _JdkProxy_ClassInterface(?c, ?j), DirectSuperinterface(?j, ?i).
+
+JdkProxyType(?c, cat("$Proxy$jdk$", ?c)) :- _JdkProxy_ClassInterface(?c, _).
+
+isType(?p), isClassType(?p), isReferenceType(?p),
+DirectSuperclass(?p, "java.lang.reflect.Proxy"),
+DirectSuperinterface(?p, ?i) :-
+  JdkProxyType(?c, ?p), _JdkProxy_ClassInterface(?c, ?i).

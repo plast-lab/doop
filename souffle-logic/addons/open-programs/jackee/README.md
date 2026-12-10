@@ -48,6 +48,13 @@ methods (`Spring_ConditionFails`) are decided from the classes present and the p
 `OnWebApplication`/`OnNotWebApplication`, `OnThreading`, and, inside auto-configuration, `OnMissingBean` against the
 application's own unconditional beans. Other conditions hold (they can only add beans).
 
+Proxies (`core/proxies.dl`): a module says the container hands out a proxy of a bean (`ProxiedBean`, kind `jdk` or
+`cglib`). For a JDK proxy the engine makes a proxy object per bean object, of a proxy class implementing the bean
+class's interfaces only: injection and lookups get the proxy, a call on it runs the bean's method on the bean's
+object, and only calls through it are intercepted (a bean's call on itself is not). Spring AOP proxies advised beans
+(JDK unless class proxying is forced or the class has no reasonable interface). CGLIB proxies are not modelled yet:
+the bean's own object stands in for them.
+
 Taint specifications (`--information-flow`): each framework's sources, sinks and transfers are in a companion
 `<framework>-taint.dl` next to its model, included by `rules-jackee.dl` under `INFORMATION_FLOW` (Antonis'
 layout); `jdbc/` adds JDBC driver discovery and its taint.
