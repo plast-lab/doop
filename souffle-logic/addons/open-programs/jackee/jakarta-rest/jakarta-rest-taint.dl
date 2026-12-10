@@ -1,0 +1,161 @@
+// ==========================================================================
+// Jakarta REST — taint sources and sinks:
+//
+// Companion taint rules for jakarta-rest.dl. Populates the
+// Taint* relations declared in addons/information-flow/declarations.dl using
+// "jakarta-rest" as the label. Both jakarta.* and javax.* namespaces are
+// covered. Included only under INFORMATION_FLOW.
+// ==========================================================================
+
+
+// Sources: the request parts the REST runtime binds to application code. Resource
+// methods have no caller in the analysed code, so the formal-parameter and field
+// sources mint a stand-in at the formal or in the field, which is the shape the
+// addon provides for container-invoked entry points.
+
+// Formals carrying a request-parameter annotation: resource method parameters and
+// the constructor and setter parameters the runtime injects.
+TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
+  JakartaRest_Annotation("request-param", ?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
+  JakartaRest_Annotation("form-param", ?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+// Fields carrying a request-parameter or form-parameter annotation, filled per
+// request on resources and on @BeanParam aggregator POJOs.
+TaintSourceField("jakarta-rest", ?field) :-
+  ( JakartaRest_Annotation("request-param", ?ann)
+  ; JakartaRest_Annotation("form-param", ?ann) ),
+  FieldCarries(?field, ?ann).
+
+
+TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
+  JakartaRest_ResourceMethod(?method),
+  FormalParam(?index, ?method, ?param),
+  !JakartaRest_BoundParam(?param).
+
+// Request objects reaching the code through @Context formals and fields and through
+// the filter chain. A type source also places a stand-in at the result of every
+// body-less call declared as the type. Cookie and PathSegment values arrive through
+// annotated formals or collections and get no type source; MultivaluedMap and
+// Response are built by application code too and are not sources.
+TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.core.UriInfo", ?type).
+TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.core.HttpHeaders", ?type).
+TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.container.ContainerRequestContext", ?type).
+
+// Transfers: tainted JAX-RS request, cookie, path segment, form and map objects
+// taint what their untrusted-input getters return. Server-side accessors
+// (getBaseUri, getMatchedResources, getProperty, getSecurityContext) are excluded.
+.decl JakartaRest_TaintGetterSignature(?suffix:symbol, ?signature:symbol)
+
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.lang.String getPath()").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.lang.String getPath(boolean)").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.util.List getPathSegments()").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.util.List getPathSegments(boolean)").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.net.URI getRequestUri()").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.net.URI getAbsolutePath()").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.util.List getMatchedURIs()").
+JakartaRest_TaintGetterSignature("ws.rs.core.UriInfo", "java.util.List getMatchedURIs(boolean)").
+
+JakartaRest_TaintGetterSignature("ws.rs.core.HttpHeaders", "java.lang.String getHeaderString(java.lang.String)").
+JakartaRest_TaintGetterSignature("ws.rs.core.HttpHeaders", "java.util.List getRequestHeader(java.lang.String)").
+JakartaRest_TaintGetterSignature("ws.rs.core.HttpHeaders", "java.util.Map getCookies()").
+JakartaRest_TaintGetterSignature("ws.rs.core.HttpHeaders", "java.util.List getAcceptableMediaTypes()").
+
+JakartaRest_TaintGetterSignature("ws.rs.container.ContainerRequestContext", "java.lang.String getHeaderString(java.lang.String)").
+JakartaRest_TaintGetterSignature("ws.rs.container.ContainerRequestContext", "java.util.Map getCookies()").
+JakartaRest_TaintGetterSignature("ws.rs.container.ContainerRequestContext", "java.io.InputStream getEntityStream()").
+
+JakartaRest_TaintGetterSignature("ws.rs.core.MultivaluedMap", "java.lang.Object getFirst(java.lang.Object)").
+JakartaRest_TaintGetterSignature("ws.rs.core.PathSegment", "java.lang.String getPath()").
+JakartaRest_TaintGetterSignature("ws.rs.core.Cookie", "java.lang.String getName()").
+JakartaRest_TaintGetterSignature("ws.rs.core.Cookie", "java.lang.String getValue()").
+JakartaRest_TaintGetterSignature("ws.rs.core.Cookie", "java.lang.String getDomain()").
+JakartaRest_TaintGetterSignature("ws.rs.core.Cookie", "java.lang.String getPath()").
+
+.decl JakartaRest_TaintGetter(?method:Method)
+JakartaRest_TaintGetter(?method) :-
+  JakartaRest_TaintGetterSignature(?suffix, ?signature),
+  JakartaOrJavaxMethod(?suffix, ?signature, ?method).
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.UriInfo: jakarta.ws.rs.core.MultivaluedMap getPathParameters()>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.UriInfo: javax.ws.rs.core.MultivaluedMap getPathParameters()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.UriInfo: jakarta.ws.rs.core.MultivaluedMap getPathParameters(boolean)>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.UriInfo: javax.ws.rs.core.MultivaluedMap getPathParameters(boolean)>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.UriInfo: jakarta.ws.rs.core.MultivaluedMap getQueryParameters()>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.UriInfo: javax.ws.rs.core.MultivaluedMap getQueryParameters()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.UriInfo: jakarta.ws.rs.core.MultivaluedMap getQueryParameters(boolean)>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.UriInfo: javax.ws.rs.core.MultivaluedMap getQueryParameters(boolean)>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.HttpHeaders: jakarta.ws.rs.core.MultivaluedMap getRequestHeaders()>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.HttpHeaders: javax.ws.rs.core.MultivaluedMap getRequestHeaders()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.HttpHeaders: jakarta.ws.rs.core.MediaType getMediaType()>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.HttpHeaders: javax.ws.rs.core.MediaType getMediaType()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.container.ContainerRequestContext: jakarta.ws.rs.core.MultivaluedMap getHeaders()>").
+JakartaRest_TaintGetter("<javax.ws.rs.container.ContainerRequestContext: javax.ws.rs.core.MultivaluedMap getHeaders()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.container.ContainerRequestContext: jakarta.ws.rs.core.UriInfo getUriInfo()>").
+JakartaRest_TaintGetter("<javax.ws.rs.container.ContainerRequestContext: javax.ws.rs.core.UriInfo getUriInfo()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.container.ContainerRequestContext: jakarta.ws.rs.core.MediaType getMediaType()>").
+JakartaRest_TaintGetter("<javax.ws.rs.container.ContainerRequestContext: javax.ws.rs.core.MediaType getMediaType()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.PathSegment: jakarta.ws.rs.core.MultivaluedMap getMatrixParameters()>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.PathSegment: javax.ws.rs.core.MultivaluedMap getMatrixParameters()>").
+JakartaRest_TaintGetter("<jakarta.ws.rs.core.Form: jakarta.ws.rs.core.MultivaluedMap asMap()>").
+JakartaRest_TaintGetter("<javax.ws.rs.core.Form: javax.ws.rs.core.MultivaluedMap asMap()>").
+
+// Uses *Mock so transfers fire on interface stand-ins; scoped override expansion
+// can be dropped once core.dl expands TaintTransfer* over MethodOverridesOther.
+TaintTransferBaseToReturnMock(?method) :- JakartaRest_TaintGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  JakartaRest_TaintGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
+
+// Sinks: actual parameters of JAX-RS API calls where request-controlled data is a
+// vulnerability. Nearly every id names a namespaced return type as well, so the sinks
+// are written out per namespace.
+//   - Response.seeOther / temporaryRedirect / created and ResponseBuilder.location /
+//     contentLocation: open redirect and location header injection;
+//   - ResponseBuilder.header and NewCookie constructors: header injection (name
+//     and value);
+//   - Client.target and WebTarget.path: server-side request forgery.
+// Response entities are not sinks (returning request data is what a REST API does),
+// and URIs assembled through UriBuilder are not followed: the API class delegates to
+// the runtime, so there is no body to analyse.
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder seeOther(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder seeOther(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder temporaryRedirect(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder temporaryRedirect(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder created(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder created(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder location(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder location(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder contentLocation(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder contentLocation(java.net.URI)>").
+
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 1, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+TaintSinkActualParam("jakarta-rest", 1, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
+
+.decl JakartaRest_NewCookieCtorSignature(?signature:symbol)
+JakartaRest_NewCookieCtorSignature("void <init>(java.lang.String,java.lang.String)").
+JakartaRest_NewCookieCtorSignature("void <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,boolean)").
+JakartaRest_NewCookieCtorSignature("void <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,boolean,boolean)").
+JakartaRest_NewCookieCtorSignature("void <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,java.lang.String,int,boolean)").
+JakartaRest_NewCookieCtorSignature("void <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,java.lang.String,int,java.util.Date,boolean,boolean)").
+
+TaintSinkActualParam("jakarta-rest", 0, ?method),
+TaintSinkActualParam("jakarta-rest", 1, ?method) :-
+  JakartaRest_NewCookieCtorSignature(?signature),
+  JakartaOrJavaxMethod("ws.rs.core.NewCookie", ?signature, ?method).
+
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,java.lang.String,int,java.util.Date,boolean,boolean,jakarta.ws.rs.core.NewCookie$SameSite)>").
+TaintSinkActualParam("jakarta-rest", 1, "<jakarta.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,java.lang.String,int,java.util.Date,boolean,boolean,jakarta.ws.rs.core.NewCookie$SameSite)>").
+
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.Client: jakarta.ws.rs.client.WebTarget target(java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.Client: jakarta.ws.rs.client.WebTarget target(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.WebTarget: jakarta.ws.rs.client.WebTarget path(java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.Client: javax.ws.rs.client.WebTarget target(java.lang.String)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.Client: javax.ws.rs.client.WebTarget target(java.net.URI)>").
+TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.WebTarget: javax.ws.rs.client.WebTarget path(java.lang.String)>").

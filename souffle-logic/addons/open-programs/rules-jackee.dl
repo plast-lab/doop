@@ -43,6 +43,22 @@
 #include "jackee/jakarta-pages/jakarta-pages.dl"
 #include "jackee/struts/struts.dl"
 #include "jackee/jdk/serialization.dl"
+#include "jackee/jdbc/jdbc.dl"
+
+// Companion taint rules: populate the Taint* relations declared in
+// addons/information-flow/declarations.dl when information-flow is active.
+#ifdef INFORMATION_FLOW
+#include "jackee/jdbc/jdbc-taint.dl"
+#include "jackee/jakarta-servlet/jakarta-servlet-taint.dl"
+#include "jackee/jakarta-persistence/jakarta-persistence-taint.dl"
+#include "jackee/jakarta-rest/jakarta-rest-taint.dl"
+#include "jackee/jakarta-websocket/jakarta-websocket-taint.dl"
+#include "jackee/spring/spring-taint.dl"
+#include "jackee/spring-web/spring-web-taint.dl"
+#include "jackee/spring-data/spring-data-taint.dl"
+#include "jackee/spring-security/spring-security-taint.dl"
+#include "jackee/spring-messaging/spring-messaging-taint.dl"
+#endif // INFORMATION_FLOW
 
 // ---- the engine: vocabulary -> points-to ----
 #include "jackee/engine/engine.dl"

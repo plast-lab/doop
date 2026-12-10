@@ -25,8 +25,6 @@ Api("jakarta-persistence").
 ApiFamily("jakarta-persistence", "jakarta").
 
 
-
-
 // --------------------------------------------------------------------------
 // 1. Annotations and API types
 // --------------------------------------------------------------------------
@@ -70,8 +68,6 @@ JakartaPersistence_Annotation("unit-callback", ?annotation) :-
 .decl JakartaPersistence_ConverterInterface(?type:ReferenceType)
 
 JakartaPersistence_ConverterInterface(?type) :- JakartaOrJavaxName("persistence.AttributeConverter", ?type).
-
-
 
 
 // --------------------------------------------------------------------------
@@ -125,8 +121,6 @@ JakartaPersistence_EntityCallback(?method) :-
   JakartaPersistence_EntityOrMappedSuperclass(?declaring),
   !Method_Modifier("static", ?method),
   !FormalParam(_, ?method, _).
-
-
 
 
 // --------------------------------------------------------------------------
@@ -205,8 +199,6 @@ JakartaPersistence_Converter(?class) :-
 
 JakartaPersistence_ListenerOrConverter(?class) :- JakartaPersistence_Listener(?class).
 JakartaPersistence_ListenerOrConverter(?class) :- JakartaPersistence_Converter(?class).
-
-
 
 
 // --------------------------------------------------------------------------
@@ -351,8 +343,6 @@ JakartaPersistence_PropertyAccessor(?setter, ?class) :-
   !FormalParam(1, ?setter, _).
 
 
-
-
 // --------------------------------------------------------------------------
 // 5. Phase 1 (IoC inputs)
 // --------------------------------------------------------------------------
@@ -383,8 +373,6 @@ InjectionPoint("jakarta-persistence", ?container, ?param) :-
 DelegatedClass("jakarta-persistence", ?container, ?class) :-
   ActiveImplements(?container, "jakarta-persistence"),
   JakartaPersistence_ListenerOrConverter(?class).
-
-
 
 
 // --------------------------------------------------------------------------
@@ -435,47 +423,6 @@ EntryPoint("jakarta-persistence", ?run) :-
   JakartaPersistence_EntityOrEmbeddable(?class),
   basic.SubtypeOf(?class, ?declaring),
   MethodRunOn(?method, ?class, ?run).
-
-
-
-
-// --------------------------------------------------------------------------
-// 7. Taint sinks
-// --------------------------------------------------------------------------
-// Published only when the information-flow addon is loaded (--information-flow),
-// which declares the Taint* relations (addons/information-flow/declarations.dl).
-// Entries use the owner name as label, so a leak row names the specification that
-// produced the taint and the one that consumed it. Both namespaces are covered.
-
-#ifdef INFORMATION_FLOW
-
-// Sinks: the query strings EntityManager compiles. A request-controlled JPQL or SQL
-// string reaching them is an injection; the parameter-binding methods (setParameter)
-// are the safe path and are not sinks. Named queries (createNamedQuery) take a name,
-// not a query, and are not sinks either. Every return type is namespaced, so the
-// sinks are written out per namespace.
-// No sources: data read from the database is treated as trusted, as in the
-// information-flow profiles. Provider-specific query APIs (Hibernate Session)
-// belong in the provider's file.
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.TypedQuery createQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createNativeQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createNativeQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createNativeQuery(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.Class[])>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.String[])>").
-
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.TypedQuery createQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createNativeQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createNativeQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createNativeQuery(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.Class[])>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.String[])>").
-
-#endif // INFORMATION_FLOW
 
 
 // Jakarta: enum-typed persistent attributes. The provider maps each with a converter built from

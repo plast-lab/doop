@@ -48,6 +48,10 @@ methods (`Spring_ConditionFails`) are decided from the classes present and the p
 `OnWebApplication`/`OnNotWebApplication`, `OnThreading`, and, inside auto-configuration, `OnMissingBean` against the
 application's own unconditional beans. Other conditions hold (they can only add beans).
 
+Taint specifications (`--information-flow`): each framework's sources, sinks and transfers are in a companion
+`<framework>-taint.dl` next to its model, included by `rules-jackee.dl` under `INFORMATION_FLOW` (Antonis'
+layout); `jdbc/` adds JDBC driver discovery and its taint.
+
 Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions,
 service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.
