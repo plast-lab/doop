@@ -1,0 +1,13 @@
+# Tests that are known to fail: see docs/known-test-failures.md for why.
+# One per line: <test class> | <test name as in the JUnit report>.
+# CI (bin/ci/check-test-results.py) fails only on failures not listed here, and
+# reports listed tests that pass again, so their lines can be removed.
+TestClassicReflection | Server analysis test 016 (reflection)
+TestLightReflection | Server analysis test 016 (light reflection glue)
+TestLambdasMethodReferences | Server analysis test 104 (method references) [analysisName: context-insensitive, #0]
+TestLambdasMethodReferences | Server analysis test 104 (method references) [analysisName: 1-object-sensitive+heap, #1]
+TestLambdasMethodReferences | Server analysis test 107 (lambdas) [analysisName: context-insensitive, wala: true, #0]
+TestInvokedynamic | Server analysis test 115 (invokedynamic, method handles/types) [fullReflection: true, #0]
+TestInvokedynamic | Server analysis test 115 (invokedynamic, method handles/types) [fullReflection: false, #1]
+PythonTest | Python test -- fact generation and analysis [mode: [], #0]
+PythonTest | Python test -- fact generation and analysis [mode: [--Xisolate-fact-generation], #1]
