@@ -252,6 +252,11 @@ SpringWeb_ResponseBodyHandler(?run) :-
   SpringWeb_Annotation("response-body", ?ann),
   TypeCarries(?class, ?ann).
 
+SerializedResult("spring-web", ?run) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  ( SpringWeb_ResponseBodyHandler(?run)
+  ; Method_ReturnType(?run, ?type), basic.SubtypeOf(?type, "org.springframework.http.HttpEntity") ).
+
 BoundDeclaredType("spring-web", ?declared, "write") :-
   SpringWeb_HandlerMethod(_, ?run),
   ( SpringWeb_ResponseBodyHandler(?run)

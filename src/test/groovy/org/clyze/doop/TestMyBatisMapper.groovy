@@ -29,14 +29,14 @@ class TestMyBatisMapper extends DoopSpec {
         Set<String> reachable = new File("${analysis.database}/Reachable.csv").readLines() as Set
 
         then:
-        field['<app.Shop: app.dao.GoodsMapper goods>'] == ['<mybatis-mapper app.dao.GoodsMapper>'] as Set
-        field['<app.Shop: app.dao.sub.CategoryMapper categories>'] == ['<mybatis-mapper app.dao.sub.CategoryMapper>'] as Set
-        field['<app.Shop: app.extra.TaggedMapper tagged>'] == ['<mybatis-mapper app.extra.TaggedMapper>'] as Set
-        !field['<app.Shop: app.extra.UntaggedMapper untagged>'].any { it.startsWith('<mybatis-mapper') }
+        field['<app.Shop: app.dao.GoodsMapper goods>'] == ['app.dao.GoodsMapper::MockObject'] as Set
+        field['<app.Shop: app.dao.sub.CategoryMapper categories>'] == ['app.dao.sub.CategoryMapper::MockObject'] as Set
+        field['<app.Shop: app.extra.TaggedMapper tagged>'] == ['app.extra.TaggedMapper::MockObject'] as Set
+        !field['<app.Shop: app.extra.UntaggedMapper untagged>'].contains('app.extra.UntaggedMapper::MockObject')
         field['<app.Shop: app.other.Helper helper>'] == ['app.other.HelperImpl::MockObject'] as Set
         field['<app.Shop: app.Goods one>'] == ['app.Goods::MockObject'] as Set
-        field['<app.Shop: java.util.List all>'] == ['<mybatis-List app.Goods>'] as Set
-        field['<app.Shop: java.util.List children>'] == ['<mybatis-List app.Category>'] as Set
+        field['<app.Shop: java.util.List all>'] == ['<<mybatis list app.Goods>>'] as Set
+        field['<app.Shop: java.util.List children>'] == ['<<mybatis list app.Category>>'] as Set
         // GoodsMapper.xml reads the @Param("example") criteria (foreach over its
         // List, then each Criteria's List of Criterion), each element of the
         // @Param("selective") Column... array, and the record's name; selectKey sets

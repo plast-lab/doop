@@ -93,7 +93,7 @@ _Binding_Class(?declared, "read", ?class) :-
 
 _Binding_Class(?declared, "write", ?class) :-
   _Binding_Mentions(?declared, ?type),
-  isReferenceType(?type),
+  isReferenceType(?type), ?type != "java.lang.Object",
   basic.SubtypeOf(?class, ?type),
   isClassType(?class), ApplicationClass(?class), ConcreteClassType(?class).
 
@@ -102,6 +102,12 @@ BoundType(?api, ?class, ?direction) :-
   _Binding_Class(?declared, ?direction, ?class).
 
 BoundType(?api, ?type, ?direction) :- BoundRootType(?api, ?type, ?direction).
+
+// Methods whose result an API writes at run time (a response body, a returned entity). The
+// writer walks the object by its run-time class, so the engine follows the objects that reach
+// the result (engine/engine.dl, "Serialized results"); the declared type adds the classes it
+// names. A declared Object names none: every class is a subtype, which says nothing.
+.decl SerializedResult(?api:symbol, ?method:Method)
 
 
 // --------------------------------------------------------------------------

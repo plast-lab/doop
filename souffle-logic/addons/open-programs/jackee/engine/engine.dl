@@ -662,6 +662,42 @@ mainAnalysis.VarPointsTo(?h, ?v, ?calleeCtx, ?this) :-
   basic.MethodLookup(?n, ?d, ?vt, ?target), ThisVar(?target, ?this),
   mainAnalysis.isImmutableContext(?calleeCtx), mainAnalysis.isImmutableHContext(?h).
 
+// Serialized results (SerializedResult): the writer (Jackson, JSON-B, JAXB) walks the object it
+// is given by its run-time class. On an application object it calls each public getter (getX/isX,
+// no parameter, a result) with `this` bound to the object, and writes what the getter returns the
+// same way. Library objects (collections, maps, arrays, Optional, HttpEntity) are walked through
+// their contents: the objects in their fields and array elements.
+.decl _E_Serialized(?hctx:mainAnalysis.configuration.HContext, ?value:Value)
+.decl _E_SerializedGetter(?ctx:mainAnalysis.configuration.Context, ?getter:Method)
+
+_E_Serialized(?h, ?v) :-
+  SerializedResult(_, ?m), mainAnalysis.ReachableContext(?ctx, ?m),
+  ReturnVar(?r, ?m), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r).
+_E_Serialized(?h, ?v) :-
+  _E_Serialized(?bh, ?b), mainAnalysis.Value_Type(?b, ?t), !ApplicationClass(?t),
+  mainAnalysis.InstanceFieldPointsTo(?h, ?v, _, ?bh, ?b).
+_E_Serialized(?h, ?v) :-
+  _E_Serialized(?bh, ?b), mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?bh, ?b).
+_E_Serialized(?h, ?v) :-
+  _E_SerializedGetter(?ctx, ?g), ReturnVar(?r, ?g), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r).
+
+.decl _E_Getter(?method:Method)
+_E_Getter(?method) :-
+  Method_SimpleName(?method, ?name),
+  ( match("get.+", ?name) ; match("is.+", ?name) ),
+  ?name != "getClass",
+  Method_Arity(?method, 0),
+  !Method_ReturnType(?method, "void"),
+  Method_Modifier("public", ?method),
+  !Method_Modifier("static", ?method).
+
+_E_SerializedGetter(?ctx, ?run),
+mainAnalysis.ReachableContext(?ctx, ?run),
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  _E_Serialized(?h, ?v), mainAnalysis.Value_Type(?v, ?t), ApplicationClass(?t),
+  _E_Getter(?method), MethodRunOn(?method, ?t, ?run), ThisVar(?run, ?this),
+  mainAnalysis.isImmutableContext(?ctx).
+
 // Jakarta CDI programmatic lookup (CDI 4.1 5.6.1, Instance<T>): Instance.select(Class<U>, Annotation...)
 // in reachable code returns an Instance<U>, and its get() returns the bean of type U. SeContainer,
 // WeldContainer and CDI.current() are Instance<Object>; an injected Instance<T> holder selects the same way.

@@ -299,6 +299,13 @@ BoundDeclaredType("jakarta-rest", ?declared, "read") :-
   !JakartaRest_BoundParam(?param),
   ( Method_SignatureParam(?method, ?index, ?declared) ; Var_Type(?param, ?declared) ).
 
+SerializedResult("jakarta-rest", ?run) :-
+  JakartaRest_Resource(?class),
+  JakartaRest_Annotation("http-method", ?ann),
+  MethodCarries(?method, ?ann),
+  JakartaRest_ResourceMethod(?method),
+  MethodRunOn(?method, ?class, ?run).
+
 BoundDeclaredType("jakarta-rest", ?declared, "write") :-
   JakartaRest_Resource(?class),
   JakartaRest_Annotation("http-method", ?ann),

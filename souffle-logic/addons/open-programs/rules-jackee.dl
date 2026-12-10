@@ -36,6 +36,7 @@
 #include "jackee/jakarta-rest/jakarta-rest.dl"
 #include "jackee/jackson/jackson.dl"
 #include "jackee/jakarta-xml-binding/jakarta-xml-binding.dl"
+#include "jackee/mybatis/mybatis.dl"
 #include "jackee/jakarta-persistence/jakarta-persistence.dl"
 #include "jackee/jakarta-validation/jakarta-validation.dl"
 #include "jackee/jakarta-websocket/jakarta-websocket.dl"

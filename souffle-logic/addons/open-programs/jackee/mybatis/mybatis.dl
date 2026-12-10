@@ -1,0 +1,450 @@
+// ==========================================================================
+// MyBatis mappers (mybatis-spring, mybatis-spring-boot):
+//
+// A mapper is an interface whose methods run SQL statements (mapped in XML or annotations).
+// mybatis-spring registers a bean for each mapper interface it scans (ClassPathMapperScanner):
+// a MapperFactoryBean whose object is a JDK proxy implementing the interface (MapperProxy).
+// Nothing in the program implements the interface, so the mapper is an EnvironmentCreatedType
+// (the engine's mock object for it, whose methods without code return mocks of their result
+// types) registered in Spring's registry.
+//
+// Which interfaces are mappers:
+//   - @MapperScan (or each @MapperScan in @MapperScans) on a class: the interfaces under its
+//     value/basePackages packages and the packages of its basePackageClasses, by default the
+//     annotated class's package (MapperScannerRegistrar). With annotationClass set, only
+//     interfaces carrying that annotation; with markerInterface set, only its subtypes; with
+//     both, either (two include filters).
+//   - Without any @MapperScan, mybatis-spring-boot's auto-configuration
+//     (AutoConfiguredMapperScannerRegistrar) scans the @SpringBootApplication class's package
+//     for interfaces annotated @Mapper.
+//
+// What a statement returns (DefaultResultSetHandler): result objects of its result type (the
+// declared return type, or the element type of a List/Collection/Iterable/Set), created by the
+// ObjectFactory and filled through their setters: bound for reading (core/databinding.dl).
+//
+// Known limits: package strings holding several packages or ${...} placeholders,
+// MapperScannerConfigurer beans defined in XML or @Bean methods; the result objects inside a
+// returned List (the List is a mock; its elements are not the result mocks); what a statement
+// reads from its parameters (the mapper XML's property paths) -- not yet ported from the
+// previous JackEE, which evaluated them on the objects reaching each call.
+// ==========================================================================
+
+Api("mybatis").
+ApiFamily("mybatis", "spring").
+
+#define MAPPER_SCAN "org.mybatis.spring.annotation.MapperScan"
+
+// A @MapperScan: on a class (?id the class), or nested in a @MapperScans on a class (?id the
+// nested annotation's id).
+.decl _MyBatis_ScanSite(?kind:symbol, ?id:symbol, ?class:ReferenceType)
+_MyBatis_ScanSite("type", ?class, ?class) :- Type_Annotation(?class, MAPPER_SCAN), isClassType(?class).
+_MyBatis_ScanSite("annotation", ?id, ?class) :-
+  TypeAnnotationValue(?class, "org.mybatis.spring.annotation.MapperScans", "value", _, "annotation", ?id, MAPPER_SCAN).
+
+.decl _MyBatis_ScanValue(?kind:symbol, ?id:symbol, ?element:symbol, ?valueKind:symbol, ?value:symbol)
+_MyBatis_ScanValue("type", ?id, ?element, ?valueKind, ?value) :-
+  _MyBatis_ScanSite("type", ?id, _),
+  TypeAnnotationValue(?id, MAPPER_SCAN, ?element, _, ?valueKind, ?value, _).
+_MyBatis_ScanValue("annotation", ?id, ?element, ?valueKind, ?value) :-
+  _MyBatis_ScanSite("annotation", ?id, _),
+  NestedAnnotationValue(?id, MAPPER_SCAN, ?element, _, ?valueKind, ?value, _).
+
+.decl _MyBatis_PackageOf(?type:ReferenceType, ?pkg:symbol)
+_MyBatis_PackageOf(?type, substr(?type, 0, strlen(?type) - strlen(?simple) - 1)) :-
+  ( _MyBatis_ScanSite(_, _, ?type)
+  ; _MyBatis_ScanValue(_, _, "basePackageClasses", "class", ?type)
+  ; Type_Annotation(?type, "org.springframework.boot.autoconfigure.SpringBootApplication") ),
+  TypeNameWithoutPackage(?type, ?simple), strlen(?type) > strlen(?simple).
+
+// The packages given: value/basePackages, and the packages of basePackageClasses; with none
+// given, the annotated class's package.
+.decl _MyBatis_GivenPackage(?kind:symbol, ?id:symbol, ?pkg:symbol)
+_MyBatis_GivenPackage(?kind, ?id, ?pkg) :-
+  ( _MyBatis_ScanValue(?kind, ?id, "value", "string", ?pkg)
+  ; _MyBatis_ScanValue(?kind, ?id, "basePackages", "string", ?pkg) ),
+  ?pkg != "".
+_MyBatis_GivenPackage(?kind, ?id, ?pkg) :-
+  _MyBatis_ScanValue(?kind, ?id, "basePackageClasses", "class", ?marker),
+  _MyBatis_PackageOf(?marker, ?pkg).
+
+.decl _MyBatis_HasPackage(?kind:symbol, ?id:symbol)
+_MyBatis_HasPackage(?kind, ?id) :- _MyBatis_GivenPackage(?kind, ?id, _).
+
+.decl _MyBatis_ScanPackage(?kind:symbol, ?id:symbol, ?pkg:symbol)
+_MyBatis_ScanPackage(?kind, ?id, ?pkg) :- _MyBatis_GivenPackage(?kind, ?id, ?pkg).
+_MyBatis_ScanPackage(?kind, ?id, ?pkg) :-
+  _MyBatis_ScanSite(?kind, ?id, ?class),
+  !_MyBatis_HasPackage(?kind, ?id),
+  _MyBatis_PackageOf(?class, ?pkg).
+
+// The include filters (their defaults, Annotation.class and Class.class, mean none).
+.decl _MyBatis_AnnotationFilter(?kind:symbol, ?id:symbol, ?annotation:symbol)
+_MyBatis_AnnotationFilter(?kind, ?id, ?annotation) :-
+  _MyBatis_ScanValue(?kind, ?id, "annotationClass", "class", ?annotation),
+  ?annotation != "java.lang.annotation.Annotation".
+.decl _MyBatis_MarkerFilter(?kind:symbol, ?id:symbol, ?marker:symbol)
+_MyBatis_MarkerFilter(?kind, ?id, ?marker) :-
+  _MyBatis_ScanValue(?kind, ?id, "markerInterface", "class", ?marker),
+  ?marker != "java.lang.Class".
+.decl _MyBatis_Filtered(?kind:symbol, ?id:symbol)
+_MyBatis_Filtered(?kind, ?id) :- _MyBatis_AnnotationFilter(?kind, ?id, _).
+_MyBatis_Filtered(?kind, ?id) :- _MyBatis_MarkerFilter(?kind, ?id, _).
+
+// The interfaces a scan finds under a package (or its subpackages).
+.decl _MyBatis_CandidatePackage(?pkg:symbol)
+_MyBatis_CandidatePackage(?pkg) :- _MyBatis_ScanPackage(_, _, ?pkg).
+_MyBatis_CandidatePackage(?pkg) :-
+  Type_Annotation(?app, "org.springframework.boot.autoconfigure.SpringBootApplication"),
+  _MyBatis_PackageOf(?app, ?pkg).
+
+.decl _MyBatis_InPackage(?iface:InterfaceType, ?pkg:symbol)
+_MyBatis_InPackage(?iface, ?pkg) :-
+  _MyBatis_CandidatePackage(?pkg),
+  isInterfaceType(?iface),
+  ?plen = strlen(?pkg),
+  strlen(?iface) > ?plen + 1,
+  substr(?iface, 0, ?plen) = ?pkg,
+  substr(?iface, ?plen, 1) = ".".
+
+.decl MyBatis_Mapper(?iface:InterfaceType)
+MyBatis_Mapper(?iface) :-
+  _MyBatis_ScanPackage(?kind, ?id, ?pkg), _MyBatis_InPackage(?iface, ?pkg),
+  !_MyBatis_Filtered(?kind, ?id).
+MyBatis_Mapper(?iface) :-
+  _MyBatis_ScanPackage(?kind, ?id, ?pkg), _MyBatis_InPackage(?iface, ?pkg),
+  _MyBatis_AnnotationFilter(?kind, ?id, ?annotation),
+  Type_Annotation(?iface, ?annotation).
+MyBatis_Mapper(?iface) :-
+  _MyBatis_ScanPackage(?kind, ?id, ?pkg), _MyBatis_InPackage(?iface, ?pkg),
+  _MyBatis_MarkerFilter(?kind, ?id, ?marker),
+  basic.SubtypeOf(?iface, ?marker).
+
+// Spring Boot auto-configuration, when no @MapperScan is present.
+.decl _MyBatis_AnyScan()
+_MyBatis_AnyScan() :- _MyBatis_ScanSite(_, _, _).
+
+MyBatis_Mapper(?iface) :-
+  !_MyBatis_AnyScan(),
+  isClassType("org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration"),
+  Type_Annotation(?app, "org.springframework.boot.autoconfigure.SpringBootApplication"),
+  _MyBatis_PackageOf(?app, ?pkg),
+  _MyBatis_InPackage(?iface, ?pkg),
+  Type_Annotation(?iface, "org.apache.ibatis.annotations.Mapper").
+
+// The mapper bean: the proxy implementing the interface.
+EnvironmentCreatedType("mybatis", ?iface) :- MyBatis_Mapper(?iface).
+RegistryEntry("mybatis", "spring", ?iface) :- MyBatis_Mapper(?iface).
+
+// The statements: the mapper's methods without a body (its own or inherited from a mapper
+// supertype such as a generic base mapper).
+.decl MyBatis_Statement(?mapper:InterfaceType, ?method:Method)
+MyBatis_Statement(?mapper, ?method) :-
+  MyBatis_Mapper(?mapper),
+  basic.SubtypeOf(?mapper, ?declaring),
+  isInterfaceType(?declaring),
+  Method_DeclaringType(?method, ?declaring),
+  Method_Modifier("abstract", ?method).
+
+// What a statement returns (DefaultResultSetHandler): result objects of its result type, the declared
+// return type, or the element type of a List/Collection/Iterable/Set (an ArrayList holding them).
+// The ObjectFactory creates them and fills them through their setters (bound for reading).
+.decl MyBatis_Result(?method:Method, ?shape:symbol, ?result:ClassType)
+MyBatis_Result(?m, "value", ?r) :-
+  MyBatis_Statement(_, ?m), Method_ReturnType(?m, ?t), ApplicationClass(?t), isClassType(?t), ?r = as(?t, ClassType).
+MyBatis_Result(?m, "list", ?r) :-
+  MyBatis_Statement(_, ?m), Method_ReturnType(?m, ?raw),
+  ( ?raw = "java.util.List" ; ?raw = "java.util.Collection" ; ?raw = "java.lang.Iterable" ; ?raw = "java.util.Set" ),
+  Method_SignatureReturn(?m, ?generic), ParameterizedType(?generic, ?raw), ParameterizedType_Argument(?generic, 0, ?e),
+  ApplicationClass(?e), isClassType(?e), ?r = as(?e, ClassType).
+
+GeneratedMethodResult("mybatis", ?mapper, ?m, ?r, ?shape) :- MyBatis_Statement(?mapper, ?m), MyBatis_Result(?m, ?shape, ?r).
+BoundRootType("mybatis", ?r, "read") :- MyBatis_Result(_, _, ?r).
+
+// --------------------------------------------------------------------------
+// What a statement reads from its parameters: the mapper XML
+// --------------------------------------------------------------------------
+// A mapper XML (root <mapper namespace="the interface">) maps each statement
+// (<select|insert|update|delete id="method">) to the method of that name. MyBatis builds the
+// statement's SQL from its elements, <include refid> splicing in <sql> fragments (of this namespace,
+// or "namespace.id" of another), and reads the parameter object (DynamicContext, MetaObject, OGNL)
+// along the property paths (MyBatisPath facts) in #{path} / ${expr} text, <if|when test> and
+// <bind value> OGNL, <foreach collection item> (the elements of the collection or array are bound to
+// item in the body) and keyProperty (the generated key: its last property is set).
+// A path's first segment names a foreach item (or index, or a <bind> name) in scope, else a parameter
+// of the method (ParamNameResolver: its @Param name, "param<i+1>", "arg<i>"); a single parameter
+// without @Param is the root object itself, its properties the first segment, or, if a Collection or
+// array, "collection" / "list" / "array". Each further segment reads a property of the previous value
+// (Reflector, OgnlRuntime): its getter get<P>/is<P>, else its field; a segment written as a call
+// (size()) calls that no-argument method.
+// The paths are followed through declared types: a parameter's (generic) type, each getter's declared
+// (generic) return type, a collection's declared element type. Each getter or method runs as an entry
+// point on the concrete application classes of the declared type, on the objects the program makes
+// (the arguments of the statement's calls). A getter the XML does not name does not run.
+// Not modelled: statements in annotations (@Select ...) or built by a library at runtime (MyBatis-Plus
+// BaseMapper), Map-valued parameters' entries, index arguments (a[0]), parameter names from -parameters,
+// nested result maps' select= calls.
+
+.decl _MyBatis_Xml(?file:symbol, ?mapper:InterfaceType)
+_MyBatis_Xml(?file, ?mapper) :-
+  XMLNode(?file, ?root, "-1", _, _, "mapper"),
+  XMLNodeAttribute(?file, ?root, _, "namespace", _, ?mapper),
+  MyBatis_Mapper(?mapper).
+
+.decl _MyBatis_XmlStatement(?file:symbol, ?node:symbol, ?method:Method)
+_MyBatis_XmlStatement(?file, ?node, ?method) :-
+  _MyBatis_Xml(?file, ?mapper),
+  XMLNode(?file, ?node, _, _, _, ?tag),
+  ( ?tag = "select" ; ?tag = "insert" ; ?tag = "update" ; ?tag = "delete" ),
+  XMLNodeAttribute(?file, ?node, _, "id", _, ?id),
+  MyBatis_Statement(?mapper, ?method),
+  Method_SimpleName(?method, ?id).
+
+.decl _MyBatis_Fragment(?ref:symbol, ?file:symbol, ?node:symbol)
+_MyBatis_Fragment(cat(?file, "#", ?id), ?file, ?node),
+_MyBatis_Fragment(cat(?ns, ".", ?id), ?file, ?node) :-
+  _MyBatis_Xml(?file, ?ns),
+  XMLNode(?file, ?node, _, _, _, "sql"),
+  XMLNodeAttribute(?file, ?node, _, "id", _, ?id).
+
+// An element's children: its XML children, and the fragment an <include> splices in.
+.decl _MyBatis_Child(?file:symbol, ?node:symbol, ?childFile:symbol, ?child:symbol)
+_MyBatis_Child(?file, ?node, ?file, ?child) :-
+  _MyBatis_Xml(?file, _), XMLNode(?file, ?child, ?node, _, _, _).
+_MyBatis_Child(?file, ?include, ?fragFile, ?frag) :-
+  _MyBatis_Xml(?file, _),
+  XMLNode(?file, ?include, _, _, _, "include"),
+  XMLNodeAttribute(?file, ?include, _, "refid", _, ?ref),
+  ( _MyBatis_Fragment(cat(?file, "#", ?ref), ?fragFile, ?frag) ; _MyBatis_Fragment(?ref, ?fragFile, ?frag) ).
+
+// The elements of a statement (?sf, ?sn), each with itself and its enclosing elements.
+.decl _MyBatis_Enclosing(?sf:symbol, ?sn:symbol, ?file:symbol, ?node:symbol, ?outerFile:symbol, ?outer:symbol)
+_MyBatis_Enclosing(?sf, ?sn, ?sf, ?sn, ?sf, ?sn) :- _MyBatis_XmlStatement(?sf, ?sn, _).
+_MyBatis_Enclosing(?sf, ?sn, ?cf, ?cn, ?cf, ?cn) :-
+  _MyBatis_Enclosing(?sf, ?sn, ?f, ?n, ?f, ?n), _MyBatis_Child(?f, ?n, ?cf, ?cn).
+_MyBatis_Enclosing(?sf, ?sn, ?cf, ?cn, ?of, ?on) :-
+  _MyBatis_Enclosing(?sf, ?sn, ?f, ?n, ?of, ?on), _MyBatis_Child(?f, ?n, ?cf, ?cn).
+
+// The paths read in a statement.
+.decl _MyBatis_Path(?sf:symbol, ?sn:symbol, ?file:symbol, ?node:symbol, ?path:symbol, ?source:symbol)
+_MyBatis_Path(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  _MyBatis_Enclosing(?sf, ?sn, ?f, ?n, ?f, ?n), MyBatisPath(?f, ?n, ?path, ?source).
+
+// Names bound in scope at a path: enclosing foreach items (?ff, ?fn) and indexes (a foreach's own
+// collection is evaluated outside it), and the statement's <bind> names.
+.decl _MyBatis_ItemScope(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol, ?ff:symbol, ?fn:symbol)
+_MyBatis_ItemScope(?sf, ?sn, ?f, ?n, ?path, ?source, ?ff, ?fn) :-
+  _MyBatis_Path(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  _MyBatis_Enclosing(?sf, ?sn, ?f, ?n, ?ff, ?fn),
+  XMLNode(?ff, ?fn, _, _, _, "foreach"),
+  XMLNodeAttribute(?ff, ?fn, _, "item", _, ?name),
+  ( ?ff != ?f ; ?fn != ?n ; ?source != "collection" ).
+
+.decl _MyBatis_LocalName(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol)
+_MyBatis_LocalName(?sf, ?sn, ?f, ?n, ?path, ?source) :- _MyBatis_ItemScope(?sf, ?sn, ?f, ?n, ?path, ?source, _, _).
+_MyBatis_LocalName(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  _MyBatis_Path(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  _MyBatis_Enclosing(?sf, ?sn, ?f, ?n, ?ff, ?fn),
+  XMLNode(?ff, ?fn, _, _, _, "foreach"),
+  XMLNodeAttribute(?ff, ?fn, _, "index", _, ?name),
+  ( ?ff != ?f ; ?fn != ?n ; ?source != "collection" ).
+_MyBatis_LocalName(?sf, ?sn, ?f, ?n, ?path, ?source) :-
+  _MyBatis_Path(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  _MyBatis_Enclosing(?sf, ?sn, ?bf, ?bn, ?bf, ?bn),
+  XMLNode(?bf, ?bn, _, _, _, "bind"),
+  XMLNodeAttribute(?bf, ?bn, _, "name", _, ?name).
+
+// Parameter names (ParamNameResolver).
+.decl _MyBatis_AnnotatedParam(?method:Method, ?name:symbol, ?index:number)
+_MyBatis_AnnotatedParam(?method, ?name, ?i) :-
+  MyBatis_Statement(_, ?method), FormalParam(?i, ?method, ?param),
+  ParamAnnotationValue(?param, "org.apache.ibatis.annotations.Param", "value", -1, "string", ?name, _).
+.decl _MyBatis_ParamMap(?method:Method)
+_MyBatis_ParamMap(?method) :- _MyBatis_AnnotatedParam(?method, _, _).
+_MyBatis_ParamMap(?method) :- MyBatis_Statement(_, ?method), Method_Arity(?method, ?n), ?n > 1.
+
+.decl _MyBatis_ParamName(?method:Method, ?name:symbol, ?index:number)
+_MyBatis_ParamName(?method, ?name, ?i) :- _MyBatis_AnnotatedParam(?method, ?name, ?i).
+_MyBatis_ParamName(?method, cat("arg", to_string(?i)), ?i) :-
+  _MyBatis_ParamMap(?method), FormalParam(?i, ?method, _), !_MyBatis_AnnotatedParam(?method, _, ?i).
+_MyBatis_ParamName(?method, cat("param", to_string(?i + 1)), ?i) :-
+  _MyBatis_ParamMap(?method), FormalParam(?i, ?method, _).
+// A single parameter without @Param: a Collection or array is wrapped, anything else is the root object.
+_MyBatis_ParamName(?method, "collection", 0),
+_MyBatis_ParamName(?method, "list", 0) :-
+  MyBatis_Statement(_, ?method), !_MyBatis_ParamMap(?method),
+  FormalParam(0, ?method, ?param), Var_Type(?param, ?type), basic.SubtypeOf(?type, "java.util.Collection").
+_MyBatis_ParamName(?method, "array", 0) :-
+  MyBatis_Statement(_, ?method), !_MyBatis_ParamMap(?method),
+  FormalParam(0, ?method, ?param), Var_Type(?param, ?type), isArrayType(?type).
+.decl _MyBatis_RootParam(?method:Method)
+_MyBatis_RootParam(?method) :-
+  MyBatis_Statement(_, ?method), !_MyBatis_ParamMap(?method),
+  FormalParam(0, ?method, ?param), Var_Type(?param, ?type),
+  !basic.SubtypeOf(?type, "java.util.Collection"), !isArrayType(?type).
+
+// A parameter's declared type: its generic signature, else its type.
+.decl _MyBatis_ParamDeclared(?method:Method, ?index:number, ?declared:symbol)
+_MyBatis_ParamDeclared(?m, ?i, ?d) :- MyBatis_Statement(_, ?m), Method_SignatureParam(?m, ?i, ?d).
+_MyBatis_ParamDeclared(?m, ?i, ?d) :-
+  MyBatis_Statement(_, ?m), FormalParam(?i, ?m, ?p), !Method_SignatureParam(?m, ?i, _), Var_Type(?p, ?d).
+
+// --- Declared types along a path ---
+
+// The declared type of segments 0..?i of a path (and, for the root parameter, the object segment 0
+// is a property of).
+.decl _MyBatis_PathDeclared(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol, ?i:number, ?declared:symbol)
+.decl _MyBatis_PathRoot(?sf:symbol, ?sn:symbol, ?f:symbol, ?n:symbol, ?path:symbol, ?source:symbol, ?declared:symbol)
+
+_MyBatis_PathDeclared(?sf, ?sn, ?f, ?n, ?path, ?source, 0, ?d) :-
+  _MyBatis_ItemScope(?sf, ?sn, ?f, ?n, ?path, ?source, ?ff, ?fn),
+  _MyBatis_ItemDeclared(?sf, ?sn, ?ff, ?fn, ?d).
+_MyBatis_PathDeclared(?sf, ?sn, ?f, ?n, ?path, ?source, 0, ?d) :-
+  _MyBatis_Path(?sf, ?sn, ?f, ?n, ?path, ?source),
+  !_MyBatis_LocalName(?sf, ?sn, ?f, ?n, ?path, ?source),
+  MyBatisPathSegment(?path, 0, ?name, _, 0, _),
+  _MyBatis_XmlStatement(?sf, ?sn, ?method),
+  _MyBatis_ParamName(?method, ?name, ?i),
+  _MyBatis_ParamDeclared(?method, ?i, ?d).
+_MyBatis_PathRoot(?sf, ?sn, ?f, ?n, ?path, ?source, ?d) :-
+  _MyBatis_Path(?sf, ?sn, ?f, ?n, ?path, ?source),
+  !_MyBatis_LocalName(?sf, ?sn, ?f, ?n, ?path, ?source),
+  _MyBatis_XmlStatement(?sf, ?sn, ?method),
+  _MyBatis_RootParam(?method),
+  _MyBatis_ParamDeclared(?method, 0, ?d).
+
+// The receiver classes of a declared type: its concrete application classes.
+.decl _MyBatis_Demand(?declared:symbol)
+.decl _MyBatis_Class(?declared:symbol, ?class:ClassType)
+_MyBatis_Class(?d, ?class) :-
+  _MyBatis_Demand(?d),
+  ( isReferenceType(?d), ?raw = ?d ; ParameterizedType(?d, ?raw) ),
+  basic.SubtypeOf(?class, ?raw), isClassType(?class), ConcreteClassType(?class), ApplicationClass(?class).
+
+// Property reads (name, capitalized, written as a call) on a declared type; keyProperty's last segment
+// is set instead.
+.decl _MyBatis_Read(?declared:symbol, ?name:symbol, ?cap:symbol, ?call:number)
+.decl _MyBatis_Set(?declared:symbol, ?cap:symbol)
+_MyBatis_Read(?d, ?name, ?cap, ?call) :-
+  _MyBatis_PathRoot(_, _, _, _, ?path, ?source, ?d),
+  MyBatisPathSegment(?path, 0, ?name, ?cap, ?call, ?last), ( ?source != "keyProperty" ; ?last = 0 ).
+_MyBatis_Set(?d, ?cap) :-
+  _MyBatis_PathRoot(_, _, _, _, ?path, "keyProperty", ?d), MyBatisPathSegment(?path, 0, _, ?cap, 0, 1).
+_MyBatis_Read(?d, ?name, ?cap, ?call) :-
+  _MyBatis_PathDeclared(_, _, _, _, ?path, ?source, ?i, ?d),
+  MyBatisPathSegment(?path, ?i + 1, ?name, ?cap, ?call, ?last), ( ?source != "keyProperty" ; ?last = 0 ).
+_MyBatis_Set(?d, ?cap) :-
+  _MyBatis_PathDeclared(_, _, _, _, ?path, "keyProperty", ?i, ?d), MyBatisPathSegment(?path, ?i + 1, _, ?cap, 0, 1).
+_MyBatis_Demand(?d) :- _MyBatis_Read(?d, _, _, _).
+_MyBatis_Demand(?d) :- _MyBatis_Set(?d, _).
+
+// The method a read runs on a class: the call's no-argument method, else the getter get<P>/is<P>.
+.decl _MyBatis_ReadRun(?declared:symbol, ?name:symbol, ?call:number, ?class:ClassType, ?run:Method)
+_MyBatis_ReadRun(?d, ?name, 1, ?class, ?run) :-
+  _MyBatis_Read(?d, ?name, _, 1), _MyBatis_Class(?d, ?class),
+  Method_SimpleName(?m, ?name), Method_Arity(?m, 0), !Method_Modifier("static", ?m),
+  MethodRunOn(?m, ?class, ?run).
+_MyBatis_ReadRun(?d, ?name, 0, ?class, ?run) :-
+  _MyBatis_Read(?d, ?name, ?cap, 0), _MyBatis_Class(?d, ?class),
+  ( Method_SimpleName(?m, cat("get", ?cap)) ; Method_SimpleName(?m, cat("is", ?cap)) ),
+  Method_Arity(?m, 0), !Method_Modifier("static", ?m),
+  MethodRunOn(?m, ?class, ?run).
+// Static (from the path facts), so the field fallback below does not negate the recursion.
+.decl _MyBatis_HasGetter(?class:ClassType, ?cap:symbol)
+_MyBatis_HasGetter(?class, ?cap) :-
+  MyBatisPathSegment(_, _, _, ?cap, 0, _),
+  ( Method_SimpleName(?m, cat("get", ?cap)) ; Method_SimpleName(?m, cat("is", ?cap)) ),
+  Method_Arity(?m, 0), Method_DeclaringType(?m, ?declaring),
+  basic.SubtypeOf(?class, ?declaring), isClassType(?class), ApplicationClass(?class).
+
+EntryPoint("mybatis", ?run) :- _MyBatis_ReadRun(_, _, _, _, ?run).
+EntryPoint("mybatis", ?run) :-
+  _MyBatis_Set(?d, ?cap), _MyBatis_Class(?d, ?class),
+  Method_SimpleName(?m, cat("set", ?cap)), Method_Arity(?m, 1), !Method_Modifier("static", ?m),
+  MethodRunOn(?m, ?class, ?run).
+
+// An accessor's declared return type: its generic signature, or its erased type. A bridge has no
+// Signature attribute (javac emits one when a public class inherits a public method from a non-public
+// superclass, as MyBatis Generator's Criteria does from GeneratedCriteria): it forwards to the method
+// of its name and descriptor in a supertype, whose declared type is the one.
+.decl _MyBatis_BridgeTarget(?bridge:Method, ?target:Method)
+_MyBatis_BridgeTarget(?bridge, ?target) :-
+  Method_Modifier("bridge", ?bridge), !Method_SignatureReturn(?bridge, _),
+  Method_DeclaringType(?bridge, ?class), ApplicationClass(?class), Method_SimpleName(?bridge, ?name), Method_Descriptor(?bridge, ?desc),
+  basic.SubtypeOf(?class, ?super), ?super != ?class,
+  Method_DeclaringType(?target, ?super), Method_SimpleName(?target, ?name), Method_Descriptor(?target, ?desc),
+  !Method_Modifier("bridge", ?target).
+.decl _MyBatis_ReturnDeclared(?method:Method, ?declared:symbol)
+_MyBatis_ReturnDeclared(?m, ?d) :- _MyBatis_ReadRun(_, _, _, _, ?m), Method_SignatureReturn(?m, ?d).
+_MyBatis_ReturnDeclared(?m, ?d) :- _MyBatis_BridgeTarget(?m, ?t), Method_SignatureReturn(?t, ?d).
+_MyBatis_ReturnDeclared(?m, ?d) :-
+  _MyBatis_ReadRun(_, _, _, _, ?m), !Method_SignatureReturn(?m, _),
+  !_MyBatis_HasBridgeDeclared(?m), Method_ReturnType(?m, ?d).
+.decl _MyBatis_HasBridgeDeclared(?m:Method)
+_MyBatis_HasBridgeDeclared(?m) :- _MyBatis_BridgeTarget(?m, ?t), Method_SignatureReturn(?t, _).
+
+// A property's declared type: its getter's (or call's) declared return type, or, for a class with no
+// getter of that name, its field's.
+.decl _MyBatis_ValueDeclared(?declared:symbol, ?name:symbol, ?call:number, ?result:symbol)
+_MyBatis_ValueDeclared(?d, ?name, ?call, ?r) :- _MyBatis_ReadRun(?d, ?name, ?call, _, ?run), _MyBatis_ReturnDeclared(?run, ?r).
+_MyBatis_ValueDeclared(?d, ?name, 0, ?r) :-
+  _MyBatis_Read(?d, ?name, ?cap, 0), _MyBatis_Class(?d, ?class), !_MyBatis_HasGetter(?class, ?cap),
+  basic.SubtypeOf(?class, ?declaring), Field_DeclaringType(?field, ?declaring), Field_SimpleName(?field, ?name),
+  ( Field_SignatureType(?field, ?r) ; !Field_SignatureType(?field, _), Field_Type(?field, ?r) ).
+
+_MyBatis_PathDeclared(?sf, ?sn, ?f, ?n, ?path, ?source, 0, ?r) :-
+  _MyBatis_PathRoot(?sf, ?sn, ?f, ?n, ?path, ?source, ?d),
+  MyBatisPathSegment(?path, 0, ?name, _, ?call, _),
+  _MyBatis_ValueDeclared(?d, ?name, ?call, ?r).
+_MyBatis_PathDeclared(?sf, ?sn, ?f, ?n, ?path, ?source, ?i + 1, ?r) :-
+  _MyBatis_PathDeclared(?sf, ?sn, ?f, ?n, ?path, ?source, ?i, ?d),
+  MyBatisPathSegment(?path, ?i + 1, ?name, _, ?call, _),
+  _MyBatis_ValueDeclared(?d, ?name, ?call, ?r).
+
+// --- <foreach> items: the declared element type of the collection ---
+// MyBatis iterates the collection's value reflectively (an array's elements; an Iterable's, through
+// iterator()); its elements are of the collection's declared element type: the type argument the
+// declared type gives Iterable, or an array's component type. A collection whose declared type gives
+// no element type (a raw List, an Object property, an outer item) binds no item type here.
+.decl _MyBatis_CollectionDeclared(?sf:symbol, ?sn:symbol, ?ff:symbol, ?fn:symbol, ?declared:symbol)
+_MyBatis_CollectionDeclared(?sf, ?sn, ?ff, ?fn, ?d) :-
+  _MyBatis_PathDeclared(?sf, ?sn, ?ff, ?fn, ?path, "collection", ?i, ?d),
+  MyBatisPathSegment(?path, ?i, _, _, _, 1),
+  XMLNode(?ff, ?fn, _, _, _, "foreach").
+
+// What ?raw passes for Iterable's type argument: one of its own type variables or a type.
+.decl _MyBatis_IterableArgument(?raw:ReferenceType, ?argument:symbol)
+_MyBatis_IterableArgument("java.lang.Iterable", ?var) :- TypeParameter(?var, "java.lang.Iterable", 0, _).
+_MyBatis_IterableArgument(?raw, ?argument) :-
+  ( DirectSuperclass(?raw, ?mid) ; DirectSuperinterface(?raw, ?mid) ),
+  _MyBatis_IterableArgument(?mid, ?var),
+  TypeParameter(?var, ?mid, ?position, _),
+  Class_SignatureSupertype(?raw, ?mid, ?st), ParameterizedType_Argument(?st, ?position, ?argument).
+_MyBatis_IterableArgument(?raw, ?argument) :-
+  ( DirectSuperclass(?raw, ?mid) ; DirectSuperinterface(?raw, ?mid) ),
+  _MyBatis_IterableArgument(?mid, ?argument),
+  !TypeParameter(?argument, ?mid, _, _).
+
+.decl _MyBatis_ElementArgument(?declared:symbol, ?argument:symbol)
+_MyBatis_ElementArgument(?d, ?a) :-
+  _MyBatis_CollectionDeclared(_, _, _, _, ?d),
+  ParameterizedType(?d, ?raw), _MyBatis_IterableArgument(?raw, ?var),
+  TypeParameter(?var, ?raw, ?position, _), ParameterizedType_Argument(?d, ?position, ?a).
+_MyBatis_ElementArgument(?d, ?a) :-
+  _MyBatis_CollectionDeclared(_, _, _, _, ?d),
+  isReferenceType(?d), _MyBatis_IterableArgument(?d, ?a), !TypeParameter(?a, _, _, _).
+_MyBatis_ElementArgument(?d, ?c) :-
+  _MyBatis_CollectionDeclared(_, _, _, _, ?d), isArrayType(?d), ComponentType(?d, ?c).
+_MyBatis_ElementArgument(?d, ?c) :-
+  _MyBatis_CollectionDeclared(_, _, _, _, ?d), GenericArrayType(?d, ?c).
+.decl _MyBatis_ElementDeclared(?declared:symbol, ?element:symbol)
+_MyBatis_ElementDeclared(?d, ?a) :- _MyBatis_ElementArgument(?d, ?a), !WildcardType(?a, _, _).
+_MyBatis_ElementDeclared(?d, ?b) :- _MyBatis_ElementArgument(?d, ?a), WildcardType(?a, "extends", ?b).
+
+.decl _MyBatis_ItemDeclared(?sf:symbol, ?sn:symbol, ?ff:symbol, ?fn:symbol, ?declared:symbol)
+_MyBatis_ItemDeclared(?sf, ?sn, ?ff, ?fn, ?e) :-
+  _MyBatis_CollectionDeclared(?sf, ?sn, ?ff, ?fn, ?d), _MyBatis_ElementDeclared(?d, ?e).
+
+#undef MAPPER_SCAN
