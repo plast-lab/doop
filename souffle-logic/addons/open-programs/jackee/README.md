@@ -41,6 +41,9 @@ Written results (`SerializedResult`: response bodies, returned entities) are als
 runs the getters of the objects that actually reach the result, and of what those getters return, walking library
 containers through their contents. A declared `Object` binds no class by type.
 
+Spring Boot auto-configuration (`spring-boot`): the `AutoConfiguration.imports` / `spring.factories` lists, minus
+exclusions, filtered by `@ConditionalOnClass`/`@ConditionalOnMissingClass`; other conditions are kept (not evaluated).
+
 Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions,
 service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.
