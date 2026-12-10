@@ -37,15 +37,17 @@ MockSiteMethodKind(?m, "root") :-
 .output MockSiteReason
 
 MockSiteReason(?t, "entry-receiver") :-
-  MockSiteMethodKind(?m, "entry"), !Method_Modifier("static", ?m), Method_DeclaringType(?m, ?t).
+  MockSiteMethodKind(?m, "entry"), !Method_Modifier("static", ?m), Method_DeclaringType(?m, ?t),
+  ThisVar(?m, ?this), !NoMockSeedVar(?this).
 MockSiteReason(?t, "root-receiver") :-
-  MockSiteMethodKind(?m, "root"), !Method_Modifier("static", ?m), Method_DeclaringType(?m, ?t).
+  MockSiteMethodKind(?m, "root"), !Method_Modifier("static", ?m), Method_DeclaringType(?m, ?t),
+  ThisVar(?m, ?this), !NoMockSeedVar(?this).
 MockSiteReason(?t, ?r) :-
   MockSiteMethodKind(?m, ?k),
-  FormalParam(_, ?m, ?f), Var_Type(?f, ?t), isReferenceType(?t),
+  FormalParam(_, ?m, ?f), !NoMockSeedVar(?f), Var_Type(?f, ?t), isReferenceType(?t),
   ( (?k = "entry", ?r = "entry-param") ; (?k = "root", ?r = "root-param") ;
     (?k = "ctor-app", ?r = "ctor-app-param") ; (?k = "ctor-lib", ?r = "ctor-lib-param") ).
-MockSiteReason(?t, "inheriting-receiver") :- InheritingRootReceiver(_, ?t).
+MockSiteReason(?t, "inheriting-receiver") :- InheritingRootReceiver(?m, ?t), ThisVar(?m, ?this), !NoMockSeedVar(?this).
 MockSiteReason(?t, "field") :- InstanceFieldInClass(_, ?t, _), isReferenceType(?t).
 MockSiteReason(?t, "static-field") :- StaticFieldInClass(_, ?t, _), isReferenceType(?t).
 MockSiteReason(?t, "array-element") :-

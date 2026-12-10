@@ -68,6 +68,8 @@ mainAnalysis.ReachableContext(?ctx, ?method) :-
 SeedType(?type) :-
   MockSiteMethod(?method),
   !Method_Modifier("static", ?method),
+  ThisVar(?method, ?this),
+  !NoMockSeedVar(?this),     // a precision layer gives the receiver its objects: no mock of the class
   Method_DeclaringType(?method, ?type).
 SeedType(?type) :-
   MockSiteMethod(?method),
@@ -417,7 +419,7 @@ InheritingRootReceiver(?method, ?class) :-
   Method_Descriptor(?method, ?descriptor),
   basic.MethodLookup(?name, ?descriptor, ?class, ?method).
 
-SeedType(?class) :- InheritingRootReceiver(_, ?class).
+SeedType(?class) :- InheritingRootReceiver(?method, ?class), ThisVar(?method, ?this), !NoMockSeedVar(?this).
 
 mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?this) :-
   InheritingRootReceiver(?method, ?class),
