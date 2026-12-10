@@ -10,9 +10,9 @@
 
 // Sources: the objects the container builds from the HTTP request. A type source
 // marks every value of the type or a subtype and places a stand-in at every entry
-// position (formals of reachable methods, fields, results of body-less calls), so
-// the request reaching doGet/doFilter as a formal is tainted, and so is every
-// getter result on it whose declared target has no body in the analysed code.
+// position (formals of reachable methods, fields and results of body-less calls
+// returning that type). Getter results of other types (String, Cookie[], Map, ...)
+// are propagated by the accessor transfers below.
 
 // HttpServletRequest and the request wrappers are subtypes.
 TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.ServletRequest", ?type).
@@ -27,33 +27,129 @@ TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.http.Co
 TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.http.Part", ?type).
 
 // The request body reader. BufferedReader is too common for a type source, so the
-// call result is the source; it fires where the call resolves to a container
-// implementation (override expansion is the addon's default).
+// call result is also a return source for runs with type mocks disabled.
 TaintSourceReturn("jakarta-servlet", ?method) :-
   JakartaOrJavaxMethod("servlet.ServletRequest", "java.io.BufferedReader getReader()", ?method).
+
+// Transfers: tainted request, cookie and multipart objects taint what their
+// untrusted-input getters return. Server-side accessors (getAttribute, getSession,
+// getServletContext, getContextPath) are excluded.
+.decl JakartaServlet_TaintGetterSignature(?suffix:symbol, ?signature:symbol)
+
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.lang.String getParameter(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.lang.String[] getParameterValues(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.util.Enumeration getParameterNames()").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.util.Map getParameterMap()").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.lang.String getContentType()").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.lang.String getCharacterEncoding()").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.lang.String getServerName()").
+JakartaServlet_TaintGetterSignature("servlet.ServletRequest", "java.io.BufferedReader getReader()").
+
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getHeader(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.util.Enumeration getHeaders(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.util.Enumeration getHeaderNames()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getQueryString()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getPathInfo()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getPathTranslated()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getRequestURI()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.StringBuffer getRequestURL()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getServletPath()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getRemoteUser()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.lang.String getRequestedSessionId()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.util.Collection getParts()").
+JakartaServlet_TaintGetterSignature("servlet.http.HttpServletRequest", "java.util.Map getTrailerFields()").
+
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.lang.String getName()").
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.lang.String getValue()").
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.lang.String getComment()").
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.lang.String getDomain()").
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.lang.String getPath()").
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.lang.String getAttribute(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.http.Cookie", "java.util.Map getAttributes()").
+
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.io.InputStream getInputStream()").
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.lang.String getName()").
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.lang.String getSubmittedFileName()").
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.lang.String getContentType()").
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.lang.String getHeader(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.util.Collection getHeaders(java.lang.String)").
+JakartaServlet_TaintGetterSignature("servlet.http.Part", "java.util.Collection getHeaderNames()").
+
+.decl JakartaServlet_TaintGetter(?method:Method)
+JakartaServlet_TaintGetter(?method) :-
+  JakartaServlet_TaintGetterSignature(?suffix, ?signature),
+  JakartaOrJavaxMethod(?suffix, ?signature, ?method).
+JakartaServlet_TaintGetter("<jakarta.servlet.ServletRequest: jakarta.servlet.ServletInputStream getInputStream()>").
+JakartaServlet_TaintGetter("<javax.servlet.ServletRequest: javax.servlet.ServletInputStream getInputStream()>").
+JakartaServlet_TaintGetter("<jakarta.servlet.http.HttpServletRequest: jakarta.servlet.http.Cookie[] getCookies()>").
+JakartaServlet_TaintGetter("<javax.servlet.http.HttpServletRequest: javax.servlet.http.Cookie[] getCookies()>").
+JakartaServlet_TaintGetter("<jakarta.servlet.http.HttpServletRequest: jakarta.servlet.http.Part getPart(java.lang.String)>").
+JakartaServlet_TaintGetter("<javax.servlet.http.HttpServletRequest: javax.servlet.http.Part getPart(java.lang.String)>").
+
+// Uses *Mock so transfers fire on interface stand-ins; scoped override expansion
+// can be dropped once core.dl expands TaintTransfer* over MethodOverridesOther.
+TaintTransferBaseToReturnMock(?method) :- JakartaServlet_TaintGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  JakartaServlet_TaintGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
+
+// ServletInputStream.readLine fills the caller-supplied byte array from the request stream.
+.decl JakartaServlet_ReadLineMethod(?method:Method)
+JakartaServlet_ReadLineMethod(?method) :-
+  JakartaOrJavaxMethod("servlet.ServletInputStream", "int readLine(byte[],int,int)", ?method).
+
+TaintTransferBaseToActualParam(?method) :- JakartaServlet_ReadLineMethod(?method).
+TaintTransferBaseToActualParam(?override) :-
+  JakartaServlet_ReadLineMethod(?method),
+  basic.MethodOverridesOther(?override, ?method).
+
+// URL rewriting preserves taint on URLs passed on to sendRedirect or links.
+.decl JakartaServlet_UrlRewriteMethod(?method:Method)
+JakartaServlet_UrlRewriteMethod(?method) :-
+  JakartaOrJavaxMethod("servlet.http.HttpServletResponse", "java.lang.String encodeURL(java.lang.String)", ?method).
+JakartaServlet_UrlRewriteMethod(?method) :-
+  JakartaOrJavaxMethod("servlet.http.HttpServletResponse", "java.lang.String encodeRedirectURL(java.lang.String)", ?method).
+
+TaintTransferActualParamToReturnMock(?method) :- JakartaServlet_UrlRewriteMethod(?method).
+TaintTransferActualParamToReturnMock(?override) :-
+  JakartaServlet_UrlRewriteMethod(?method),
+  basic.MethodOverridesOther(?override, ?method).
 
 // Sinks: actual parameters of servlet API calls where request-controlled data is a
 // vulnerability. ?signature is the method without its declaring type and must not
 // name a namespaced type (those sinks are written out below).
-//   - sendRedirect: open redirect;
-//   - setHeader / addHeader and the Cookie constructor: response splitting and
-//     header injection (name and value);
-//   - getRealPath / getResource / getResourceAsStream: path traversal.
+//   - sendRedirect (Servlet 3-6.1 overloads): open redirect;
+//   - setHeader / addHeader / setIntHeader / addIntHeader / setDateHeader /
+//     addDateHeader and Cookie constructors / setters: response splitting and
+//     header or cookie injection (addCookie(Cookie) is excluded so deleting a
+//     request cookie via maxAge = 0 does not cause false positives);
+//   - getRealPath / getResource / getResourceAsStream / Part.write: path traversal.
 // Response body writers (ServletResponse.getWriter / getOutputStream) are the
 // generic java.io sinks of the information-flow profiles and are not repeated here.
 .decl JakartaServlet_TaintSinkSignature(?suffix:symbol, ?signature:symbol, ?index:number)
 
 JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void sendRedirect(java.lang.String)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void sendRedirect(java.lang.String,boolean)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void sendRedirect(java.lang.String,int)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void sendRedirect(java.lang.String,int,boolean)", 0).
 JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void setHeader(java.lang.String,java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void setHeader(java.lang.String,java.lang.String)", 1).
 JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void addHeader(java.lang.String,java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void addHeader(java.lang.String,java.lang.String)", 1).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void setIntHeader(java.lang.String,int)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void addIntHeader(java.lang.String,int)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void setDateHeader(java.lang.String,long)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void addDateHeader(java.lang.String,long)", 0).
 JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void <init>(java.lang.String,java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void <init>(java.lang.String,java.lang.String)", 1).
+JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void setValue(java.lang.String)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void setAttribute(java.lang.String,java.lang.String)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void setAttribute(java.lang.String,java.lang.String)", 1).
 JakartaServlet_TaintSinkSignature("servlet.ServletRequest", "java.lang.String getRealPath(java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.lang.String getRealPath(java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.net.URL getResource(java.lang.String)", 0).
 JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.io.InputStream getResourceAsStream(java.lang.String)", 0).
+JakartaServlet_TaintSinkSignature("servlet.http.Part", "void write(java.lang.String)", 0).
 
 TaintSinkActualParam("jakarta-servlet", ?index, ?method) :-
   JakartaServlet_TaintSinkSignature(?suffix, ?signature, ?index),

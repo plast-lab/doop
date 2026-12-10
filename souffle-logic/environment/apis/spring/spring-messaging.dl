@@ -71,6 +71,7 @@ SpringMessaging_ProvidedArgumentType("org.springframework.kafka.support.Acknowle
 SpringMessaging_ProvidedArgumentType("org.apache.kafka.clients.consumer.Consumer").
 SpringMessaging_ProvidedArgumentType("com.rabbitmq.client.Channel").
 SpringMessaging_ProvidedArgumentType("java.security.Principal").
+SpringMessaging_ProvidedArgumentType("java.lang.Throwable").
 
 
 

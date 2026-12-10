@@ -12,6 +12,7 @@
 // and TemplateAwareExpressionParser automatically.
 TaintSinkActualParam("spring", 0, "<org.springframework.expression.ExpressionParser: org.springframework.expression.Expression parseExpression(java.lang.String)>").
 TaintSinkActualParam("spring", 0, "<org.springframework.expression.ExpressionParser: org.springframework.expression.Expression parseExpression(java.lang.String,org.springframework.expression.ParserContext)>").
+TaintSinkActualParam("spring", 0, "<org.springframework.expression.spel.standard.SpelExpressionParser: org.springframework.expression.spel.standard.SpelExpression parseRaw(java.lang.String)>").
 
 // SQL injection on Spring JDBC interfaces: every query/update/execute/batchUpdate
 // method on JdbcOperations and NamedParameterJdbcOperations whose parameter 0 is
@@ -43,3 +44,8 @@ TaintSinkActualParam("spring", 0, ?method) :-
   ( ?type = "java.lang.String" ; ?type = "java.lang.String[]" ).
 
 TaintSinkActualParam("spring", 0, "<org.springframework.jdbc.core.simple.JdbcClient: org.springframework.jdbc.core.simple.JdbcClient$StatementSpec sql(java.lang.String)>").
+TaintSinkActualParam("spring", 0, "<org.springframework.jdbc.object.RdbmsOperation: void setSql(java.lang.String)>").
+TaintSinkActualParam("spring", 0, "<org.springframework.r2dbc.core.DatabaseClient: org.springframework.r2dbc.core.DatabaseClient$GenericExecuteSpec sql(java.lang.String)>").
+
+// JDBC URL injection on Spring's driver-based DataSource implementations.
+TaintSinkActualParam("spring", 0, "<org.springframework.jdbc.datasource.AbstractDriverBasedDataSource: void setUrl(java.lang.String)>").

@@ -68,6 +68,27 @@ TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
 // and parameters of the opening HTTP request.
 TaintSourceType("jakarta-websocket", ?type) :- JakartaOrJavaxName("websocket.server.HandshakeRequest", ?type).
 
+// Transfers: tainted HandshakeRequest taints its untrusted-input getters.
+// getHttpSession and getUserPrincipal are excluded.
+.decl JakartaWebSocket_HandshakeGetterSignature(?signature:symbol)
+
+JakartaWebSocket_HandshakeGetterSignature("java.util.Map getHeaders()").
+JakartaWebSocket_HandshakeGetterSignature("java.net.URI getRequestURI()").
+JakartaWebSocket_HandshakeGetterSignature("java.util.Map getParameterMap()").
+JakartaWebSocket_HandshakeGetterSignature("java.lang.String getQueryString()").
+
+.decl JakartaWebSocket_HandshakeGetter(?method:Method)
+JakartaWebSocket_HandshakeGetter(?method) :-
+  JakartaWebSocket_HandshakeGetterSignature(?signature),
+  JakartaOrJavaxMethod("websocket.server.HandshakeRequest", ?signature, ?method).
+
+// Uses *Mock so transfers fire on interface stand-ins; scoped override expansion
+// can be dropped once core.dl expands TaintTransfer* over MethodOverridesOther.
+TaintTransferBaseToReturnMock(?method) :- JakartaWebSocket_HandshakeGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  JakartaWebSocket_HandshakeGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
+
 // The request-derived Session getters. Session itself is not a type source: it is
 // also the handle for sending, so tainting it would taint every value derived from
 // it (remote endpoints, ids, user properties).

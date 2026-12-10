@@ -53,13 +53,15 @@ TaintSourceFormalParam("spring-messaging", ?index, ?run) :-
 // stand-in at a Message, ConsumerRecord or JMS message formal has no fields and
 // no concrete class, so without these the payload and headers would stay clean.
 // No type source for Message: application code builds outgoing messages too.
-TaintTransferBaseToReturn("<org.springframework.messaging.Message: java.lang.Object getPayload()>").
-TaintTransferBaseToReturn("<org.springframework.messaging.Message: org.springframework.messaging.MessageHeaders getHeaders()>").
-TaintTransferBaseToReturn("<org.springframework.amqp.core.Message: byte[] getBody()>").
-TaintTransferBaseToReturn("<org.springframework.amqp.core.Message: org.springframework.amqp.core.MessageProperties getMessageProperties()>").
-TaintTransferBaseToReturn("<org.apache.kafka.clients.consumer.ConsumerRecord: java.lang.Object key()>").
-TaintTransferBaseToReturn("<org.apache.kafka.clients.consumer.ConsumerRecord: java.lang.Object value()>").
-TaintTransferBaseToReturn("<org.apache.kafka.clients.consumer.ConsumerRecord: org.apache.kafka.common.header.Headers headers()>").
+.decl SpringMessaging_MessageGetter(?method:Method)
+
+SpringMessaging_MessageGetter("<org.springframework.messaging.Message: java.lang.Object getPayload()>").
+SpringMessaging_MessageGetter("<org.springframework.messaging.Message: org.springframework.messaging.MessageHeaders getHeaders()>").
+SpringMessaging_MessageGetter("<org.springframework.amqp.core.Message: byte[] getBody()>").
+SpringMessaging_MessageGetter("<org.springframework.amqp.core.Message: org.springframework.amqp.core.MessageProperties getMessageProperties()>").
+SpringMessaging_MessageGetter("<org.apache.kafka.clients.consumer.ConsumerRecord: java.lang.Object key()>").
+SpringMessaging_MessageGetter("<org.apache.kafka.clients.consumer.ConsumerRecord: java.lang.Object value()>").
+SpringMessaging_MessageGetter("<org.apache.kafka.clients.consumer.ConsumerRecord: org.apache.kafka.common.header.Headers headers()>").
 
 // JMS message accessors, in both namespaces.
 .decl SpringMessaging_JmsAccessor(?suffix:symbol, ?signature:symbol)
@@ -72,9 +74,16 @@ SpringMessaging_JmsAccessor("jms.Message", "java.lang.Object getBody(java.lang.C
 SpringMessaging_JmsAccessor("jms.Message", "java.lang.String getStringProperty(java.lang.String)").
 SpringMessaging_JmsAccessor("jms.Message", "java.lang.Object getObjectProperty(java.lang.String)").
 
-TaintTransferBaseToReturn(?method) :-
+SpringMessaging_MessageGetter(?method) :-
   SpringMessaging_JmsAccessor(?suffix, ?signature),
   JakartaOrJavaxMethod(?suffix, ?signature, ?method).
+
+// Uses *Mock so transfers fire on interface stand-ins and phantom classes; scoped
+// override expansion can be dropped once core.dl expands TaintTransfer*.
+TaintTransferBaseToReturnMock(?method) :- SpringMessaging_MessageGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  SpringMessaging_MessageGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
 
 // Sinks: the destination a message is sent to (topic, exchange and routing key,
 // queue name, STOMP destination and user). Request-controlled destinations let a
@@ -84,20 +93,20 @@ TaintTransferBaseToReturn(?method) :-
 // destination first; the patterns are also recorded for the addon's diagnostics.
 .decl SpringMessaging_DestinationSinkPattern(?index:number, ?pattern:symbol)
 
-// Spring Messaging templates: (D destination, Message|Object payload, ...), the erased
-// destination being Object. The payload-first overloads take a MessagePostProcessor
-// second and are excluded.
-SpringMessaging_DestinationSinkPattern(0, "<org.springframework.messaging.core.(AbstractMessageSendingTemplate|AbstractMessagingTemplate): .* (send|convertAndSend|sendAndReceive|convertSendAndReceive)[(]java.lang.Object,(java.lang.Object|org.springframework.messaging.Message)[,)].*>").
+// Spring Messaging templates and interfaces: (D destination, Message|Object payload, ...),
+// the erased destination being Object. The payload-first overloads take a Map or
+// MessagePostProcessor second and are excluded.
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.messaging.core.(MessageSendingOperations|MessageRequestReplyOperations|AbstractMessageSendingTemplate|AbstractMessagingTemplate): .* (send|convertAndSend|sendAndReceive|convertSendAndReceive)[(]java.lang.Object,(java.lang.Object|org.springframework.messaging.Message)[,)].*>").
 // STOMP: (String user, String destination, Object payload, ...).
-SpringMessaging_DestinationSinkPattern(0, "<org.springframework.messaging.simp.SimpMessagingTemplate: void convertAndSendToUser[(]java.lang.String,java.lang.String,.*>").
-SpringMessaging_DestinationSinkPattern(1, "<org.springframework.messaging.simp.SimpMessagingTemplate: void convertAndSendToUser[(]java.lang.String,java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.messaging.simp.(SimpMessageSendingOperations|SimpMessagingTemplate): void convertAndSendToUser[(]java.lang.String,java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(1, "<org.springframework.messaging.simp.(SimpMessageSendingOperations|SimpMessagingTemplate): void convertAndSendToUser[(]java.lang.String,java.lang.String,.*>").
 // RabbitMQ: (String routingKey, ...) or (String exchange, String routingKey, ...).
-SpringMessaging_DestinationSinkPattern(0, "<org.springframework.amqp.rabbit.core.RabbitTemplate: .* (send|convertAndSend|convertSendAndReceive)[(]java.lang.String,.*>").
-SpringMessaging_DestinationSinkPattern(1, "<org.springframework.amqp.rabbit.core.RabbitTemplate: .* (send|convertAndSend|convertSendAndReceive)[(]java.lang.String,java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.amqp.(core.AmqpTemplate|rabbit.core.RabbitTemplate): .* (send|convertAndSend|convertSendAndReceive)[(]java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(1, "<org.springframework.amqp.(core.AmqpTemplate|rabbit.core.RabbitTemplate): .* (send|convertAndSend|convertSendAndReceive)[(]java.lang.String,java.lang.String,.*>").
 // JMS: (String destinationName, ...).
-SpringMessaging_DestinationSinkPattern(0, "<org.springframework.jms.core.JmsTemplate: .* (send|convertAndSend)[(]java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.jms.core.(JmsOperations|JmsTemplate): .* (send|convertAndSend)[(]java.lang.String,.*>").
 // Kafka: (String topic, ...).
-SpringMessaging_DestinationSinkPattern(0, "<org.springframework.kafka.core.KafkaTemplate: .* send[(]java.lang.String,.*>").
+SpringMessaging_DestinationSinkPattern(0, "<org.springframework.kafka.core.(KafkaOperations|KafkaTemplate): .* send[(]java.lang.String,.*>").
 
 TaintPattern("TaintSinkActualParamPattern", ?pattern) :- SpringMessaging_DestinationSinkPattern(_, ?pattern).
 

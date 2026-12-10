@@ -29,14 +29,30 @@ TaintSourceFormalParam("spring-security", ?index, ?run) :-
 // Transfers: a tainted Authentication taints what its accessors return. The stand-in
 // at an Authentication formal has no concrete class, so without these the principal
 // and credentials would stay clean. getName comes from Principal.
-TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getPrincipal()>").
-TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getCredentials()>").
-TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getDetails()>").
-TaintTransferBaseToReturn("<java.security.Principal: java.lang.String getName()>").
+.decl SpringSecurity_AuthGetter(?method:Method)
+
+SpringSecurity_AuthGetter("<org.springframework.security.core.Authentication: java.lang.Object getPrincipal()>").
+SpringSecurity_AuthGetter("<org.springframework.security.core.Authentication: java.lang.Object getCredentials()>").
+SpringSecurity_AuthGetter("<org.springframework.security.core.Authentication: java.lang.Object getDetails()>").
+SpringSecurity_AuthGetter("<java.security.Principal: java.lang.String getName()>").
+
+// Uses *Mock so transfers fire on interface stand-ins; scoped override expansion
+// can be dropped once core.dl expands TaintTransfer* over MethodOverridesOther.
+TaintTransferBaseToReturnMock(?method) :- SpringSecurity_AuthGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  SpringSecurity_AuthGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
 
 // Sanitizer: a password hash carries no injectable content, so storing or comparing
-// it is not a leak of the raw password.
-TaintSanitizer("<org.springframework.security.crypto.password.PasswordEncoder: java.lang.String encode(java.lang.CharSequence)>").
+// it is not a leak of the raw password. Scoped override expansion covers concrete
+// encoders (BCryptPasswordEncoder, ...) until core.dl expands TaintSanitizer.
+.decl SpringSecurity_PasswordEncoderEncode(?method:Method)
+SpringSecurity_PasswordEncoderEncode("<org.springframework.security.crypto.password.PasswordEncoder: java.lang.String encode(java.lang.CharSequence)>").
+
+TaintSanitizer(?method) :- SpringSecurity_PasswordEncoderEncode(?method).
+TaintSanitizer(?override) :-
+  SpringSecurity_PasswordEncoderEncode(?method),
+  basic.MethodOverridesOther(?override, ?method).
 
 // Sinks: the URL a redirect strategy sends the client to (open redirect), as used by
 // success, failure, logout and entry-point handlers. The servlet parameter types are

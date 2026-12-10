@@ -61,6 +61,11 @@ SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.ServletResp
 SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.http.HttpSession", ?type).
 SpringWeb_ProvidedArgumentType(?type) :- JakartaOrJavaxName("servlet.http.PushBuilder", ?type).
 SpringWeb_ProvidedArgumentType("org.springframework.web.context.request.WebRequest").
+SpringWeb_ProvidedArgumentType("org.springframework.web.multipart.MultipartRequest").
+SpringWeb_ProvidedArgumentType("org.springframework.web.server.ServerWebExchange").
+SpringWeb_ProvidedArgumentType("org.springframework.http.server.reactive.ServerHttpRequest").
+SpringWeb_ProvidedArgumentType("org.springframework.http.server.reactive.ServerHttpResponse").
+SpringWeb_ProvidedArgumentType("org.springframework.web.server.WebSession").
 SpringWeb_ProvidedArgumentType("org.springframework.http.HttpMethod").
 SpringWeb_ProvidedArgumentType("java.io.OutputStream").
 SpringWeb_ProvidedArgumentType("java.io.Writer").
@@ -205,12 +210,16 @@ EntryPoint("spring-web", ?run) :- SpringWeb_HandlerMethod(_, ?run).
 
 // Spring: @ExceptionHandler, @InitBinder and @ModelAttribute methods on controllers
 // and @ControllerAdvice classes.
-EntryPoint("spring-web", ?run) :-
+.decl SpringWeb_AdviceMethod(?method:Method, ?run:Method)
+
+SpringWeb_AdviceMethod(?method, ?run) :-
   ( SpringWeb_Controller(?class) ; SpringWeb_Advice(?class) ),
   SpringWeb_Annotation("advice-method", ?ann),
   MethodCarries(?method, ?ann),
   !Method_Modifier("static", ?method),
   MethodRunOn(?method, ?class, ?run).
+
+EntryPoint("spring-web", ?run) :- SpringWeb_AdviceMethod(_, ?run).
 
 
 // Spring: structural web callbacks on concrete application classes.

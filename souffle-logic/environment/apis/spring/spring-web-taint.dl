@@ -22,9 +22,26 @@ SpringWeb_HandlerFormal(?index, ?run, ?param) :-
   SpringWeb_HandlerMethod(?method, ?run),
   FormalParam(?index, ?method, ?param).
 
-// Formals carrying a request-binding annotation.
+// Formals carrying a request-binding annotation on handler or advice methods
+// (@ModelAttribute, @InitBinder, @ExceptionHandler). Unannotated advice formals
+// (WebDataBinder, Throwable, HandlerMethod) are excluded so they stay clean.
 TaintSourceFormalParam("spring-web", ?index, ?run) :-
   SpringWeb_HandlerFormal(?index, ?run, ?param),
+  SpringWeb_Annotation("request-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+.decl SpringWeb_AdviceFormal(?index:number, ?run:Method, ?param:Var)
+
+SpringWeb_AdviceFormal(?index, ?run, ?param) :-
+  SpringWeb_AdviceMethod(_, ?run),
+  FormalParam(?index, ?run, ?param).
+
+SpringWeb_AdviceFormal(?index, ?run, ?param) :-
+  SpringWeb_AdviceMethod(?method, ?run),
+  FormalParam(?index, ?method, ?param).
+
+TaintSourceFormalParam("spring-web", ?index, ?run) :-
+  SpringWeb_AdviceFormal(?index, ?run, ?param),
   SpringWeb_Annotation("request-param", ?ann),
   ParamCarries(?param, ?ann).
 
@@ -56,18 +73,85 @@ TaintSourceFormalParam("spring-web", ?index, ?run) :-
 // request and exchange.
 TaintSourceType("spring-web", "org.springframework.web.context.request.WebRequest").
 TaintSourceType("spring-web", "org.springframework.web.multipart.MultipartFile").
+TaintSourceType("spring-web", "org.springframework.web.multipart.MultipartRequest").
 TaintSourceType("spring-web", "org.springframework.http.server.reactive.ServerHttpRequest").
 TaintSourceType("spring-web", "org.springframework.web.server.ServerWebExchange").
 
+// Transfers: tainted Spring request, multipart, HttpEntity and header objects taint
+// what their untrusted-input getters return. Server-side accessors on ServerWebExchange
+// (getResponse, getSession, getApplicationContext, getAttributes) are excluded.
+.decl SpringWeb_TaintGetter(?method:Method)
+
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.lang.String getHeader(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.lang.String[] getHeaderValues(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.util.Iterator getHeaderNames()>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.lang.String getParameter(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.lang.String[] getParameterValues(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.util.Iterator getParameterNames()>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.util.Map getParameterMap()>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.lang.String getRemoteUser()>").
+SpringWeb_TaintGetter("<org.springframework.web.context.request.WebRequest: java.lang.String getDescription(boolean)>").
+
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartFile: java.lang.String getName()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartFile: java.lang.String getOriginalFilename()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartFile: java.lang.String getContentType()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartFile: byte[] getBytes()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartFile: java.io.InputStream getInputStream()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartFile: org.springframework.core.io.Resource getResource()>").
+
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartRequest: java.util.Iterator getFileNames()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartRequest: org.springframework.web.multipart.MultipartFile getFile(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartRequest: java.util.List getFiles(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartRequest: java.util.Map getFileMap()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartRequest: org.springframework.util.MultiValueMap getMultiFileMap()>").
+SpringWeb_TaintGetter("<org.springframework.web.multipart.MultipartRequest: java.lang.String getMultipartContentType(java.lang.String)>").
+
+SpringWeb_TaintGetter("<org.springframework.http.HttpEntity: java.lang.Object getBody()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpEntity: org.springframework.http.HttpHeaders getHeaders()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpMessage: org.springframework.http.HttpHeaders getHeaders()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpRequest: java.net.URI getURI()>").
+SpringWeb_TaintGetter("<org.springframework.http.ReactiveHttpInputMessage: reactor.core.publisher.Flux getBody()>").
+
+SpringWeb_TaintGetter("<org.springframework.http.server.reactive.ServerHttpRequest: org.springframework.http.server.RequestPath getPath()>").
+SpringWeb_TaintGetter("<org.springframework.http.server.reactive.ServerHttpRequest: org.springframework.util.MultiValueMap getQueryParams()>").
+SpringWeb_TaintGetter("<org.springframework.http.server.reactive.ServerHttpRequest: org.springframework.util.MultiValueMap getCookies()>").
+SpringWeb_TaintGetter("<org.springframework.web.server.ServerWebExchange: org.springframework.http.server.reactive.ServerHttpRequest getRequest()>").
+SpringWeb_TaintGetter("<org.springframework.web.server.ServerWebExchange: reactor.core.publisher.Mono getFormData()>").
+SpringWeb_TaintGetter("<org.springframework.web.server.ServerWebExchange: reactor.core.publisher.Mono getMultipartData()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpCookie: java.lang.String getName()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpCookie: java.lang.String getValue()>").
+SpringWeb_TaintGetter("<org.springframework.http.server.RequestPath: org.springframework.http.server.PathContainer pathWithinApplication()>").
+
+// MultiValueMap and HttpHeaders (in Spring 7 HttpHeaders no longer implements MultiValueMap).
+SpringWeb_TaintGetter("<org.springframework.util.MultiValueMap: java.lang.Object getFirst(java.lang.Object)>").
+SpringWeb_TaintGetter("<org.springframework.util.MultiValueMap: java.util.Map toSingleValueMap()>").
+SpringWeb_TaintGetter("<org.springframework.util.MultiValueMap: java.util.Map asSingleValueMap()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpHeaders: java.lang.String getFirst(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpHeaders: java.util.List get(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpHeaders: java.util.List getValuesAsList(java.lang.String)>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpHeaders: java.util.Map toSingleValueMap()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpHeaders: java.util.Map asSingleValueMap()>").
+SpringWeb_TaintGetter("<org.springframework.http.HttpHeaders: org.springframework.util.MultiValueMap asMultiValueMap()>").
+
+// Uses *Mock so transfers fire on interface stand-ins; scoped override expansion
+// can be dropped once core.dl expands TaintTransfer* over MethodOverridesOther.
+TaintTransferBaseToReturnMock(?method) :- SpringWeb_TaintGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  SpringWeb_TaintGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
+
 // Sinks: positions where request-controlled data is a vulnerability.
 //   - RedirectView, AbstractUrlBasedView.setUrl, HttpHeaders.setLocation and
-//     ResponseEntity location: open redirect;
-//   - HttpHeaders.set / add and ResponseEntity header: header injection (name and value);
+//     ResponseEntity location / created: open redirect;
+//   - HttpHeaders set / add / addAll / put / putIfAbsent, ResponseEntity header
+//     and ResponseCookie.from: header and cookie injection (name and value);
 //   - ModelAndView and the view name a handler returns: view name injection
 //     ("redirect:" and "forward:" prefixes, template expression evaluation);
-//   - ResourceLoader.getResource and the UrlResource / FileSystemResource constructors:
+//   - MultipartFile.transferTo, ResourceLoader.getResource, Resource.createRelative,
+//     ResourceUtils and UrlResource / FileSystemResource / PathResource / FileUrlResource:
 //     path traversal and request forgery through "file:" and "http:" locations;
-//   - RestTemplate, RestClient and WebClient request URIs: server-side request forgery.
+//   - RestOperations, RestTemplate, RequestEntity, RestClient and WebClient request URIs:
+//     server-side request forgery.
 // Response bodies are not sinks: returning request data is what a web API does.
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String,boolean)>").
@@ -75,17 +159,31 @@ TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.Red
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.RedirectView: void <init>(java.lang.String,boolean,boolean,boolean)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.view.AbstractUrlBasedView: void setUrl(java.lang.String)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void setLocation(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseEntity: org.springframework.http.ResponseEntity$BodyBuilder created(java.net.URI)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseEntity$HeadersBuilder: org.springframework.http.ResponseEntity$HeadersBuilder location(java.net.URI)>").
 
 TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void set(java.lang.String,java.lang.String)>").
 TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: void set(java.lang.String,java.lang.String)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void add(java.lang.String,java.lang.String)>").
 TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: void add(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: void addAll(java.lang.String,java.util.List)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: void addAll(java.lang.String,java.util.List)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: java.util.List put(java.lang.String,java.util.List)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: java.util.List put(java.lang.String,java.util.List)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.HttpHeaders: java.util.List putIfAbsent(java.lang.String,java.util.List)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.HttpHeaders: java.util.List putIfAbsent(java.lang.String,java.util.List)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseEntity$HeadersBuilder: org.springframework.http.ResponseEntity$HeadersBuilder header(java.lang.String,java.lang.String[])>").
 TaintSinkActualParam("spring-web", 1, "<org.springframework.http.ResponseEntity$HeadersBuilder: org.springframework.http.ResponseEntity$HeadersBuilder header(java.lang.String,java.lang.String[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseCookie: org.springframework.http.ResponseCookie$ResponseCookieBuilder from(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.ResponseCookie: org.springframework.http.ResponseCookie$ResponseCookieBuilder from(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.ResponseCookie: org.springframework.http.ResponseCookie$ResponseCookieBuilder from(java.lang.String,java.lang.String)>").
 
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,java.util.Map)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,org.springframework.http.HttpStatus)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,java.util.Map,org.springframework.http.HttpStatus)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,org.springframework.http.HttpStatusCode)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,java.util.Map,org.springframework.http.HttpStatusCode)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void <init>(java.lang.String,java.lang.String,java.lang.Object)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAndView: void setViewName(java.lang.String)>").
 
@@ -94,37 +192,65 @@ TaintSinkActualParam("spring-web", 0, "<org.springframework.web.servlet.ModelAnd
 .decl SpringWeb_ResponseBodyHandler(?run:Method)
 
 SpringWeb_ResponseBodyHandler(?run) :-
+  SpringWeb_HandlerMethod(_, ?run),
+  SpringWeb_Annotation("response-body", ?ann),
+  MethodCarries(?run, ?ann).
+
+SpringWeb_ResponseBodyHandler(?run) :-
   SpringWeb_HandlerMethod(?method, ?run),
   SpringWeb_Annotation("response-body", ?ann),
-  ( MethodCarries(?run, ?ann) ; MethodCarries(?method, ?ann) ).
+  MethodCarries(?method, ?ann).
 
 SpringWeb_ResponseBodyHandler(?run) :-
   SpringWeb_HandlerMethod(_, ?run),
   Method_DeclaringType(?run, ?class),
   SpringWeb_Annotation("response-body", ?ann),
-  TypeCarries(?class, ?ann).
+  TypeCarriesInherited(?class, ?ann).
 
 TaintSinkReturn("spring-web", ?run) :-
   SpringWeb_HandlerMethod(_, ?run),
   Method_ReturnType(?run, "java.lang.String"),
   !SpringWeb_ResponseBodyHandler(?run).
 
+// Path traversal when writing uploaded files directly to a request-controlled path.
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.multipart.MultipartFile: void transferTo(java.io.File)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.multipart.MultipartFile: void transferTo(java.nio.file.Path)>").
+
 // Spring itself loads resources everywhere (classpath scanning, banners, metadata)
 // from strings it read from jars and files, so these sinks fire only at application
 // call sites.
-TaintSinkActualParam("spring-web", 0, "<org.springframework.core.io.ResourceLoader: org.springframework.core.io.Resource getResource(java.lang.String)>").
-TaintSinkActualParam("spring-web", 0, "<org.springframework.core.io.UrlResource: void <init>(java.lang.String)>").
-TaintSinkActualParam("spring-web", 0, "<org.springframework.core.io.FileSystemResource: void <init>(java.lang.String)>").
-TaintSinkAppOnly("<org.springframework.core.io.ResourceLoader: org.springframework.core.io.Resource getResource(java.lang.String)>").
-TaintSinkAppOnly("<org.springframework.core.io.UrlResource: void <init>(java.lang.String)>").
-TaintSinkAppOnly("<org.springframework.core.io.FileSystemResource: void <init>(java.lang.String)>").
+.decl SpringWeb_ResourceSink(?index:number, ?method:Method)
 
-// Every RestTemplate operation takes the URL as a String template or a URI first,
-// so one pattern covers them all. The pattern is also recorded for the addon's
-// diagnostics, as the addon's own pattern macros do.
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.ResourceLoader: org.springframework.core.io.Resource getResource(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.Resource: org.springframework.core.io.Resource createRelative(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.UrlResource: void <init>(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.UrlResource: void <init>(java.net.URI)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.UrlResource: void <init>(java.net.URL)>").
+SpringWeb_ResourceSink(1, "<org.springframework.core.io.UrlResource: void <init>(java.lang.String,java.lang.String)>").
+SpringWeb_ResourceSink(1, "<org.springframework.core.io.UrlResource: void <init>(java.lang.String,java.lang.String,java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.UrlResource: org.springframework.core.io.UrlResource from(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.UrlResource: org.springframework.core.io.UrlResource from(java.net.URI)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.FileSystemResource: void <init>(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.FileSystemResource: void <init>(java.io.File)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.FileSystemResource: void <init>(java.nio.file.Path)>").
+SpringWeb_ResourceSink(1, "<org.springframework.core.io.FileSystemResource: void <init>(java.nio.file.FileSystem,java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.PathResource: void <init>(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.PathResource: void <init>(java.nio.file.Path)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.PathResource: void <init>(java.net.URI)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.FileUrlResource: void <init>(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.core.io.FileUrlResource: void <init>(java.net.URL)>").
+SpringWeb_ResourceSink(0, "<org.springframework.util.ResourceUtils: java.io.File getFile(java.lang.String)>").
+SpringWeb_ResourceSink(0, "<org.springframework.util.ResourceUtils: java.net.URL getURL(java.lang.String)>").
+
+TaintSinkActualParam("spring-web", ?index, ?method) :- SpringWeb_ResourceSink(?index, ?method).
+TaintSinkAppOnly(?method) :- SpringWeb_ResourceSink(_, ?method).
+
+// Every RestOperations / RestTemplate operation takes the URL as a String template
+// or a URI first (excluding RestTemplate's protected handleResponse callback).
+// The pattern is also recorded for the addon's diagnostics.
 .decl SpringWeb_RestTemplateSinkPattern(?pattern:symbol)
 
-SpringWeb_RestTemplateSinkPattern("<org.springframework.web.client.RestTemplate: .* [a-zA-Z]+[(](java.lang.String|java.net.URI)[,)].*>").
+SpringWeb_RestTemplateSinkPattern("<org.springframework.web.client.(RestOperations|RestTemplate): .* (getForObject|getForEntity|headForHeaders|postForLocation|postForObject|postForEntity|put|patchForObject|delete|optionsForAllow|exchange|execute|doExecute)[(](java.lang.String|java.net.URI)[,)].*>").
 
 TaintPattern("TaintSinkActualParamPattern", ?pattern) :- SpringWeb_RestTemplateSinkPattern(?pattern).
 
@@ -132,11 +258,47 @@ TaintSinkActualParam("spring-web", 0, ?method) :-
   SpringWeb_RestTemplateSinkPattern(?pattern),
   isMethod(?method),
   match(?pattern, ?method).
+
+// RequestEntity constructors and static factories that supply the target URL to
+// RestTemplate.exchange(RequestEntity, ...).
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.RequestEntity: void <init>(org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 2, "<org.springframework.http.RequestEntity: void <init>(java.lang.Object,org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 2, "<org.springframework.http.RequestEntity: void <init>(java.lang.Object,org.springframework.http.HttpMethod,java.net.URI,java.lang.reflect.Type)>").
+TaintSinkActualParam("spring-web", 2, "<org.springframework.http.RequestEntity: void <init>(org.springframework.http.HttpHeaders,org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 3, "<org.springframework.http.RequestEntity: void <init>(java.lang.Object,org.springframework.http.HttpHeaders,org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 3, "<org.springframework.http.RequestEntity: void <init>(java.lang.Object,org.springframework.http.HttpHeaders,org.springframework.http.HttpMethod,java.net.URI,java.lang.reflect.Type)>").
+TaintSinkActualParam("spring-web", 2, "<org.springframework.http.RequestEntity: void <init>(org.springframework.util.MultiValueMap,org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 3, "<org.springframework.http.RequestEntity: void <init>(java.lang.Object,org.springframework.util.MultiValueMap,org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 3, "<org.springframework.http.RequestEntity: void <init>(java.lang.Object,org.springframework.util.MultiValueMap,org.springframework.http.HttpMethod,java.net.URI,java.lang.reflect.Type)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder get(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder get(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder head(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder head(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder post(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder post(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder put(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder put(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder patch(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder patch(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder delete(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder delete(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder options(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$HeadersBuilder options(java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder method(org.springframework.http.HttpMethod,java.net.URI)>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder method(org.springframework.http.HttpMethod,java.lang.String,java.lang.Object[])>").
+TaintSinkActualParam("spring-web", 1, "<org.springframework.http.RequestEntity: org.springframework.http.RequestEntity$BodyBuilder method(org.springframework.http.HttpMethod,java.lang.String,java.util.Map)>").
+
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient: org.springframework.web.client.RestClient create(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient: org.springframework.web.client.RestClient create(java.net.URI)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$Builder: org.springframework.web.client.RestClient$Builder baseUrl(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$Builder: org.springframework.web.client.RestClient$Builder baseUrl(java.net.URI)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.net.URI)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.lang.String,java.lang.Object[])>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.lang.String,java.util.Map)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.client.RestClient$UriSpec: org.springframework.web.client.RestClient$RequestHeadersSpec uri(java.lang.String,java.util.function.Function)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient: org.springframework.web.reactive.function.client.WebClient create(java.lang.String)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$Builder: org.springframework.web.reactive.function.client.WebClient$Builder baseUrl(java.lang.String)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.net.URI)>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.lang.String,java.lang.Object[])>").
 TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.lang.String,java.util.Map)>").
+TaintSinkActualParam("spring-web", 0, "<org.springframework.web.reactive.function.client.WebClient$UriSpec: org.springframework.web.reactive.function.client.WebClient$RequestHeadersSpec uri(java.lang.String,java.util.function.Function)>").

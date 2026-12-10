@@ -20,3 +20,4 @@
 TaintSinkActualParam("spring-data", 0, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort unsafe(java.lang.String[])>").
 TaintSinkActualParam("spring-data", 1, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort unsafe(org.springframework.data.domain.Sort$Direction,java.lang.String[])>").
 TaintSinkActualParam("spring-data", 1, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort unsafe(org.springframework.data.domain.Sort$Direction,java.util.List)>").
+TaintSinkActualParam("spring-data", 1, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort andUnsafe(org.springframework.data.domain.Sort$Direction,java.lang.String[])>").

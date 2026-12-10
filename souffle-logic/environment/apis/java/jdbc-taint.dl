@@ -40,3 +40,12 @@ TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.CallableStatemen
 TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.CallableStatement prepareCall(java.lang.String,int,int)>").
 TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.CallableStatement prepareCall(java.lang.String,int,int,int)>").
 TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.lang.String nativeSQL(java.lang.String)>").
+
+// SQL injection on javax.sql.RowSet: SQL command executed by RowSet.execute().
+TaintSinkActualParam("jdbc", 0, "<javax.sql.RowSet: void setCommand(java.lang.String)>").
+
+// JDBC URL injection (SSRF and driver gadget RCE): attacker-controlled JDBC URL.
+TaintSinkActualParam("jdbc", 0, "<java.sql.DriverManager: java.sql.Connection getConnection(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.DriverManager: java.sql.Connection getConnection(java.lang.String,java.util.Properties)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.DriverManager: java.sql.Connection getConnection(java.lang.String,java.lang.String,java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Driver: java.sql.Connection connect(java.lang.String,java.util.Properties)>").

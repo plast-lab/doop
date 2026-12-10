@@ -55,8 +55,107 @@ TaintSourceType("quarkus", "io.vertx.ext.web.RoutingContext").
 TaintSourceType("quarkus", "io.quarkus.vertx.web.RoutingExchange").
 TaintSourceType("quarkus", "io.vertx.core.http.HttpServerRequest").
 
-// Open redirect and response header injection on Vert.x web responses.
+// Transfers: tainted Quarkus upload, Vert.x request, MultiMap, cookie and message
+// objects taint what their untrusted-input getters return. Server-side accessors
+// (RoutingContext.response / session / vertx / data, RoutingExchange.response / ok)
+// are excluded. FileUpload inherits name / fileName / filePath / contentType / charSet
+// from FilePart, so both interfaces are covered.
+.decl Quarkus_TaintGetter(?method:Method)
+
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FilePart: java.lang.String name()>").
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FilePart: java.nio.file.Path filePath()>").
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FilePart: java.lang.String fileName()>").
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FilePart: java.lang.String contentType()>").
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FilePart: java.lang.String charSet()>").
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FileUpload: java.nio.file.Path uploadedFile()>").
+Quarkus_TaintGetter("<org.jboss.resteasy.reactive.multipart.FileUpload: jakarta.ws.rs.core.MultivaluedMap getHeaders()>").
+
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.http.HttpServerRequest request()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.lang.String normalizedPath()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.lang.String normalisedPath()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.http.Cookie getCookie(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.util.Map cookieMap()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.lang.String getBodyAsString()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.lang.String getBodyAsString(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.json.JsonObject getBodyAsJson()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.json.JsonObject getBodyAsJson(int)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.json.JsonArray getBodyAsJsonArray()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.json.JsonArray getBodyAsJsonArray(int)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.buffer.Buffer getBody()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.ext.web.RequestBody body()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.util.List fileUploads()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.util.Map pathParams()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.lang.String pathParam(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.MultiMap queryParams()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: io.vertx.core.MultiMap queryParams(java.nio.charset.Charset)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RoutingContext: java.util.List queryParam(java.lang.String)>").
+
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: java.lang.String asString()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: java.lang.String asString(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: io.vertx.core.json.JsonObject asJsonObject()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: io.vertx.core.json.JsonObject asJsonObject(int)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: io.vertx.core.json.JsonArray asJsonArray()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: io.vertx.core.json.JsonArray asJsonArray(int)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: io.vertx.core.buffer.Buffer buffer()>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: java.lang.Object asPojo(java.lang.Class)>").
+Quarkus_TaintGetter("<io.vertx.ext.web.RequestBody: java.lang.Object asPojo(java.lang.Class,int)>").
+
+Quarkus_TaintGetter("<io.quarkus.vertx.web.RoutingExchange: io.vertx.ext.web.RoutingContext context()>").
+Quarkus_TaintGetter("<io.quarkus.vertx.web.RoutingExchange: io.vertx.core.http.HttpServerRequest request()>").
+Quarkus_TaintGetter("<io.quarkus.vertx.web.RoutingExchange: java.util.Optional getParam(java.lang.String)>").
+Quarkus_TaintGetter("<io.quarkus.vertx.web.RoutingExchange: java.util.Optional getHeader(java.lang.CharSequence)>").
+
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String uri()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String path()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String query()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String host()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.MultiMap headers()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String getHeader(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String getHeader(java.lang.CharSequence)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.MultiMap params()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.MultiMap params(boolean)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String getParam(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String getParam(java.lang.String,java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String absoluteURI()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.Future body()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.MultiMap formAttributes()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.lang.String getFormAttribute(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.http.Cookie getCookie(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: io.vertx.core.http.Cookie getCookie(java.lang.String,java.lang.String,java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.util.Map cookieMap()>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.util.Set cookies(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.http.HttpServerRequest: java.util.Set cookies()>").
+
+Quarkus_TaintGetter("<io.vertx.core.MultiMap: java.lang.String get(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.MultiMap: java.lang.String get(java.lang.CharSequence)>").
+Quarkus_TaintGetter("<io.vertx.core.MultiMap: java.util.List getAll(java.lang.String)>").
+Quarkus_TaintGetter("<io.vertx.core.MultiMap: java.util.List getAll(java.lang.CharSequence)>").
+Quarkus_TaintGetter("<io.vertx.core.MultiMap: java.util.List entries()>").
+Quarkus_TaintGetter("<io.vertx.core.MultiMap: java.util.Set names()>").
+
+Quarkus_TaintGetter("<io.vertx.core.http.Cookie: java.lang.String getName()>").
+Quarkus_TaintGetter("<io.vertx.core.http.Cookie: java.lang.String getValue()>").
+Quarkus_TaintGetter("<io.vertx.core.http.Cookie: java.lang.String getDomain()>").
+Quarkus_TaintGetter("<io.vertx.core.http.Cookie: java.lang.String getPath()>").
+
+Quarkus_TaintGetter("<io.vertx.core.eventbus.Message: java.lang.Object body()>").
+Quarkus_TaintGetter("<io.vertx.core.eventbus.Message: io.vertx.core.MultiMap headers()>").
+Quarkus_TaintGetter("<org.eclipse.microprofile.reactive.messaging.Message: java.lang.Object getPayload()>").
+
+// Uses *Mock so transfers fire on interface stand-ins; scoped override expansion
+// can be dropped once core.dl expands TaintTransfer* over MethodOverridesOther.
+TaintTransferBaseToReturnMock(?method) :- Quarkus_TaintGetter(?method).
+TaintTransferBaseToReturnMock(?override) :-
+  Quarkus_TaintGetter(?method),
+  basic.MethodOverridesOther(?override, ?method).
+
+// Open redirect, URL forwarding, response header / cookie injection and path
+// traversal on Vert.x web responses.
 TaintSinkActualParam("quarkus", 0, "<io.vertx.ext.web.RoutingContext: io.vertx.core.Future redirect(java.lang.String)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.ext.web.RoutingContext: io.vertx.ext.web.RoutingContext redirect(java.lang.String,io.vertx.core.Handler)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.ext.web.RoutingContext: void reroute(java.lang.String)>").
+TaintSinkActualParam("quarkus", 1, "<io.vertx.ext.web.RoutingContext: void reroute(io.vertx.core.http.HttpMethod,java.lang.String)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.ext.web.RoutingContext: io.vertx.ext.web.RoutingContext attachment(java.lang.String)>").
 TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.String)>").
 TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.String)>").
 TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.CharSequence)>").
@@ -65,6 +164,14 @@ TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.v
 TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.Iterable)>").
 TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.Iterable)>").
 TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.Iterable)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.Future sendFile(java.lang.String)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.Future sendFile(java.lang.String,long)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.Future sendFile(java.lang.String,long,long)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse sendFile(java.lang.String,io.vertx.core.Handler)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse sendFile(java.lang.String,long,io.vertx.core.Handler)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse sendFile(java.lang.String,long,long,io.vertx.core.Handler)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.Cookie: io.vertx.core.http.Cookie cookie(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.Cookie: io.vertx.core.http.Cookie cookie(java.lang.String,java.lang.String)>").
 
 
 // --------------------------------------------------------------------------
@@ -76,9 +183,6 @@ TaintSourceFormalParam("quarkus", 0, ?method) :-
   Quarkus_Annotation("consume-event", ?ann),
   MethodCarries(?method, ?ann),
   FormalParam(0, ?method, _).
-
-TaintTransferBaseToReturn("<io.vertx.core.eventbus.Message: java.lang.Object body()>").
-TaintTransferBaseToReturn("<io.vertx.core.eventbus.Message: io.vertx.core.MultiMap headers()>").
 
 // MicroProfile Reactive Messaging (@Incoming), gated on Quarkus_Present while
 // all APIs are unconditionally included.
