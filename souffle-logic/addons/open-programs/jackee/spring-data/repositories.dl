@@ -292,12 +292,75 @@ EnvironmentCreatedType("spring-data", ?iface) :- SpringData_SpringRepository(?if
 RegistryEntry("spring-data", "spring", ?iface) :- SpringData_SpringRepository(?iface).
 RegistryEntryName("spring-data", "spring", ?iface, ?name) :- SpringData_SpringRepository(?iface), SpringData_RepoName(?iface, ?name).
 
+// Query methods: the repository proxy answers the methods without code declared in the repository
+// or a Spring Data supertype (RepositoryFactorySupport: QueryExecutorMethodInterceptor and the
+// store's base implementation such as SimpleJpaRepository); fragment methods run on the fragment's
+// implementation instead. They return the domain type: type argument T of Repository<T, ID> as the
+// repository sees it (Spring's RepositoryMetadata reads it the same way), its entities created by
+// the store. The result shape follows the declared return type: the entity (or a supertype, e.g.
+// Object for an erased T), Optional<T>, a List/Collection/Iterable/Set of it, a Page/Slice of it.
+// A repository that reaches Repository only through a raw type has no domain type, as in Spring.
+// Not modelled: projections (a result type other than the domain type), Stream and Map results.
+.decl SpringData_Domain(?repo:InterfaceType, ?domain:ClassType)
+SpringData_Domain(?repo, ?domain) :-
+  SpringData_SpringRepository(?repo),
+  TypeSuperArg(?repo, "org.springframework.data.repository.Repository", 0, ?arg, _),
+  isClassType(?arg), ?domain = as(?arg, ClassType).
+
+.decl _SpringData_FragmentMethod(?repo:InterfaceType, ?method:Method)
+_SpringData_FragmentMethod(?repo, ?m) :-
+  SpringData_FragmentInterface(?repo, ?frag), basic.SubtypeOf(?frag, ?sup), Method_DeclaringType(?m, ?sup).
+
+.decl SpringData_QueryMethod(?repo:InterfaceType, ?method:Method)
+SpringData_QueryMethod(?repo, ?m) :-
+  SpringData_Domain(?repo, _),
+  basic.SubtypeOf(?repo, ?decl), isInterfaceType(?decl),
+  ( SpringData_RepositoryCandidate(?decl) ; ?decl = ?repo ; !ApplicationClass(?decl) ),
+  Method_DeclaringType(?m, ?decl), Method_Modifier("abstract", ?m),
+  !_SpringData_FragmentMethod(?repo, ?m).
+
+GeneratedMethodResult("spring-data", ?repo, ?m, ?domain, ?shape) :-
+  SpringData_QueryMethod(?repo, ?m), SpringData_Domain(?repo, ?domain),
+  Method_ReturnType(?m, ?rt),
+  ( basic.SubtypeOf(?domain, ?rt), ?shape = "value"
+  ; ?rt = "java.util.Optional", ?shape = "optional"
+  ; ( ?rt = "java.util.List" ; ?rt = "java.util.Collection" ; ?rt = "java.lang.Iterable" ; ?rt = "java.util.Set" ), ?shape = "list"
+  ; ( ?rt = "org.springframework.data.domain.Page" ; ?rt = "org.springframework.data.domain.Slice" ), ?shape = "page" ).
+
 // Custom fragment implementations of the repositories Spring registers are registered as
 // ordinary bean definitions (RepositoryBeanDefinitionBuilder.potentiallyRegisterFragmentImplementation).
 .decl SpringData_SpringFragmentImpl(?frag:InterfaceType, ?impl:ClassType)
 SpringData_SpringFragmentImpl(?frag, ?impl) :-
   SpringData_SpringRepository(?repo), SpringData_FragmentInterface(?repo, ?frag), SpringData_FragmentImpl(?frag, ?impl).
 DelegatedClass("spring-data", "spring", ?impl) :- SpringData_SpringFragmentImpl(_, ?impl).
+
+// The repository-specific implementation, <Repository><Postfix> under the base packages, is found by
+// its name alone and registered under the repository's bean name + postfix whether or not the
+// repository extends any interface it implements (RepositoryBeanDefinitionBuilder
+// .registerCustomImplementation, CustomRepositoryImplementationDetector); calls reach it only
+// through fragments it implements.
+.decl SpringData_RepositoryImpl(?repo:InterfaceType, ?impl:ClassType)
+SpringData_RepositoryImpl(?repo, ?impl) :-
+  SpringData_SpringRepository(?repo),
+  ApplicationClass(?impl), ConcreteClassType(?impl),
+  SpringData_ImplPostfix(?postfix),
+  TypeNameWithoutPackage(?repo, ?base), TypeNameWithoutPackage(?impl, ?implName),
+  ?implName = cat(?base, ?postfix),
+  SpringData_BasePackage(?pkg),
+  ( ?pkg = "" ; strlen(?impl) > strlen(?pkg), substr(?impl, 0, strlen(?pkg)) = ?pkg, substr(?impl, strlen(?pkg), 1) = "." ).
+DelegatedClass("spring-data", "spring", ?impl) :- SpringData_RepositoryImpl(_, ?impl).
+RegistryEntry("spring-data", "spring", ?impl) :- SpringData_RepositoryImpl(_, ?impl).
+RegistryEntryName("spring-data", "spring", ?impl, cat(?repoName, ?postfix)) :-
+  SpringData_RepositoryImpl(?repo, ?impl), SpringData_RepoName(?repo, ?repoName), SpringData_ImplPostfix(?postfix),
+  TypeNameWithoutPackage(?impl, ?n), TypeNameWithoutPackage(?repo, ?r), ?n = cat(?r, ?postfix).
+Spring_InContext(?ctx, ?impl) :- Spring_InContext(?ctx, ?repo), SpringData_RepositoryImpl(?repo, ?impl).
+
+// The proxy forwards the calls of a fragment's methods (its own and its superinterfaces') to the
+// fragment's implementation bean (RepositoryComposition).
+DelegatedCall("spring-data", ?repo, ?m, ?impl) :-
+  SpringData_SpringRepository(?repo), SpringData_FragmentInterface(?repo, ?frag),
+  SpringData_SpringFragmentImpl(?frag, ?impl),
+  basic.SubtypeOf(?frag, ?sup), isInterfaceType(?sup), Method_DeclaringType(?m, ?sup).
 
 // Contexts (spring/beans.dl 5b): a repository belongs to each context holding an owner of a base package it is
 // under (an enabling class, or an XML file the context loads); its fragment implementations go with it.

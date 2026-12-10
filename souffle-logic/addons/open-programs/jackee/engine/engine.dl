@@ -588,6 +588,80 @@ _E_FieldValue(?h, ?v, ?f, ?h, ?node) :-
   Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
   mainAnalysis.isImmutableHContext(?h).
 
+// Generated methods' results (GeneratedMethodResult): at each reachable call on a receiver declared
+// as the interface, the result objects (the engine's object of ?result and of its concrete
+// application subclasses), directly or in a container minted per API, shape and result class.
+.decl _E_GenResultObject(?result:ClassType, ?class:ClassType, ?value:Value)
+_E_GenResultObject(?r, ?class, cat(?class, "::MockObject")) :-
+  GeneratedMethodResult(_, _, _, ?r, _),
+  basic.SubtypeOf(?class, ?r), isClassType(?class), ConcreteClassType(?class),
+  ( ApplicationClass(?class) ; ?class = ?r ).
+_E_MintedObject(?v, ?class) :- _E_GenResultObject(_, ?class, ?v).
+
+.decl _E_GenCall(?ctx:mainAnalysis.configuration.Context, ?ret:Var, ?api:symbol, ?result:ClassType, ?shape:symbol)
+_E_GenCall(?ctx, ?ret, ?api, ?r, ?shape) :-
+  GeneratedMethodResult(?api, ?type, ?m, ?r, ?shape),
+  Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?d),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d),
+  VirtualMethodInvocation_Base(?invo, ?base), Var_Type(?base, ?bt), basic.SubtypeOf(?bt, ?type),
+  AssignReturnValue(?invo, ?ret),
+  Instruction_Method(?invo, ?in), mainAnalysis.ReachableContext(?ctx, ?in).
+
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  _E_GenCall(?ctx, ?ret, _, ?r, "value"), _E_GenResultObject(?r, _, ?v),
+  mainAnalysis.isImmutableHContext(?h).
+
+.decl _E_GenContainer(?api:symbol, ?result:ClassType, ?shape:symbol, ?value:Value, ?type:ReferenceType)
+_E_GenContainer(?api, ?r, ?shape, cat("<<", ?api, " ", ?shape, " ", ?r, ">>"), ?t) :-
+  _E_GenCall(_, _, ?api, ?r, ?shape),
+  ( ?shape = "optional", ?t = "java.util.Optional"
+  ; ?shape = "list", ?t = "java.util.ArrayList"
+  ; ?shape = "page", ?t = "org.springframework.data.domain.PageImpl" ).
+_E_GenContainer(?api, ?r, "list-of-page", cat("<<", ?api, " page list ", ?r, ">>"), "java.util.ArrayList") :-
+  _E_GenCall(_, _, ?api, ?r, "page").
+_E_GenContainer(?api, ?r, "array", cat("<<", ?api, " ", ?shape, " array ", ?r, ">>"), "java.lang.Object[]") :-
+  _E_GenCall(_, _, ?api, ?r, ?shape), ( ?shape = "list" ; ?shape = "page" ).
+MockObject(?v, ?t),
+mainAnalysis_MockValueConsMacro(?v, ?t) :- _E_GenContainer(_, _, _, ?v, ?t).
+
+mainAnalysis.VarPointsTo(?h, ?c, ?ctx, ?ret) :-
+  _E_GenCall(?ctx, ?ret, ?api, ?r, ?shape), _E_GenContainer(?api, ?r, ?shape, ?c, _),
+  mainAnalysis.isImmutableHContext(?h).
+// Optional.value
+_E_FieldValue(?h, ?v, ?f, ?h, ?opt) :-
+  _E_GenContainer(_, ?r, "optional", ?opt, _), _E_GenResultObject(?r, _, ?v),
+  Field_DeclaringType(?f, "java.util.Optional"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+// ArrayList.elementData -> the array holding the objects (a list result, or a page's content list)
+_E_FieldValue(?h, ?arr, ?f, ?h, ?list) :-
+  _E_GenContainer(?api, ?r, ?shape, ?list, "java.util.ArrayList"),
+  ( ?shape = "list", ?s = "list" ; ?shape = "list-of-page", ?s = "page" ),
+  _E_GenContainer(?api, ?r, "array", ?arr, _), ?arr = cat("<<", ?api, " ", ?s, " array ", ?r, ">>"),
+  Field_DeclaringType(?f, "java.util.ArrayList"), Field_SimpleName(?f, "elementData"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?arr) :-
+  _E_GenContainer(_, ?r, "array", ?arr, _), _E_GenResultObject(?r, _, ?v),
+  mainAnalysis.isImmutableHContext(?h).
+// Chunk.content of a page -> its list
+_E_FieldValue(?h, ?list, ?f, ?h, ?page) :-
+  _E_GenContainer(?api, ?r, "page", ?page, _), _E_GenContainer(?api, ?r, "list-of-page", ?list, _),
+  Field_DeclaringType(?f, "org.springframework.data.domain.Chunk"), Field_SimpleName(?f, "content"),
+  mainAnalysis.isImmutableHContext(?h).
+
+// Delegated calls (DelegatedCall): the proxy's forwarding call, from each reachable call of the
+// method on a receiver declared as the interface to the method the bean's objects run, with `this`
+// bound to them; arguments and result pass through the edge as for any call.
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?target),
+mainAnalysis.VarPointsTo(?h, ?v, ?calleeCtx, ?this) :-
+  DelegatedCall(?api, ?type, ?m, ?b),
+  Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?d),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d),
+  VirtualMethodInvocation_Base(?invo, ?base), Var_Type(?base, ?bt), basic.SubtypeOf(?bt, ?type),
+  Instruction_Method(?invo, ?in), mainAnalysis.ReachableContext(?ctx, ?in),
+  RunsIn(?api, ?c), EngineBeanObject(?c, ?b, ?v), mainAnalysis.Value_Type(?v, ?vt),
+  basic.MethodLookup(?n, ?d, ?vt, ?target), ThisVar(?target, ?this),
+  mainAnalysis.isImmutableContext(?calleeCtx), mainAnalysis.isImmutableHContext(?h).
+
 // Jakarta CDI programmatic lookup (CDI 4.1 5.6.1, Instance<T>): Instance.select(Class<U>, Annotation...)
 // in reachable code returns an Instance<U>, and its get() returns the bean of type U. SeContainer,
 // WeldContainer and CDI.current() are Instance<Object>; an injected Instance<T> holder selects the same way.

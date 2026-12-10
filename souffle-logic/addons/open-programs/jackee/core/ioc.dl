@@ -276,6 +276,21 @@ EntryPoint(?container, ?method) :-
 // objects of bean ?bean (Spring @Lookup).
 .decl GeneratedMethodReturns(?api:symbol, ?method:Method, ?bean:symbol)
 
+// A method without code of an interface whose object the container makes (?type: a Spring Data
+// repository, a MyBatis mapper) returns objects of class ?result -- the engine's object of
+// ?result and of its concrete application subclasses -- directly or in a container, by ?shape:
+//   "value": the objects; "optional": an Optional holding them; "list": an ArrayList holding them
+//   (a List, Collection, Iterable or Set result); "page": a PageImpl whose content is such a list.
+// It applies at the calls of ?method on a receiver declared as ?type or a subtype of it.
+// Spring Data: query methods return the repository's domain type (Zone findByCode, List<Zone> findAll)
+.decl GeneratedMethodResult(?api:symbol, ?type:ReferenceType, ?method:Method, ?result:ClassType, ?shape:symbol)
+
+// A call of ?method on a receiver declared as ?type (an interface whose object the container
+// makes) is forwarded by the container's proxy to the objects of bean ?bean: the method their
+// class runs for that signature runs, with the call's arguments and its result returned.
+// Spring Data: a repository's fragment methods run on the fragment's implementation bean
+.decl DelegatedCall(?api:symbol, ?type:ReferenceType, ?method:Method, ?bean:symbol)
+
 // Interception: the container runs method ?interceptor around each call of ?target (a Spring AOP
 // advice around the bean method its pointcut matches; ?target is the method that runs on the
 // bean's class). The intercepted call has no code of its own in the program (a proxy and a

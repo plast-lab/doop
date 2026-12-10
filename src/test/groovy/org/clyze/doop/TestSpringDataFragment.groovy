@@ -49,6 +49,6 @@ class TestSpringDataFragment extends DoopSpec {
         stampTargets == ['<app.StampFragmentImpl: java.lang.String stamp(app.Item)>'] as Set
         // items.findByName(name) and items.findByKind(kind)
         pointsTo['<app.ItemController: java.lang.String label(java.lang.String)>/$stack3'].contains('app.Item::MockObject')
-        pointsTo['<app.ItemController: int weight(java.lang.String)>/$stack3'].contains('<repo-List app.Item>')
+        pointsTo['<app.ItemController: int weight(java.lang.String)>/$stack3'].contains('<<spring-data list app.Item>>')
     }
 }
