@@ -16,7 +16,6 @@
 //   2. Components
 //   3. Phase 1 (IoC inputs)
 //   4. Phase 2 (IoC outputs)
-//   5. Taint sources and sinks
 // ==========================================================================
 
 
@@ -163,75 +162,3 @@ EntryPoint("jakarta-servlet", ?run) :-
   JakartaServlet_ApiType(?apiType),
   ApiMethodRunOn(?apiType, ?class, ?run).
 
-
-
-
-// --------------------------------------------------------------------------
-// 5. Taint sources and sinks
-// --------------------------------------------------------------------------
-// Published only when the information-flow addon is loaded (--information-flow),
-// which declares the Taint* relations (addons/information-flow/declarations.dl).
-// Entries use the owner name as label, so a leak row names the specification that
-// produced the taint and the one that consumed it. Both namespaces are covered.
-
-#ifdef INFORMATION_FLOW
-
-// Sources: the objects the container builds from the HTTP request. A type source
-// marks every value of the type or a subtype and places a stand-in at every entry
-// position (formals of reachable methods, fields, results of body-less calls), so
-// the request reaching doGet/doFilter as a formal is tainted, and so is every
-// getter result on it whose declared target has no body in the analysed code.
-
-// HttpServletRequest and the request wrappers are subtypes.
-TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.ServletRequest", ?type).
-
-// Result of ServletRequest.getInputStream().
-TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.ServletInputStream", ?type).
-
-// Element type of HttpServletRequest.getCookies().
-TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.http.Cookie", ?type).
-
-// Result of HttpServletRequest.getPart/getParts (multipart upload).
-TaintSourceType("jakarta-servlet", ?type) :- JakartaOrJavaxName("servlet.http.Part", ?type).
-
-// The request body reader. BufferedReader is too common for a type source, so the
-// call result is the source; it fires where the call resolves to a container
-// implementation (override expansion is the addon's default).
-TaintSourceReturn("jakarta-servlet", ?method) :-
-  JakartaOrJavaxMethod("servlet.ServletRequest", "java.io.BufferedReader getReader()", ?method).
-
-// Sinks: actual parameters of servlet API calls where request-controlled data is a
-// vulnerability. ?signature is the method without its declaring type and must not
-// name a namespaced type (those sinks are written out below).
-//   - sendRedirect: open redirect;
-//   - setHeader / addHeader and the Cookie constructor: response splitting and
-//     header injection (name and value);
-//   - getRealPath / getResource / getResourceAsStream: path traversal.
-// Response body writers (ServletResponse.getWriter / getOutputStream) are the
-// generic java.io sinks of the information-flow profiles and are not repeated here.
-.decl JakartaServlet_TaintSinkSignature(?suffix:symbol, ?signature:symbol, ?index:number)
-
-JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void sendRedirect(java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void setHeader(java.lang.String,java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void setHeader(java.lang.String,java.lang.String)", 1).
-JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void addHeader(java.lang.String,java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.http.HttpServletResponse", "void addHeader(java.lang.String,java.lang.String)", 1).
-JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void <init>(java.lang.String,java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.http.Cookie", "void <init>(java.lang.String,java.lang.String)", 1).
-JakartaServlet_TaintSinkSignature("servlet.ServletRequest", "java.lang.String getRealPath(java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.lang.String getRealPath(java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.net.URL getResource(java.lang.String)", 0).
-JakartaServlet_TaintSinkSignature("servlet.ServletContext", "java.io.InputStream getResourceAsStream(java.lang.String)", 0).
-
-TaintSinkActualParam("jakarta-servlet", ?index, ?method) :-
-  JakartaServlet_TaintSinkSignature(?suffix, ?signature, ?index),
-  JakartaOrJavaxMethod(?suffix, ?signature, ?method).
-
-// getRequestDispatcher: forwarding to a request-controlled path. The return type is
-// namespaced too, so the ids are written out per namespace.
-TaintSinkActualParam("jakarta-servlet", 0, "<jakarta.servlet.ServletRequest: jakarta.servlet.RequestDispatcher getRequestDispatcher(java.lang.String)>").
-TaintSinkActualParam("jakarta-servlet", 0, "<javax.servlet.ServletRequest: javax.servlet.RequestDispatcher getRequestDispatcher(java.lang.String)>").
-TaintSinkActualParam("jakarta-servlet", 0, "<jakarta.servlet.ServletContext: jakarta.servlet.RequestDispatcher getRequestDispatcher(java.lang.String)>").
-TaintSinkActualParam("jakarta-servlet", 0, "<javax.servlet.ServletContext: javax.servlet.RequestDispatcher getRequestDispatcher(java.lang.String)>").
-
-#endif // INFORMATION_FLOW

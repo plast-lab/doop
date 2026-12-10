@@ -1,0 +1,88 @@
+// ==========================================================================
+// Quarkus — taint sources, transfers and sinks:
+//
+// Companion taint rules for apis/quarkus/quarkus.dl. Populates the Taint* relations
+// declared in addons/information-flow/declarations.dl using "quarkus" as the
+// label. Standard JAX-RS annotations (@GET, @QueryParam, @PathParam, ...)
+// are covered by jakarta-rest-taint.dl; this file adds Quarkus RESTEasy
+// Reactive, Quarkus Reactive Routes (Vert.x), Vert.x EventBus and MicroProfile
+// Reactive Messaging taint rules. Included only under INFORMATION_FLOW.
+// ==========================================================================
+
+
+// --------------------------------------------------------------------------
+// 1. RESTEasy Reactive (Quarkus REST) sources
+// --------------------------------------------------------------------------
+
+.decl Quarkus_RestParamAnnotation(?ann:Annotation)
+Quarkus_RestParamAnnotation("org.jboss.resteasy.reactive.RestQuery").
+Quarkus_RestParamAnnotation("org.jboss.resteasy.reactive.RestPath").
+Quarkus_RestParamAnnotation("org.jboss.resteasy.reactive.RestHeader").
+Quarkus_RestParamAnnotation("org.jboss.resteasy.reactive.RestCookie").
+Quarkus_RestParamAnnotation("org.jboss.resteasy.reactive.RestForm").
+Quarkus_RestParamAnnotation("org.jboss.resteasy.reactive.RestMatrix").
+
+TaintSourceFormalParam("quarkus", ?index, ?method) :-
+  Quarkus_RestParamAnnotation(?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+TaintSourceField("quarkus", ?field) :-
+  Quarkus_RestParamAnnotation(?ann),
+  FieldCarries(?field, ?ann).
+
+// Uploaded multipart files bound by RESTEasy Reactive.
+TaintSourceType("quarkus", "org.jboss.resteasy.reactive.multipart.FileUpload").
+
+
+// --------------------------------------------------------------------------
+// 2. Quarkus Reactive Routes and Vert.x HTTP sources and sinks
+// --------------------------------------------------------------------------
+
+.decl Quarkus_RouteParamAnnotation(?ann:Annotation)
+Quarkus_RouteParamAnnotation("io.quarkus.vertx.web.Param").
+Quarkus_RouteParamAnnotation("io.quarkus.vertx.web.Header").
+Quarkus_RouteParamAnnotation("io.quarkus.vertx.web.Body").
+
+TaintSourceFormalParam("quarkus", ?index, ?method) :-
+  Quarkus_RouteParamAnnotation(?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+// Vert.x HTTP request abstractions handed to @Route, @RouteFilter and
+// @ServerRequestFilter methods.
+TaintSourceType("quarkus", "io.vertx.ext.web.RoutingContext").
+TaintSourceType("quarkus", "io.quarkus.vertx.web.RoutingExchange").
+TaintSourceType("quarkus", "io.vertx.core.http.HttpServerRequest").
+
+// Open redirect and response header injection on Vert.x web responses.
+TaintSinkActualParam("quarkus", 0, "<io.vertx.ext.web.RoutingContext: io.vertx.core.Future redirect(java.lang.String)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.String)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.CharSequence)>").
+TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.CharSequence)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.Iterable)>").
+TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.String,java.lang.Iterable)>").
+TaintSinkActualParam("quarkus", 0, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.Iterable)>").
+TaintSinkActualParam("quarkus", 1, "<io.vertx.core.http.HttpServerResponse: io.vertx.core.http.HttpServerResponse putHeader(java.lang.CharSequence,java.lang.Iterable)>").
+
+
+// --------------------------------------------------------------------------
+// 3. Vert.x EventBus (@ConsumeEvent) and Reactive Messaging (@Incoming)
+// --------------------------------------------------------------------------
+
+// @ConsumeEvent receives either the payload or a Vert.x Message<T> in parameter 0.
+TaintSourceFormalParam("quarkus", 0, ?method) :-
+  Quarkus_Annotation("consume-event", ?ann),
+  MethodCarries(?method, ?ann),
+  FormalParam(0, ?method, _).
+
+TaintTransferBaseToReturn("<io.vertx.core.eventbus.Message: java.lang.Object body()>").
+TaintTransferBaseToReturn("<io.vertx.core.eventbus.Message: io.vertx.core.MultiMap headers()>").
+
+// MicroProfile Reactive Messaging (@Incoming), gated on Quarkus_Present while
+// all APIs are unconditionally included.
+TaintSourceFormalParam("quarkus", 0, ?method) :-
+  Quarkus_Present(),
+  MethodCarries(?method, "org.eclipse.microprofile.reactive.messaging.Incoming"),
+  FormalParam(0, ?method, _).

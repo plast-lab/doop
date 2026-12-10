@@ -37,7 +37,8 @@
 //   annotations.dl   Annotation chains, annotation values and EnvironmentAnnotation.
 //   constructors.dl, members.dl, generics.dl, names.dl
 //                    Shared helpers over facts/ and basic/.
-//   apis/            Declarative API modules grouped by ecosystem (jakarta/, spring/, quarkus.dl, junit.dl).
+//   apis/            Declarative API modules grouped by ecosystem (java/, jakarta/, spring/, quarkus/, junit.dl),
+//                    with companion *-taint.dl files included under INFORMATION_FLOW.
 //
 // Rules:
 //   - Column 1 (?api) of every shared relation is the API module that produced the tuple.
@@ -100,6 +101,8 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 
 // --- APIs ---
 // Including an API activates it.
+#include "apis/java/jdbc.dl"
+
 #include "apis/jakarta/jakarta-inject.dl"
 #include "apis/jakarta/jakarta-annotation.dl"
 #include "apis/jakarta/jakarta-servlet.dl"
@@ -119,5 +122,24 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 #include "apis/spring/spring-messaging.dl"
 #include "apis/spring/spring-xml.dl"
 
-#include "apis/quarkus.dl"
+#include "apis/quarkus/quarkus.dl"
 #include "apis/junit.dl"
+
+// Companion taint rules: populate the Taint* relations declared in
+// addons/information-flow/declarations.dl when information-flow is active.
+#ifdef INFORMATION_FLOW
+#include "apis/java/jdbc-taint.dl"
+
+#include "apis/jakarta/jakarta-servlet-taint.dl"
+#include "apis/jakarta/jakarta-persistence-taint.dl"
+#include "apis/jakarta/jakarta-rest-taint.dl"
+#include "apis/jakarta/jakarta-websocket-taint.dl"
+
+#include "apis/spring/spring-taint.dl"
+#include "apis/spring/spring-web-taint.dl"
+#include "apis/spring/spring-data-taint.dl"
+#include "apis/spring/spring-security-taint.dl"
+#include "apis/spring/spring-messaging-taint.dl"
+
+#include "apis/quarkus/quarkus-taint.dl"
+#endif // INFORMATION_FLOW

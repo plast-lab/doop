@@ -17,7 +17,6 @@
 //   3. Constructors
 //   4. Phase 1 (IoC inputs)
 //   5. Phase 2 (IoC outputs)
-//   6. Taint sources and sinks
 // ==========================================================================
 
 
@@ -288,99 +287,3 @@ EntryPoint("jakarta-rest", ?run) :-
   JakartaRest_ApplicationType(?app),
   ApiMethodRunOn(?app, ?class, ?run).
 
-
-
-
-// --------------------------------------------------------------------------
-// 6. Taint sources and sinks
-// --------------------------------------------------------------------------
-// Published only when the information-flow addon is loaded (--information-flow),
-// which declares the Taint* relations (addons/information-flow/declarations.dl).
-// Entries use the owner name as label, so a leak row names the specification that
-// produced the taint and the one that consumed it. Both namespaces are covered.
-
-#ifdef INFORMATION_FLOW
-
-// Sources: the request parts the REST runtime binds to application code. Resource
-// methods have no caller in the analysed code, so the formal-parameter and field
-// sources mint a stand-in at the formal or in the field, which is the shape the
-// addon provides for container-invoked entry points.
-
-// Formals carrying a request-parameter annotation: resource method parameters and
-// the constructor and setter parameters the runtime injects.
-TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
-  JakartaRest_Annotation("request-param", ?ann),
-  ParamCarries(?param, ?ann),
-  FormalParam(?index, ?method, ?param).
-
-TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
-  JakartaRest_Annotation("form-param", ?ann),
-  ParamCarries(?param, ?ann),
-  FormalParam(?index, ?method, ?param).
-
-// Fields carrying a request-parameter annotation, filled per request on resources
-// and on @BeanParam aggregator POJOs.
-TaintSourceField("jakarta-rest", ?field) :-
-  JakartaRest_Annotation("request-param", ?ann),
-  FieldCarries(?field, ?ann).
-
-// The entity parameter: the one formal of a resource method bound to the request
-// body, recognised as the formal that no JAX-RS parameter annotation binds to another
-// request part (spec "Resource Method Parameters"). Other annotations (@Valid ...)
-// do not matter.
-.decl JakartaRest_BoundParam(?param:Var)
-
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("request-param", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("form-param", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("bean-param", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_Annotation("suspended", ?ann), ParamCarries(?param, ?ann).
-JakartaRest_BoundParam(?param) :- JakartaRest_ContextParam(?param).
-
-TaintSourceFormalParam("jakarta-rest", ?index, ?method) :-
-  JakartaRest_ResourceMethod(?method),
-  FormalParam(?index, ?method, ?param),
-  !JakartaRest_BoundParam(?param).
-
-// Request objects reaching the code through @Context formals and fields and through
-// the filter chain. A type source also places a stand-in at the result of every
-// body-less call declared as the type. Cookie and PathSegment values arrive through
-// annotated formals or collections and get no type source; MultivaluedMap and
-// Response are built by application code too and are not sources.
-TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.core.UriInfo", ?type).
-TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.core.HttpHeaders", ?type).
-TaintSourceType("jakarta-rest", ?type) :- JakartaOrJavaxName("ws.rs.container.ContainerRequestContext", ?type).
-
-// Sinks: actual parameters of JAX-RS API calls where request-controlled data is a
-// vulnerability. Nearly every id names a namespaced return type as well, so the sinks
-// are written out per namespace.
-//   - Response.seeOther / temporaryRedirect and ResponseBuilder.location: open redirect;
-//   - ResponseBuilder.header and the NewCookie constructor: header injection (name
-//     and value);
-//   - Client.target and WebTarget.path: server-side request forgery.
-// Response entities are not sinks (returning request data is what a REST API does),
-// and URIs assembled through UriBuilder are not followed: the API class delegates to
-// the runtime, so there is no body to analyse.
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder seeOther(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder seeOther(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response: jakarta.ws.rs.core.Response$ResponseBuilder temporaryRedirect(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response: javax.ws.rs.core.Response$ResponseBuilder temporaryRedirect(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder location(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder location(java.net.URI)>").
-
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
-TaintSinkActualParam("jakarta-rest", 1, "<jakarta.ws.rs.core.Response$ResponseBuilder: jakarta.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
-TaintSinkActualParam("jakarta-rest", 1, "<javax.ws.rs.core.Response$ResponseBuilder: javax.ws.rs.core.Response$ResponseBuilder header(java.lang.String,java.lang.Object)>").
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-rest", 1, "<jakarta.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-rest", 1, "<javax.ws.rs.core.NewCookie: void <init>(java.lang.String,java.lang.String)>").
-
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.Client: jakarta.ws.rs.client.WebTarget target(java.lang.String)>").
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.Client: jakarta.ws.rs.client.WebTarget target(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<jakarta.ws.rs.client.WebTarget: jakarta.ws.rs.client.WebTarget path(java.lang.String)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.Client: javax.ws.rs.client.WebTarget target(java.lang.String)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.Client: javax.ws.rs.client.WebTarget target(java.net.URI)>").
-TaintSinkActualParam("jakarta-rest", 0, "<javax.ws.rs.client.WebTarget: javax.ws.rs.client.WebTarget path(java.lang.String)>").
-
-#endif // INFORMATION_FLOW

@@ -1,0 +1,30 @@
+// ==========================================================================
+// Java Database Connectivity (JDBC; java.sql):
+//
+// Models JDBC 4.0+ automatic driver discovery: java.sql.DriverManager loads
+// concrete java.sql.Driver implementations registered in
+// META-INF/services/java.sql.Driver (ServiceLoader) and invokes their public
+// no-arg constructor.
+// ==========================================================================
+
+
+Api("jdbc").
+ApiFamily("jdbc", "java").
+
+
+// Concrete application java.sql.Driver classes listed in META-INF/services/java.sql.Driver.
+.decl Jdbc_ServiceProviderDriver(?class:ClassType)
+
+Jdbc_ServiceProviderDriver(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  ServiceProvider("java.sql.Driver", ?class),
+  basic.SubtypeOf(?class, "java.sql.Driver").
+
+EnvironmentCreatedType("jdbc", ?class) :-
+  Jdbc_ServiceProviderDriver(?class).
+
+EntryPoint("jdbc", ?ctor) :-
+  Jdbc_ServiceProviderDriver(?class),
+  NoArgConstructor(?ctor, ?class),
+  Method_Modifier("public", ?ctor).

@@ -1,0 +1,42 @@
+// ==========================================================================
+// Java Database Connectivity (JDBC) — taint sinks:
+//
+// Companion taint rules for apis/java/jdbc.dl. Populates the Taint* relations
+// declared in addons/information-flow/declarations.dl using "jdbc" as the
+// label. Included only under INFORMATION_FLOW.
+//
+// Bare-bones interface sinks only: core.dl expands method-keyed sinks across
+// basic.MethodOverridesOther, so every JDBC driver (PostgreSQL, MySQL, H2,
+// Oracle, SQL Server) and connection pool (HikariCP, Tomcat JDBC) follows
+// automatically through the type hierarchy.
+// ==========================================================================
+
+
+// SQL injection sinks on java.sql.Statement: raw SQL string passed as argument 0.
+// PreparedStatement.setString / setObject bind parameters safely and are NOT sinks.
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: boolean execute(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: boolean execute(java.lang.String,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: boolean execute(java.lang.String,int[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: boolean execute(java.lang.String,java.lang.String[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: java.sql.ResultSet executeQuery(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: int executeUpdate(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: int executeUpdate(java.lang.String,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: int executeUpdate(java.lang.String,int[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: int executeUpdate(java.lang.String,java.lang.String[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: long executeLargeUpdate(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: long executeLargeUpdate(java.lang.String,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: long executeLargeUpdate(java.lang.String,int[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: long executeLargeUpdate(java.lang.String,java.lang.String[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Statement: void addBatch(java.lang.String)>").
+
+// SQL injection sinks on java.sql.Connection: SQL string compiled into a statement.
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.PreparedStatement prepareStatement(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.PreparedStatement prepareStatement(java.lang.String,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.PreparedStatement prepareStatement(java.lang.String,int[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.PreparedStatement prepareStatement(java.lang.String,java.lang.String[])>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.PreparedStatement prepareStatement(java.lang.String,int,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.PreparedStatement prepareStatement(java.lang.String,int,int,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.CallableStatement prepareCall(java.lang.String)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.CallableStatement prepareCall(java.lang.String,int,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.sql.CallableStatement prepareCall(java.lang.String,int,int,int)>").
+TaintSinkActualParam("jdbc", 0, "<java.sql.Connection: java.lang.String nativeSQL(java.lang.String)>").

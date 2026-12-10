@@ -1,0 +1,45 @@
+// ==========================================================================
+// Spring Core, SpEL and Spring JDBC — taint sinks:
+//
+// Companion taint rules for apis/spring/spring.dl. Populates the Taint*
+// relations declared in addons/information-flow/declarations.dl using
+// "spring" as the label. Included only under INFORMATION_FLOW.
+// ==========================================================================
+
+
+// Expression-language injection (RCE): SpEL expressions compiled by
+// ExpressionParser. Override expansion in core.dl covers SpelExpressionParser
+// and TemplateAwareExpressionParser automatically.
+TaintSinkActualParam("spring", 0, "<org.springframework.expression.ExpressionParser: org.springframework.expression.Expression parseExpression(java.lang.String)>").
+TaintSinkActualParam("spring", 0, "<org.springframework.expression.ExpressionParser: org.springframework.expression.Expression parseExpression(java.lang.String,org.springframework.expression.ParserContext)>").
+
+// SQL injection on Spring JDBC interfaces: every query/update/execute/batchUpdate
+// method on JdbcOperations and NamedParameterJdbcOperations whose parameter 0 is
+// a String or String[] takes a SQL statement in parameter 0. Override expansion in
+// core.dl covers JdbcTemplate and NamedParameterJdbcTemplate automatically, and
+// JdbcClient.sql(String) covers Spring 6.1+'s fluent client.
+.decl Spring_JdbcSqlInterface(?iface:ReferenceType)
+Spring_JdbcSqlInterface("org.springframework.jdbc.core.JdbcOperations").
+Spring_JdbcSqlInterface("org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations").
+
+.decl Spring_JdbcSqlMethodName(?name:symbol)
+Spring_JdbcSqlMethodName("execute").
+Spring_JdbcSqlMethodName("query").
+Spring_JdbcSqlMethodName("queryForStream").
+Spring_JdbcSqlMethodName("queryForObject").
+Spring_JdbcSqlMethodName("queryForMap").
+Spring_JdbcSqlMethodName("queryForList").
+Spring_JdbcSqlMethodName("queryForRowSet").
+Spring_JdbcSqlMethodName("update").
+Spring_JdbcSqlMethodName("batchUpdate").
+
+TaintSinkActualParam("spring", 0, ?method) :-
+  Spring_JdbcSqlInterface(?iface),
+  Method_DeclaringType(?method, ?iface),
+  Method_SimpleName(?method, ?name),
+  Spring_JdbcSqlMethodName(?name),
+  FormalParam(0, ?method, ?param),
+  Var_Type(?param, ?type),
+  ( ?type = "java.lang.String" ; ?type = "java.lang.String[]" ).
+
+TaintSinkActualParam("spring", 0, "<org.springframework.jdbc.core.simple.JdbcClient: org.springframework.jdbc.core.simple.JdbcClient$StatementSpec sql(java.lang.String)>").

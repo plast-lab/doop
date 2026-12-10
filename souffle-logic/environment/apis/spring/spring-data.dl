@@ -10,7 +10,6 @@
 //   2. Repository interfaces and bean names
 //   3. Custom repository fragments
 //   4. Phase 1 and Phase 2 (Registry and IoC)
-//   5. Taint sinks
 // ==========================================================================
 
 
@@ -213,29 +212,3 @@ EntryPoint("spring-data", ?run) :-
   isInterfaceType(?superFrag),
   ApiMethodRunOn(?superFrag, ?impl, ?run).
 
-
-
-
-// --------------------------------------------------------------------------
-// 5. Taint sinks
-// --------------------------------------------------------------------------
-// Published only when the information-flow addon is loaded (--information-flow).
-// The entries use the owner name as label.
-
-#ifdef INFORMATION_FLOW
-
-// No sources: fragment methods receive their arguments from the application caller
-// through the repository proxy, not from the framework. Request-bound Pageable and
-// Sort handler arguments are tainted by spring-web.
-
-// Spring Data JPA: JpaSort.unsafe passes its strings straight into the ORDER BY clause
-// (JPQL injection). Plain Sort / Sort.Order properties are not sinks: since the fix for
-// CVE-2016-6652 Spring Data JPA rejects any property that is not an identifier-like
-// token (QueryUtils.checkSortExpression), so a tainted one raises an exception.
-// JpaSort is a Spring Data JPA class; the ids are listed here because no separate
-// spring-data-jpa specification exists.
-TaintSinkActualParam("spring-data", 0, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort unsafe(java.lang.String[])>").
-TaintSinkActualParam("spring-data", 1, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort unsafe(org.springframework.data.domain.Sort$Direction,java.lang.String[])>").
-TaintSinkActualParam("spring-data", 1, "<org.springframework.data.jpa.domain.JpaSort: org.springframework.data.jpa.domain.JpaSort unsafe(org.springframework.data.domain.Sort$Direction,java.util.List)>").
-
-#endif // INFORMATION_FLOW

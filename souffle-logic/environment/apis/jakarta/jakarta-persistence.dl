@@ -17,7 +17,6 @@
 //   4. Property access
 //   5. Phase 1 (IoC inputs)
 //   6. Phase 2 (IoC outputs)
-//   7. Taint sinks
 // ==========================================================================
 
 
@@ -436,43 +435,3 @@ EntryPoint("jakarta-persistence", ?run) :-
   basic.SubtypeOf(?class, ?declaring),
   MethodRunOn(?method, ?class, ?run).
 
-
-
-
-// --------------------------------------------------------------------------
-// 7. Taint sinks
-// --------------------------------------------------------------------------
-// Published only when the information-flow addon is loaded (--information-flow),
-// which declares the Taint* relations (addons/information-flow/declarations.dl).
-// Entries use the owner name as label, so a leak row names the specification that
-// produced the taint and the one that consumed it. Both namespaces are covered.
-
-#ifdef INFORMATION_FLOW
-
-// Sinks: the query strings EntityManager compiles. A request-controlled JPQL or SQL
-// string reaching them is an injection; the parameter-binding methods (setParameter)
-// are the safe path and are not sinks. Named queries (createNamedQuery) take a name,
-// not a query, and are not sinks either. Every return type is namespaced, so the
-// sinks are written out per namespace.
-// No sources: data read from the database is treated as trusted, as in the
-// information-flow profiles. Provider-specific query APIs (Hibernate Session)
-// belong in the provider's file.
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.TypedQuery createQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createNativeQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createNativeQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.Query createNativeQuery(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.Class[])>").
-TaintSinkActualParam("jakarta-persistence", 0, "<jakarta.persistence.EntityManager: jakarta.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.String[])>").
-
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.TypedQuery createQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createNativeQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createNativeQuery(java.lang.String,java.lang.Class)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.Query createNativeQuery(java.lang.String,java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String)>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.Class[])>").
-TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.String[])>").
-
-#endif // INFORMATION_FLOW

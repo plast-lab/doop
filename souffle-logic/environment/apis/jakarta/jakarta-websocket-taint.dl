@@ -1,0 +1,96 @@
+// ==========================================================================
+// Jakarta WebSocket — taint sources and sinks:
+//
+// Companion taint rules for apis/jakarta/jakarta-websocket.dl. Populates the
+// Taint* relations declared in addons/information-flow/declarations.dl using
+// "jakarta-websocket" as the label. Both jakarta.* and javax.* namespaces
+// are covered. Included only under INFORMATION_FLOW.
+// ==========================================================================
+
+
+// Sources: what the peer sends. Callbacks have no caller in the analysed code, so
+// the formal-parameter sources mint a stand-in at the formal, which is the shape the
+// addon provides for container-invoked entry points.
+
+// The message parameter of an @OnMessage method: the formal that is neither the
+// Session nor a @PathParam variable (WebSocket spec "Receiving messages"). The
+// boolean last-fragment flag is primitive and gets no stand-in.
+.decl JakartaWebSocket_BoundParam(?param:Var)
+
+JakartaWebSocket_BoundParam(?param) :-
+  JakartaWebSocket_Annotation("path-param", ?ann),
+  ParamCarries(?param, ?ann).
+
+JakartaWebSocket_BoundParam(?param) :-
+  JakartaOrJavaxName("websocket.Session", ?session),
+  Var_Type(?param, ?session),
+  FormalParam(_, _, ?param).
+
+TaintSourceFormalParam("jakarta-websocket", ?index, ?method) :-
+  JakartaWebSocket_Annotation("on-message", ?ann),
+  MethodCarries(?method, ?ann),
+  FormalParam(?index, ?method, ?param),
+  !JakartaWebSocket_BoundParam(?param).
+
+// @PathParam variables on any callback: the path is chosen by the peer.
+TaintSourceFormalParam("jakarta-websocket", ?index, ?method) :-
+  JakartaWebSocket_Annotation("path-param", ?ann),
+  ParamCarries(?param, ?ann),
+  FormalParam(?index, ?method, ?param).
+
+// Programmatic MessageHandler.Whole.onMessage(T) and Partial.onMessage(T, boolean):
+// the message is the first formal.
+TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_MessageHandlerApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run).
+
+// Decoder.decode(String / ByteBuffer / Reader / InputStream): the raw message
+// before it becomes the @OnMessage object. Any application decoder, listed on an
+// endpoint or registered programmatically.
+TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_HelperApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run),
+  Method_SimpleName(?run, "decode").
+
+// Configurator.checkOrigin(String): the Origin header of the handshake.
+TaintSourceFormalParam("jakarta-websocket", 0, ?run) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaWebSocket_HelperApi(?api),
+  ApiMethodRunOn(?api, ?class, ?run),
+  Method_SimpleName(?run, "checkOrigin").
+
+// The handshake request seen by Configurator.modifyHandshake: headers, query string
+// and parameters of the opening HTTP request.
+TaintSourceType("jakarta-websocket", ?type) :- JakartaOrJavaxName("websocket.server.HandshakeRequest", ?type).
+
+// The request-derived Session getters. Session itself is not a type source: it is
+// also the handle for sending, so tainting it would taint every value derived from
+// it (remote endpoints, ids, user properties).
+.decl JakartaWebSocket_SessionSourceSignature(?signature:symbol)
+
+JakartaWebSocket_SessionSourceSignature("java.net.URI getRequestURI()").
+JakartaWebSocket_SessionSourceSignature("java.lang.String getQueryString()").
+JakartaWebSocket_SessionSourceSignature("java.util.Map getPathParameters()").
+JakartaWebSocket_SessionSourceSignature("java.util.Map getRequestParameterMap()").
+
+TaintSourceReturn("jakarta-websocket", ?method) :-
+  JakartaWebSocket_SessionSourceSignature(?signature),
+  JakartaOrJavaxMethod("websocket.Session", ?signature, ?method).
+
+// Sinks: the URI a client container connects to (server-side request forgery).
+// Sending to the peer (RemoteEndpoint.sendText / sendBinary / sendObject) is what
+// an endpoint is for and is not a sink. The return type is namespaced, so the sinks
+// are written out per namespace.
+TaintSinkActualParam("jakarta-websocket", 1, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(java.lang.Object,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 1, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(java.lang.Class,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(jakarta.websocket.Endpoint,jakarta.websocket.ClientEndpointConfig,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<jakarta.websocket.WebSocketContainer: jakarta.websocket.Session connectToServer(java.lang.Class,jakarta.websocket.ClientEndpointConfig,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 1, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(java.lang.Object,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 1, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(java.lang.Class,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(javax.websocket.Endpoint,javax.websocket.ClientEndpointConfig,java.net.URI)>").
+TaintSinkActualParam("jakarta-websocket", 2, "<javax.websocket.WebSocketContainer: javax.websocket.Session connectToServer(java.lang.Class,javax.websocket.ClientEndpointConfig,java.net.URI)>").

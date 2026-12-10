@@ -1,0 +1,45 @@
+// ==========================================================================
+// Spring Security — taint sources, transfers, sanitizer and sinks:
+//
+// Companion taint rules for apis/spring/spring-security.dl. Populates the
+// Taint* relations declared in addons/information-flow/declarations.dl using
+// "spring-security" as the label. Included only under INFORMATION_FLOW.
+// ==========================================================================
+
+
+// Sources: the login request as it reaches application authentication code. The
+// username and the Authentication token (principal, credentials, details) are what
+// the client sent, and the callbacks have no caller in the analysed code, so the
+// formal-parameter sources mint a stand-in at the formal. The servlet request seen
+// by attemptAuthentication and the handlers is the type source of jakarta-servlet.
+.decl SpringSecurity_AuthenticationInput(?iface:ReferenceType, ?methodName:symbol, ?index:number)
+
+SpringSecurity_AuthenticationInput("org.springframework.security.core.userdetails.UserDetailsService", "loadUserByUsername", 0).
+SpringSecurity_AuthenticationInput("org.springframework.security.core.userdetails.AuthenticationUserDetailsService", "loadUserDetails", 0).
+SpringSecurity_AuthenticationInput("org.springframework.security.authentication.AuthenticationProvider", "authenticate", 0).
+SpringSecurity_AuthenticationInput("org.springframework.security.authentication.AuthenticationManager", "authenticate", 0).
+
+TaintSourceFormalParam("spring-security", ?index, ?run) :-
+  SpringSecurity_AuthenticationInput(?iface, ?name, ?index),
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  ApiMethodRunOn(?iface, ?class, ?run),
+  Method_SimpleName(?run, ?name).
+
+// Transfers: a tainted Authentication taints what its accessors return. The stand-in
+// at an Authentication formal has no concrete class, so without these the principal
+// and credentials would stay clean. getName comes from Principal.
+TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getPrincipal()>").
+TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getCredentials()>").
+TaintTransferBaseToReturn("<org.springframework.security.core.Authentication: java.lang.Object getDetails()>").
+TaintTransferBaseToReturn("<java.security.Principal: java.lang.String getName()>").
+
+// Sanitizer: a password hash carries no injectable content, so storing or comparing
+// it is not a leak of the raw password.
+TaintSanitizer("<org.springframework.security.crypto.password.PasswordEncoder: java.lang.String encode(java.lang.CharSequence)>").
+
+// Sinks: the URL a redirect strategy sends the client to (open redirect), as used by
+// success, failure, logout and entry-point handlers. The servlet parameter types are
+// namespaced, so the id is written out per namespace.
+TaintSinkActualParam("spring-security", 2, "<org.springframework.security.web.RedirectStrategy: void sendRedirect(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,java.lang.String)>").
+TaintSinkActualParam("spring-security", 2, "<org.springframework.security.web.RedirectStrategy: void sendRedirect(javax.servlet.http.HttpServletRequest,javax.servlet.http.HttpServletResponse,java.lang.String)>").
