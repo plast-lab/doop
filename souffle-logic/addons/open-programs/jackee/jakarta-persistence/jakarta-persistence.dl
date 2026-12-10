@@ -476,3 +476,30 @@ TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager
 TaintSinkActualParam("jakarta-persistence", 0, "<javax.persistence.EntityManager: javax.persistence.StoredProcedureQuery createStoredProcedureQuery(java.lang.String,java.lang.String[])>").
 
 #endif // INFORMATION_FLOW
+
+
+// Jakarta: enum-typed persistent attributes. The provider maps each with a converter built from
+// the enum's constants (Hibernate EnumJavaType, EclipseLink EnumTypeConverter), so values() runs.
+// Field access: the non-static fields of entities, mapped superclasses and embeddables that are
+// neither transient nor @Transient, and the elements of their collections; property access:
+// the persistent getters' results.
+.decl _JakartaPersistence_FieldAccessAttribute(?field:Field)
+_JakartaPersistence_FieldAccessAttribute(?field) :-
+  ( JakartaPersistence_EntityOrMappedSuperclass(?class) ; JakartaPersistence_Embeddable(?class) ),
+  !JakartaPersistence_PropertyAccessClass(?class),
+  Field_DeclaringType(?field, ?class),
+  !Field_Modifier("static", ?field),
+  !Field_Modifier("transient", ?field),
+  JakartaPersistence_Annotation("transient", ?ann),
+  !FieldCarries(?field, ?ann).
+
+EnumConstantsRead("jakarta-persistence", ?enum) :-
+  _JakartaPersistence_FieldAccessAttribute(?field),
+  ( Field_Type(?field, ?enum)
+  ; Field_SignatureType(?field, ?sig), ParameterizedType_Argument(?sig, _, ?enum) ),
+  EnumValuesMethod(?enum, _).
+EnumConstantsRead("jakarta-persistence", ?enum) :-
+  JakartaPersistence_PropertyGetter(?getter, _, _),
+  ( Method_ReturnType(?getter, ?enum)
+  ; Method_SignatureReturn(?getter, ?sig), ParameterizedType_Argument(?sig, _, ?enum) ),
+  EnumValuesMethod(?enum, _).

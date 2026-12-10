@@ -698,6 +698,12 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
   _E_Getter(?method), MethodRunOn(?method, ?t, ?run), ThisVar(?run, ?this),
   mainAnalysis.isImmutableContext(?ctx).
 
+// A getter the writer runs whose result is an enum: the writer's converter for it is built from
+// the enum's constants (core/databinding.dl, EnumConstantsRead).
+mainAnalysis.ReachableContext(?ctx, ?values) :-
+  _E_SerializedGetter(?ctx, ?getter), Method_ReturnType(?getter, ?enum),
+  EnumValuesMethod(?enum, ?values).
+
 // Jakarta CDI programmatic lookup (CDI 4.1 5.6.1, Instance<T>): Instance.select(Class<U>, Annotation...)
 // in reachable code returns an Instance<U>, and its get() returns the bean of type U. SeContainer,
 // WeldContainer and CDI.current() are Instance<Object>; an injected Instance<T> holder selects the same way.

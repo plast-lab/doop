@@ -203,3 +203,31 @@ EntryPoint(?api, ?ctor) :-
   ConstructorOf(?ctor, ?class),
   Method_Arity(?ctor, 0),
   Method_Modifier("public", ?ctor).
+
+
+// --------------------------------------------------------------------------
+// Enum-typed properties
+// --------------------------------------------------------------------------
+// A converter for an enum type is built from the enum's constants (Jackson's EnumSerializer and
+// EnumDeserializer through EnumValues/EnumResolver, Hibernate's EnumJavaType, JAXB's enum
+// adapters): Class.getEnumConstants, which calls the enum's values() reflectively. APIs declare
+// the enums they build converters for; values() runs.
+.decl EnumConstantsRead(?api:symbol, ?enum:ReferenceType)
+.decl EnumValuesMethod(?enum:ReferenceType, ?values:Method)
+
+EnumValuesMethod(?enum, ?values) :-
+  isClassType(?enum), basic.SubtypeOf(?enum, "java.lang.Enum"), ?enum != "java.lang.Enum",
+  Method_DeclaringType(?values, ?enum),
+  Method_SimpleName(?values, "values"),
+  Method_Arity(?values, 0),
+  Method_Modifier("static", ?values).
+
+EntryPoint(?api, ?values) :- EnumConstantsRead(?api, ?enum), EnumValuesMethod(?enum, ?values).
+
+// The properties of bound types: the getters' results (write) and the setters' parameters (read).
+EnumConstantsRead(?api, ?enum) :-
+  BoundType(?api, ?class, "write"), BindingAccessor(?class, "write", ?run),
+  Method_ReturnType(?run, ?enum), EnumValuesMethod(?enum, _).
+EnumConstantsRead(?api, ?enum) :-
+  BoundType(?api, ?class, "read"), BindingAccessor(?class, "read", ?run),
+  FormalParam(0, ?run, ?param), Var_Type(?param, ?enum), EnumValuesMethod(?enum, _).
