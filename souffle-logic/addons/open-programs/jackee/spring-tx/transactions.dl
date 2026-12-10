@@ -1,0 +1,88 @@
+// ==========================================================================
+// Spring transactions (spring-tx, Spring 5.3 to 7.0): @Transactional through the transaction
+// interceptor.
+//
+// @EnableTransactionManagement (directly, or Boot's TransactionAutoConfiguration through its
+// member configuration classes) imports, through TransactionManagementConfigurationSelector,
+// AutoProxyRegistrar (an auto-proxy creator) and ProxyTransactionManagementConfiguration, whose
+// @Bean methods give the TransactionInterceptor and the advisor that applies it to transactional
+// methods (TransactionAttributeSourcePointcut). The auto-proxy creator proxies each bean with a
+// transactional method, and the interceptor runs around each call of one through the proxy:
+// Spring's own code (TransactionAspectSupport.invokeWithinTransaction), which the analysis
+// follows, finds the transaction manager and calls getTransaction, commit and rollback on it.
+// ==========================================================================
+
+
+Api("spring-tx").
+ApiFamily("spring-tx", "spring").
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations
+// --------------------------------------------------------------------------
+// The annotations AnnotationTransactionAttributeSource reads: Spring's, and JTA 1.2's
+// (JtaTransactionAnnotationParser, when the class is present).
+
+.decl SpringTx_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("spring-tx", ?role, ?annotation) :- SpringTx_Annotation(?role, ?annotation).
+
+SpringTx_Annotation("transactional", "org.springframework.transaction.annotation.Transactional").
+SpringTx_Annotation("transactional", ?ann) :- JakartaOrJavaxName("transaction.Transactional", ?ann).
+SpringTx_Annotation("enable", "org.springframework.transaction.annotation.EnableTransactionManagement").
+
+
+// --------------------------------------------------------------------------
+// 2. Transaction management and transactional methods
+// --------------------------------------------------------------------------
+
+.decl SpringTx_Enabled()
+SpringTx_Enabled() :- SpringTx_Annotation("enable", ?ann), Spring_ImportHolder(?ann).
+
+// proxyTargetClass = true forces class proxies for all (AutoProxyRegistrar ->
+// AopConfigUtils.forceAutoProxyCreatorToUseClassProxying), as Boot does by default.
+SpringAop_ProxyTargetClass() :-
+  SpringTx_Annotation("enable", ?ann), Spring_Bean(?holder),
+  TypeAnnotationValue(?holder, ?ann, "proxyTargetClass", _, "boolean", "true", _).
+
+// A transactional method of a bean class: the method (or the method it implements) carries a
+// transactional annotation, or its declaring class or interface does
+// (AbstractFallbackTransactionAttributeSource.computeTransactionAttribute). Static and private
+// methods are never called through the proxy.
+.decl SpringTx_TransactionalMethod(?class:ClassType, ?run:Method)
+SpringTx_TransactionalMethod(?class, ?run) :-
+  SpringTx_Enabled(),
+  Spring_Target(?class),
+  SpringTx_Annotation("transactional", ?ann),
+  MethodRunOn(?method, ?class, ?run),
+  !Method_Modifier("static", ?run), !Method_Modifier("private", ?run),
+  Method_SimpleName(?run, ?name), ?name != "<init>",
+  Method_DeclaringType(?method, ?decl),
+  ( MethodCarries(?method, ?ann) ; MethodCarries(?run, ?ann) ; TypeCarries(?decl, ?ann) ; TypeCarries(?class, ?ann) ).
+
+// The transaction interceptor beans (ProxyTransactionManagementConfiguration.transactionInterceptor).
+.decl SpringTx_Interceptor(?run:Method)
+SpringTx_Interceptor(?run) :-
+  SpringTx_Enabled(),
+  Spring_Target(?class),
+  basic.SubtypeOf(?class, "org.springframework.transaction.interceptor.TransactionInterceptor"),
+  ApiMethodRunOn("org.aopalliance.intercept.MethodInterceptor", ?class, ?run).
+
+
+// --------------------------------------------------------------------------
+// 3. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+
+SpringAop_ProxyCandidate(?class) :- SpringTx_TransactionalMethod(?class, _).
+
+ProxiedBean("spring-tx", ?t, ?kind) :-
+  SpringTx_TransactionalMethod(?class, _), Spring_TargetOf(?t, ?class),
+  SpringAop_ProxyKind(?class, ?kind).
+
+// The interceptor runs around each transactional method; Spring passes it the proxy's own
+// method invocation object (ReflectiveMethodInvocation), which the program does not make.
+Intercepts("spring-tx", ?inv, ?target) :-
+  SpringTx_Interceptor(?inv), SpringTx_TransactionalMethod(_, ?target).
+EntryPoint("spring-tx", ?inv) :-
+  SpringTx_Interceptor(?inv), SpringTx_TransactionalMethod(_, _).
+CallbackArgumentBean("spring-tx", ?inv, 0, "org.aopalliance.intercept.MethodInvocation") :-
+  SpringTx_Interceptor(?inv).

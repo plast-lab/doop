@@ -59,6 +59,7 @@ Taint specifications (`--information-flow`): each framework's sources, sinks and
 `<framework>-taint.dl` next to its model, included by `rules-jackee.dl` under `INFORMATION_FLOW` (Antonis'
 layout); `jdbc/` adds JDBC driver discovery and its taint.
 
-Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions,
-service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
+Spring transactions (`spring-tx`): `@Transactional` beans are proxied and Spring's own `TransactionInterceptor` runs
+around their methods. Superseded from the previous JackEE (in git history): AspectJ (Spring AOP), SPI callbacks
+(the framework callback models), field precision (the mocking core fills only environment-supplied fields). The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.

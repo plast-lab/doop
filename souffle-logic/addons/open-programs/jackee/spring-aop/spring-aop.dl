@@ -553,19 +553,24 @@ _SpringAop_CallbackInterface(?i) :-
   ; ?c = "java.io.Closeable" ; ?c = "java.lang.AutoCloseable" ; ?c = "org.springframework.beans.factory.Aware"
   ; ?c = "groovy.lang.GroovyObject" ),
   basic.SubtypeOf(?i, ?c).
+// The classes the auto-proxy creator proxies: advised ones, and those other modules' advisors
+// apply to (spring-tx: transactional ones).
+.decl SpringAop_ProxyCandidate(?class:ClassType)
+SpringAop_ProxyCandidate(?class) :- SpringAop_Advises(_, _, ?class, _, _).
+
 .decl _SpringAop_ReasonableInterface(?class:ClassType)
 _SpringAop_ReasonableInterface(?class) :-
-  SpringAop_Advises(_, _, ?class, _, _), JdkProxyType(?class, _),
+  SpringAop_ProxyCandidate(?class), JdkProxyType(?class, _),
   basic.SubtypeOf(?class, ?i), isInterfaceType(?i), !_SpringAop_CallbackInterface(?i),
   basic.SubtypeOf(?i, ?j), isInterfaceType(?j), Method_DeclaringType(_, ?j).
 
 .decl SpringAop_ProxyKind(?class:ClassType, ?kind:symbol)
 SpringAop_ProxyKind(?class, "jdk") :-
-  SpringAop_Advises(_, _, ?class, _, _), !SpringAop_ProxyTargetClass(), _SpringAop_ReasonableInterface(?class).
+  SpringAop_ProxyCandidate(?class), !SpringAop_ProxyTargetClass(), _SpringAop_ReasonableInterface(?class).
 SpringAop_ProxyKind(?class, "cglib") :-
-  SpringAop_Advises(_, _, ?class, _, _), SpringAop_ProxyTargetClass().
+  SpringAop_ProxyCandidate(?class), SpringAop_ProxyTargetClass().
 SpringAop_ProxyKind(?class, "cglib") :-
-  SpringAop_Advises(_, _, ?class, _, _), !_SpringAop_ReasonableInterface(?class).
+  SpringAop_ProxyCandidate(?class), !_SpringAop_ReasonableInterface(?class).
 
 .decl _SpringAop_AdviceRun(?advice:Method, ?adviceRun:Method, ?target:Method)
 _SpringAop_AdviceRun(?advice, ?ar, ?run) :-

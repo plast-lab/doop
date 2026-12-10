@@ -29,6 +29,7 @@
 #include "jackee/spring-data/cdi-extension.dl"
 #include "jackee/spring-boot/boot.dl"
 #include "jackee/spring-aop/spring-aop.dl"
+#include "jackee/spring-tx/transactions.dl"
 #include "jackee/spring-web/spring-web.dl"
 #include "jackee/spring-security/security.dl"
 #include "jackee/spring-messaging/listeners.dl"
