@@ -18,11 +18,14 @@ class OpenProgramsTest extends DoopSpec {
         Analysis analysis = analyzeTest('ivy-open-programs', 'org.apache.ivy:ivy:2.3.0', options, 'context-insensitive')
 
         then:
-        metricIsApprox(analysis, "call graph edges (INS)", 109_805)
-        metricIsApprox(analysis, "reachable methods (INS)", 18_950)
-        metricIsApprox(analysis, "array index points-to (INS)", 53_077)
-        metricIsApprox(analysis, "instance field points-to (INS)", 389_306)
-        metricIsApprox(analysis, "var points-to (INS)", 6_888_742)
+        // Ivy uses no framework JackEE models, so its only entry point is Main.main (the previous
+        // JackEE also made every implementation of a library interface, or of an application
+        // interface with two or more implementations, an entry point: 3,112 of them).
+        metricIsApprox(analysis, "call graph edges (INS)", 52_681)
+        metricIsApprox(analysis, "reachable methods (INS)", 9_073)
+        metricIsApprox(analysis, "array index points-to (INS)", 12_961)
+        metricIsApprox(analysis, "instance field points-to (INS)", 107_253)
+        metricIsApprox(analysis, "var points-to (INS)", 2_280_842)
 
 	where:
 	    profile << ['jackee'] // 'servlets-only']
