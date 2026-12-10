@@ -244,6 +244,25 @@ Spring_ImportRaw(?member) :-
   MemberClass(?outer, ?member, "static"),
   Spring_ConfigurationCandidate(?member).
 
+// Spring: what an ImportSelector imports (ConfigurationClassParser.processImports imports the classes
+// selectImports names). A selector computes the names from the importing annotation (an @Enable*'s advice
+// mode, say) out of class literals and class-name constants in its own code, so each configuration
+// class or import helper its methods name is a possible import: all modes at once. A selector a module
+// models itself (Boot's AutoConfigurationImportSelector, which reads lists) is marked
+// Spring_SelectorModelled.
+.decl Spring_SelectorModelled(?selector:ClassType)
+.decl Spring_SelectorImport(?selector:ClassType, ?class:ClassType)
+Spring_SelectorImport(?sel, ?class) :-
+  Spring_ImportHelper(?sel),
+  basic.SubtypeOf(?sel, "org.springframework.context.annotation.ImportSelector"),
+  !Spring_SelectorModelled(?sel),
+  Method_DeclaringType(?m, ?sel),
+  AssignHeapAllocation(?heap, _, ?m),
+  ( ClassHeap_InstanceType(?heap, ?class) ; isStringConstant(?heap), ?class = ?heap ),
+  isClassType(?class),
+  ( Spring_ConfigurationCandidate(?class) ; Spring_IsImportHelperType(?class) ).
+Spring_ImportRaw(?class) :- Spring_SelectorImport(_, ?class).
+
 Spring_ImportHelper(?class) :-
   Spring_ImportRaw(?class),
   Spring_IsImportHelperType(?class).

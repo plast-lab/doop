@@ -335,6 +335,7 @@ BindsIntoExistingValues("spring-boot").
 
 SpringBoot_AutoConfigEnabled() :-
   Spring_ImportHelper("org.springframework.boot.autoconfigure.AutoConfigurationImportSelector").
+Spring_SelectorModelled("org.springframework.boot.autoconfigure.AutoConfigurationImportSelector").
 
 SpringBoot_AutoConfigCandidate(?class) :-
   ServiceProvider("org.springframework.boot.autoconfigure.AutoConfiguration", ?class).

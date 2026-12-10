@@ -10,7 +10,8 @@ import spock.lang.Specification
  * Mapper backs off while its Clock does not; feature.enabled=false (application.properties) and
  * the unset other.key switch Feature and Other off; the unset greeter.enabled matches
  * (matchIfMissing); yaml.flag, set only in application.yml, switches YamlThing on; the program
- * has no servlet API, so the @ConditionalOnWebApplication auto-configuration is skipped.
+ * has no servlet API, so the @ConditionalOnWebApplication auto-configuration is skipped. An
+ * ImportSelector imports the configuration classes its code names (@EnableSelected).
  */
 class TestBootConditions extends DoopSpec {
 
@@ -32,6 +33,8 @@ class TestBootConditions extends DoopSpec {
         slot['<app.Consumer: org.example.auto.Greeter greeter>'] == ['<org.example.auto.ToolsAutoConfiguration: org.example.auto.Greeter greeter()>'] as Set
         slot['<app.Consumer: org.example.auto.YamlThing yamlThing>'] == ['<org.example.auto.ToolsAutoConfiguration: org.example.auto.YamlThing yamlThing()>'] as Set
         slot['<app.Consumer: org.example.auto.Nested nested>'] == ['<org.example.auto.ToolsAutoConfiguration$NestedConfiguration: org.example.auto.Nested nested()>'] as Set
+        // AppConfig's @EnableSelected imports what SelectedImportSelector names.
+        slot['<app.Consumer: org.example.auto.Selected selected>'] == ['<org.example.auto.SelectedConfiguration: org.example.auto.Selected selected()>'] as Set
         !slot.containsKey('<app.Consumer: org.example.auto.Feature feature>')
         !slot.containsKey('<app.Consumer: org.example.auto.Other other>')
         !slot.containsKey('<app.Consumer: org.example.auto.WebThing webThing>')

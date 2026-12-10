@@ -11,5 +11,6 @@ public class Consumer {
     @Autowired(required = false) Other other;
     @Autowired YamlThing yamlThing;
     @Autowired Nested nested;
+    @Autowired Selected selected;
     @Autowired(required = false) WebThing webThing;
 }
