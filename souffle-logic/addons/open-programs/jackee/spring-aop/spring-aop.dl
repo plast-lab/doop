@@ -38,9 +38,10 @@ SpringAop_Annotation("pointcut", "org.aspectj.lang.annotation.Pointcut").
 // 2. Auto-proxying and aspect beans
 // --------------------------------------------------------------------------
 // Advice runs only through the auto-proxy creator (AnnotationAwareAspectJAutoProxyCreator), which
-// a bean registers with @EnableAspectJAutoProxy (its @Import of AspectJAutoProxyRegistrar), or
-// Boot's AopAutoConfiguration when auto-configuration is enabled by a bean and AspectJ's weaver
-// is on the classpath (spring.aop.auto defaults to true; the property is not read here).
+// a bean registers with @EnableAspectJAutoProxy (its @Import of AspectJAutoProxyRegistrar). Boot's
+// AopAutoConfiguration does it through its member configuration classes, which carry
+// @EnableAspectJAutoProxy under their conditions (AspectJ's weaver present, spring.aop.auto and
+// spring.aop.proxy-target-class), so they are beans exactly when Boot registers them.
 // The creator builds advisors from the @Aspect beans: AbstractAspectJAdvisorFactory.isAspect uses
 // AnnotationUtils.findAnnotation, which walks superclasses even though @Aspect is not @Inherited.
 
@@ -48,12 +49,6 @@ SpringAop_Annotation("pointcut", "org.aspectj.lang.annotation.Pointcut").
 
 SpringAop_AutoProxy() :-
   Spring_ImportHolder("org.springframework.context.annotation.EnableAspectJAutoProxy").
-
-SpringAop_AutoProxy() :-
-  Spring_ImportHolder("org.springframework.boot.autoconfigure.EnableAutoConfiguration"),
-  isClassType("org.springframework.boot.autoconfigure.aop.AopAutoConfiguration"),
-  isClassType("org.aspectj.weaver.Advice"),
-  ClassPresent("org.aspectj.weaver.Advice").
 
 .decl SpringAop_AspectBean(?class:ClassType)
 
