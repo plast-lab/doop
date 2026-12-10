@@ -19,8 +19,12 @@ class TestBootAop extends DoopSpec {
     }
 
     static Set<String> pointsTo(Analysis analysis, String var) {
-        new File("${analysis.database}/VarPointsTo.csv").readLines()
-            .collect { it.split('\t') }.findAll { it[3] == var }.collect { it[1] } as Set
+        Set<String> values = [] as Set
+        new File("${analysis.database}/VarPointsTo.csv").eachLine {
+            String[] t = it.split('\t')
+            if (t[3] == var) values << t[1]
+        }
+        values
     }
 
     static final String R = '<app.Asp: void ar(java.lang.Object)>/r#_0'

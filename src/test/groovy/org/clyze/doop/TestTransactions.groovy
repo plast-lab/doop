@@ -21,8 +21,11 @@ class TestTransactions extends DoopSpec {
         String invoke = '<org.springframework.transaction.interceptor.TransactionInterceptor: java.lang.Object invoke(org.aopalliance.intercept.MethodInvocation)>'
         Set<String> intercepts = new File("${analysis.database}/Intercepts.csv").readLines() as Set
         Set<String> reachable = new File("${analysis.database}/Reachable.csv").readLines() as Set
-        Set<String> orders = new File("${analysis.database}/VarPointsTo.csv").readLines()
-            .collect { it.split('\t') }.findAll { it[3] == '<app.Client: void afterPropertiesSet()>/$stack1' }.collect { it[1] } as Set
+        Set<String> orders = [] as Set
+        new File("${analysis.database}/VarPointsTo.csv").eachLine {
+            String[] t = it.split('\t')
+            if (t[3] == '<app.Client: void afterPropertiesSet()>/$stack1') orders << t[1]
+        }
 
         then:
         intercepts.contains("spring-tx\t${invoke}\t<app.OrderService: void place()>".toString())
