@@ -42,7 +42,11 @@ runs the getters of the objects that actually reach the result, and of what thos
 containers through their contents. A declared `Object` binds no class by type.
 
 Spring Boot auto-configuration (`spring-boot`): the `AutoConfiguration.imports` / `spring.factories` lists, minus
-exclusions, filtered by `@ConditionalOnClass`/`@ConditionalOnMissingClass`; other conditions are kept (not evaluated).
+exclusions, processed like any `@Import`, member configuration classes included. Conditions on classes and `@Bean`
+methods (`Spring_ConditionFails`) are decided from the classes present and the packaged configuration
+(`application.properties` / `application.yml`): `@ConditionalOnClass`/`OnMissingClass`, `OnProperty`/`OnBooleanProperty`,
+`OnWebApplication`/`OnNotWebApplication`, `OnThreading`, and, inside auto-configuration, `OnMissingBean` against the
+application's own unconditional beans. Other conditions hold (they can only add beans).
 
 Not yet ported from the previous JackEE (in git history): AspectJ, Spring transactions,
 service-provider callbacks, field precision. The previous JackEE's name/shape heuristics
