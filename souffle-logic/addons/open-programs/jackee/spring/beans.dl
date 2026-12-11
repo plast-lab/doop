@@ -1884,17 +1884,16 @@ EntryPoint("spring", ?run) :-
   Spring_BeanCallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
-// Spring: FactoryBean.getObject on managed targets and application FactoryBean classes.
+// Spring: FactoryBean.getObject on managed targets.
 EntryPoint("spring", ?run) :-
-  ( Spring_Target(?class)
-  ; ( ApplicationClass(?class), ConcreteClassType(?class) ) ),
+  Spring_Target(?class),
   ApiMethodRunOn("org.springframework.beans.factory.FactoryBean", ?class, ?run),
   Method_SimpleName(?run, "getObject").
 
-// Spring: structural callback interfaces on concrete application classes
-// (covers objects instantiated with `new` and registered in code).
+// Spring: structural callback interfaces on managed targets. An object the program makes with
+// `new` and registers in code is the program's own; Spring's code calls it, and the analysis
+// follows that code.
 EntryPoint("spring", ?run) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+  Spring_Target(?class),
   Spring_StructuralCallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).

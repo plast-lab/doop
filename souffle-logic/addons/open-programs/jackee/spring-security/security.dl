@@ -2,7 +2,7 @@
 // Spring Security (Spring Security 5.x to 7.x):
 //
 // Models the authentication, authorization and web-security callbacks that
-// Spring Security invokes on concrete application implementations (such as
+// Spring Security invokes on application beans (such as
 // UserDetailsService, AuthenticationProvider, auth handlers, AuthorizationManager
 // and 5.x WebSecurityConfigurerAdapter).
 //
@@ -77,22 +77,20 @@ ContainerPresent("spring-security") :-
   isClassType("org.springframework.security.web.FilterChainProxy"),
   ClassPresent("org.springframework.security.web.FilterChainProxy").
 
-// Marks security callback methods on concrete application implementations as
-// entry points (structural: handlers and providers are often created with `new` in the
-// security configuration; beans among them run on their bean objects). Components registered as beans are created by spring.dl;
-// servlet filters also get EnvironmentCreatedType from jakarta-servlet.dl.
+// Security callback methods on managed targets, as entry points on their bean objects (spring.dl
+// creates them). Handlers and providers the security configuration makes with `new` are the
+// program's own objects; Spring Security's code calls them, and the analysis follows that code.
+// Servlet filters also get EnvironmentCreatedType from jakarta-servlet.dl.
 
 EntryPoint("spring-security", ?run) :-
   ContainerPresent("spring-security"),
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+  Spring_Target(?class),
   SpringSecurity_CallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
 EntryPoint("spring-security", ?run) :-
   ContainerPresent("spring-security"),
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+  Spring_Target(?class),
   SpringSecurity_TemplateHook(?base, ?name),
   basic.SubtypeOf(?class, ?base),
   Method_DeclaringType(?baseMethod, ?base),

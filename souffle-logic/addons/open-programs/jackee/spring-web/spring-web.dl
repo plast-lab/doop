@@ -279,32 +279,18 @@ SpringWeb_AdviceMethod(?method, ?run) :-
 EntryPoint("spring-web", ?run) :- SpringWeb_AdviceMethod(_, ?run).
 
 
-// Spring: web callbacks. Configurers and the Aware interfaces are called on beans; interceptors,
-// argument resolvers, return value handlers and body advice are often created with `new` in a
-// WebMvcConfigurer and registered in code, so every concrete application class counts.
-.decl SpringWeb_BeanOnlyCallbackInterface(?iface:ReferenceType)
-SpringWeb_BeanOnlyCallbackInterface("org.springframework.web.servlet.config.annotation.WebMvcConfigurer").
-SpringWeb_BeanOnlyCallbackInterface("org.springframework.web.context.ServletContextAware").
-SpringWeb_BeanOnlyCallbackInterface("org.springframework.web.context.ServletConfigAware").
-
+// Spring: web callbacks on managed targets. An interceptor, argument resolver, return value
+// handler or body advice that a WebMvcConfigurer makes with `new` and registers in code is the
+// program's own object; Spring MVC's code calls it, and the analysis follows that code.
 EntryPoint("spring-web", ?run) :-
   ContainerPresent("spring-web"),
   Spring_Target(?class),
-  SpringWeb_BeanOnlyCallbackInterface(?iface),
-  ApiMethodRunOn(?iface, ?class, ?run).
-
-EntryPoint("spring-web", ?run) :-
-  ContainerPresent("spring-web"),
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
   SpringWeb_CallbackInterface(?iface),
-  !SpringWeb_BeanOnlyCallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
 // Spring: servlet filter template hooks on OncePerRequestFilter / GenericFilterBean subclasses.
 EntryPoint("spring-web", ?run) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+  ( Spring_Target(?class) ; JakartaServlet_Component(?class) ),
   SpringWeb_FilterTemplateHook(?base, ?name),
   basic.SubtypeOf(?class, ?base),
   Method_DeclaringType(?baseMethod, ?base),

@@ -303,12 +303,11 @@ BoundDeclaredType("jakarta-rest", ?declared, "write") :-
   MethodRunOn(?method, ?class, _),
   ( Method_SignatureReturn(?method, ?declared) ; Method_ReturnType(?method, ?declared) ).
 
-// Jakarta: provider interface methods on every concrete application implementation
-// (covers @Provider discovery as well as programmatic registration via Application.getClasses
-// or runtime register(new Filter())).
+// Jakarta: provider interface methods on @Provider classes (the runtime's provider objects). A
+// provider the program makes and registers itself (register(new Filter())) is the program's own
+// object, not one the runtime creates.
 EntryPoint("jakarta-rest", ?run) :-
-  ApplicationClass(?class),
-  ConcreteClassType(?class),
+  JakartaRest_Provider(?class),
   JakartaRest_ProviderApiType(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
