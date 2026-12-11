@@ -558,19 +558,22 @@ _SpringAop_CallbackInterface(?i) :-
 .decl SpringAop_ProxyCandidate(?class:ClassType)
 SpringAop_ProxyCandidate(?class) :- SpringAop_Advises(_, _, ?class, _, _).
 
-.decl _SpringAop_ReasonableInterface(?class:ClassType)
-_SpringAop_ReasonableInterface(?class) :-
-  SpringAop_ProxyCandidate(?class), JdkProxyType(?class, _),
+// ProxyProcessorSupport.evaluateProxyInterfaces (shared by the auto-proxy creator and the advising
+// post-processors, e.g. @Async's): a JDK proxy needs one interface that has methods and is not a
+// configuration callback or a language marker.
+.decl SpringAop_ReasonableInterface(?class:ClassType)
+SpringAop_ReasonableInterface(?class) :-
+  JdkProxyType(?class, _),
   basic.SubtypeOf(?class, ?i), isInterfaceType(?i), !_SpringAop_CallbackInterface(?i),
   basic.SubtypeOf(?i, ?j), isInterfaceType(?j), Method_DeclaringType(_, ?j).
 
 .decl SpringAop_ProxyKind(?class:ClassType, ?kind:symbol)
 SpringAop_ProxyKind(?class, "jdk") :-
-  SpringAop_ProxyCandidate(?class), !SpringAop_ProxyTargetClass(), _SpringAop_ReasonableInterface(?class).
+  SpringAop_ProxyCandidate(?class), !SpringAop_ProxyTargetClass(), SpringAop_ReasonableInterface(?class).
 SpringAop_ProxyKind(?class, "cglib") :-
   SpringAop_ProxyCandidate(?class), SpringAop_ProxyTargetClass().
 SpringAop_ProxyKind(?class, "cglib") :-
-  SpringAop_ProxyCandidate(?class), !_SpringAop_ReasonableInterface(?class).
+  SpringAop_ProxyCandidate(?class), !SpringAop_ReasonableInterface(?class).
 
 .decl _SpringAop_AdviceRun(?advice:Method, ?adviceRun:Method, ?target:Method)
 _SpringAop_AdviceRun(?advice, ?ar, ?run) :-

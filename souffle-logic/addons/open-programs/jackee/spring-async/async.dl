@@ -1,0 +1,111 @@
+// ==========================================================================
+// Spring @Async (spring-context, Spring 5.3 to 7.0): asynchronous methods through the async
+// execution interceptor.
+//
+// @EnableAsync imports, through AsyncConfigurationSelector, ProxyAsyncConfiguration, whose @Bean
+// method gives an AsyncAnnotationBeanPostProcessor. Its setBeanFactory (a BeanFactoryAware
+// callback) makes an AsyncAnnotationAdvisor, which makes the interceptor
+// (AnnotationAsyncExecutionInterceptor, in buildAdvice) and keeps it in its advice field. The
+// post-processor proxies each bean with an asynchronous method, or adds the advisor to the proxy
+// the auto-proxy creator already made for it (AbstractAdvisingBeanPostProcessor
+// .postProcessAfterInitialization), and the interceptor runs around each call of one through the
+// proxy: Spring's own code (AsyncExecutionInterceptor.invoke), which the analysis follows, finds
+// the executor (the qualifier's bean, an AsyncConfigurer's, or the TaskExecutor bean) and submits
+// the call to it; the caller gets what the interceptor returns (null, or the executor's Future).
+// ==========================================================================
+
+
+Api("spring-async").
+ApiFamily("spring-async", "spring").
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations
+// --------------------------------------------------------------------------
+// The annotations AsyncAnnotationAdvisor matches: Spring's @Async, and EJB 3.1's @Asynchronous
+// when the class is present.
+
+.decl SpringAsync_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("spring-async", ?role, ?annotation) :- SpringAsync_Annotation(?role, ?annotation).
+
+SpringAsync_Annotation("async", "org.springframework.scheduling.annotation.Async").
+SpringAsync_Annotation("async", ?ann) :- JakartaOrJavaxName("ejb.Asynchronous", ?ann).
+SpringAsync_Annotation("enable", "org.springframework.scheduling.annotation.EnableAsync").
+
+
+// --------------------------------------------------------------------------
+// 2. Asynchronous methods
+// --------------------------------------------------------------------------
+
+.decl SpringAsync_Enabled()
+SpringAsync_Enabled() :- SpringAsync_Annotation("enable", ?ann), Spring_ImportHolder(?ann).
+
+// An asynchronous method of a bean class (AsyncAnnotationAdvisor.buildPointcut: a class filter or
+// a method matcher, both searching the type hierarchy): the method, or a method it overrides or
+// implements, carries an async annotation, or the class or one of its supertypes does. Static and
+// private methods, and Object's, are never called through the proxy.
+.decl SpringAsync_Method(?class:ClassType, ?run:Method)
+SpringAsync_Method(?class, ?run) :-
+  SpringAsync_Enabled(),
+  Spring_Target(?class),
+  SpringAsync_Annotation("async", ?ann),
+  MethodRunOn(?method, ?class, ?run),
+  !Method_Modifier("static", ?run), !Method_Modifier("private", ?run),
+  Method_SimpleName(?run, ?name), ?name != "<init>",
+  Method_DeclaringType(?run, ?rd), ?rd != "java.lang.Object",
+  ( MethodCarries(?method, ?ann) ; MethodCarries(?run, ?ann) ; basic.SubtypeOf(?class, ?sup), TypeCarries(?sup, ?ann) ).
+
+// How the proxy is made. A bean the auto-proxy creator already proxies gets the advisor added to
+// that proxy. Otherwise the post-processor makes its own (prepareProxyFactory): a class proxy
+// when @EnableAsync(proxyTargetClass = true), or when the bean definition preserves the target
+// class (a full @Configuration class, which ConfigurationClassPostProcessor enhances); else
+// evaluateProxyInterfaces, as for the auto-proxy creator.
+.decl SpringAsync_ProxyTargetClass()
+SpringAsync_ProxyTargetClass() :-
+  SpringAsync_Annotation("enable", ?ann), Spring_Bean(?holder),
+  TypeAnnotationValue(?holder, ?ann, "proxyTargetClass", _, "boolean", "true", _).
+
+.decl _SpringAsync_FullConfiguration(?class:ClassType)
+_SpringAsync_FullConfiguration(?class) :-
+  SpringAsync_Method(?class, _),
+  TypeCarries(?class, "org.springframework.context.annotation.Configuration"),
+  !TypeAnnotationValue(?class, _, "proxyBeanMethods", _, "boolean", "false", _).
+
+.decl SpringAsync_ProxyKind(?class:ClassType, ?kind:symbol)
+SpringAsync_ProxyKind(?class, ?kind) :-
+  SpringAsync_Method(?class, _), SpringAop_ProxyKind(?class, ?kind).
+SpringAsync_ProxyKind(?class, "cglib") :-
+  SpringAsync_Method(?class, _), !SpringAop_ProxyCandidate(?class),
+  ( SpringAsync_ProxyTargetClass() ; _SpringAsync_FullConfiguration(?class) ; !SpringAop_ReasonableInterface(?class) ).
+SpringAsync_ProxyKind(?class, "jdk") :-
+  SpringAsync_Method(?class, _), !SpringAop_ProxyCandidate(?class),
+  !SpringAsync_ProxyTargetClass(), !_SpringAsync_FullConfiguration(?class), SpringAop_ReasonableInterface(?class).
+
+// The interceptor's invoke (AsyncExecutionInterceptor.invoke, for MethodInterceptor.invoke).
+.decl SpringAsync_Interceptor(?run:Method)
+SpringAsync_Interceptor(?run) :-
+  SpringAsync_Enabled(),
+  ApiMethodRunOn("org.aopalliance.intercept.MethodInterceptor",
+                 "org.springframework.scheduling.annotation.AnnotationAsyncExecutionInterceptor", ?run).
+
+
+// --------------------------------------------------------------------------
+// 3. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+
+ProxiedBean("spring-async", ?t, ?kind) :-
+  SpringAsync_Method(?class, _), Spring_TargetOf(?t, ?class),
+  SpringAsync_ProxyKind(?class, ?kind).
+
+// The interceptor runs on the objects the advisor keeps (the ones Spring's code made), around each
+// asynchronous method, with the proxy's own method invocation object (ReflectiveMethodInvocation),
+// which the program does not make; the call's result is what it returns.
+CallbackReceiverFromField("spring-async", "org.aopalliance.intercept.MethodInterceptor",
+  "<org.springframework.scheduling.annotation.AsyncAnnotationAdvisor: org.aopalliance.aop.Advice advice>") :-
+  SpringAsync_Enabled().
+Intercepts("spring-async", ?inv, ?target) :-
+  SpringAsync_Interceptor(?inv), SpringAsync_Method(_, ?target).
+InterceptorResultReplaces("spring-async", ?inv) :-
+  SpringAsync_Interceptor(?inv).
+CallbackArgumentBean("spring-async", ?inv, 0, "org.aopalliance.intercept.MethodInvocation") :-
+  SpringAsync_Interceptor(?inv).

@@ -274,6 +274,11 @@ EntryPoint(?container, ?method) :-
 // is passed (WebSocket: Session.addMessageHandler(handler) -> the handler's onMessage).
 .decl CallbackReceiverFromCall(?api:symbol, ?apiType:ReferenceType, ?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number)
 
+// The framework calls the methods of API type ?apiType on the objects its own code stores in field
+// ?field: the method each object's class runs for them runs on that object (Spring @Async: the
+// interceptor AsyncAnnotationAdvisor keeps in its advice field, which the proxies run).
+.decl CallbackReceiverFromField(?api:symbol, ?apiType:ReferenceType, ?field:Field)
+
 // The framework passes what method ?source returns as argument ?index (WebSocket: what an
 // endpoint's Decoder.decode returns, to its @OnMessage method); the engine keeps only objects of
 // the parameter's type.

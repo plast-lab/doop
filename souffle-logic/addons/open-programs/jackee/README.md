@@ -60,6 +60,11 @@ Taint specifications (`--information-flow`): each framework's sources, sinks and
 layout); `jdbc/` adds JDBC driver discovery and its taint.
 
 Spring transactions (`spring-tx`): `@Transactional` beans are proxied and Spring's own `TransactionInterceptor` runs
-around their methods. Superseded from the previous JackEE (in git history): AspectJ (Spring AOP), SPI callbacks
+around their methods. Spring `@Async` (`spring-async`): `@EnableAsync`'s post-processor proxies beans with
+asynchronous methods (its own `proxyTargetClass`, or the auto-proxy creator's proxy when there is one), and Spring's
+`AsyncExecutionInterceptor` runs around them on the object Spring's code makes (`CallbackReceiverFromField`: the
+advisor's `advice` field), reaching the application's executor. Spring caching (`spring-cache`): `@Cacheable`/`@CachePut`/`@CacheEvict`/
+`@Caching` beans are proxied and Spring's `CacheInterceptor` runs around them; JSR-107 annotations get
+`JCacheInterceptor` only when `CachingConfigurationSelector` would import the JCache configuration. Superseded from the previous JackEE (in git history): AspectJ (Spring AOP), SPI callbacks
 (the framework callback models), field precision (the mocking core fills only environment-supplied fields). The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.

@@ -1,0 +1,121 @@
+// ==========================================================================
+// Spring caching (spring-context, Spring 5.3 to 7.0): @Cacheable and friends through the cache
+// interceptor.
+//
+// @EnableCaching imports, through CachingConfigurationSelector (proxy mode), AutoProxyRegistrar
+// (an auto-proxy creator) and ProxyCachingConfiguration, whose @Bean methods give the
+// CacheInterceptor and the advisor that applies it to the methods with cache operations; and,
+// when JSR-107 and Spring's JCache support are both present, ProxyJCacheConfiguration, the same
+// for the JCache annotations (JCacheInterceptor). The auto-proxy creator proxies each bean with
+// such a method, and the interceptor runs around each call of one through the proxy: Spring's own
+// code (CacheAspectSupport.execute, JCacheAspectSupport.execute), which the analysis follows,
+// finds the cache manager and its caches. What the caller gets is the method's result, now or
+// from an earlier call, so the call keeps its result.
+// ==========================================================================
+
+
+Api("spring-cache").
+ApiFamily("spring-cache", "spring").
+
+
+// --------------------------------------------------------------------------
+// 1. Annotations
+// --------------------------------------------------------------------------
+// The annotations SpringCacheAnnotationParser reads, and those AnnotationJCacheOperationSource
+// reads (JSR-107).
+
+.decl SpringCache_Annotation(?role:symbol, ?annotation:Annotation)
+EnvironmentAnnotation("spring-cache", ?role, ?annotation) :- SpringCache_Annotation(?role, ?annotation).
+
+SpringCache_Annotation("operation", "org.springframework.cache.annotation.Cacheable").
+SpringCache_Annotation("operation", "org.springframework.cache.annotation.CacheEvict").
+SpringCache_Annotation("operation", "org.springframework.cache.annotation.CachePut").
+SpringCache_Annotation("operation", "org.springframework.cache.annotation.Caching").
+SpringCache_Annotation("jcache-operation", "javax.cache.annotation.CacheResult").
+SpringCache_Annotation("jcache-operation", "javax.cache.annotation.CachePut").
+SpringCache_Annotation("jcache-operation", "javax.cache.annotation.CacheRemove").
+SpringCache_Annotation("jcache-operation", "javax.cache.annotation.CacheRemoveAll").
+SpringCache_Annotation("enable", "org.springframework.cache.annotation.EnableCaching").
+
+
+// --------------------------------------------------------------------------
+// 2. Configuration
+// --------------------------------------------------------------------------
+// CachingConfigurationSelector.getProxyImports (the AspectJ mode's weaving is not modelled).
+
+Spring_SelectorModelled("org.springframework.cache.annotation.CachingConfigurationSelector").
+Spring_ImportRaw("org.springframework.context.annotation.AutoProxyRegistrar"),
+Spring_ImportRaw("org.springframework.cache.annotation.ProxyCachingConfiguration") :-
+  Spring_ImportHelper("org.springframework.cache.annotation.CachingConfigurationSelector").
+Spring_ImportRaw("org.springframework.cache.jcache.config.ProxyJCacheConfiguration") :-
+  Spring_ImportHelper("org.springframework.cache.annotation.CachingConfigurationSelector"),
+  ClassPresent("javax.cache.Cache"),
+  ClassPresent("org.springframework.cache.jcache.config.ProxyJCacheConfiguration").
+
+.decl SpringCache_Enabled()
+SpringCache_Enabled() :- SpringCache_Annotation("enable", ?ann), Spring_ImportHolder(?ann).
+
+// proxyTargetClass = true forces class proxies for all, as for transactions.
+SpringAop_ProxyTargetClass() :-
+  SpringCache_Annotation("enable", ?ann), Spring_Bean(?holder),
+  TypeAnnotationValue(?holder, ?ann, "proxyTargetClass", _, "boolean", "true", _).
+
+
+// --------------------------------------------------------------------------
+// 3. Cached methods and interceptors
+// --------------------------------------------------------------------------
+
+// A method with cache operations of a bean class, for the interceptor of ?flavor
+// (AbstractFallbackCacheOperationSource.computeCacheOperations: the method or the method it
+// implements carries an operation annotation, or its declaring class or interface does; public
+// methods only, as AnnotationCacheOperationSource's default). JCache operations are read from
+// the method only (AbstractFallbackJCacheOperationSource), of any visibility.
+.decl SpringCache_Method(?flavor:symbol, ?class:ClassType, ?run:Method)
+SpringCache_Method("spring", ?class, ?run) :-
+  SpringCache_Enabled(),
+  Spring_Target(?class),
+  SpringCache_Annotation("operation", ?ann),
+  MethodRunOn(?method, ?class, ?run),
+  Method_Modifier("public", ?run), !Method_Modifier("static", ?run),
+  Method_SimpleName(?run, ?name), ?name != "<init>",
+  Method_DeclaringType(?method, ?decl),
+  ( MethodCarries(?method, ?ann) ; MethodCarries(?run, ?ann) ; TypeCarries(?decl, ?ann) ; TypeCarries(?class, ?ann) ).
+SpringCache_Method("jcache", ?class, ?run) :-
+  SpringCache_Enabled(),
+  Spring_ImportedBean("org.springframework.cache.jcache.config.ProxyJCacheConfiguration"),
+  Spring_Target(?class),
+  SpringCache_Annotation("jcache-operation", ?ann),
+  MethodRunOn(?method, ?class, ?run),
+  !Method_Modifier("static", ?run), !Method_Modifier("private", ?run),
+  ( MethodCarries(?method, ?ann) ; MethodCarries(?run, ?ann) ).
+
+// The interceptor beans (ProxyCachingConfiguration.cacheInterceptor,
+// ProxyJCacheConfiguration.cacheInterceptor).
+.decl SpringCache_Interceptor(?flavor:symbol, ?run:Method)
+SpringCache_Interceptor(?flavor, ?run) :-
+  SpringCache_Enabled(),
+  ( ?flavor = "spring", ?base = "org.springframework.cache.interceptor.CacheInterceptor"
+  ; ?flavor = "jcache", ?base = "org.springframework.cache.jcache.interceptor.JCacheInterceptor" ),
+  Spring_Target(?class), basic.SubtypeOf(?class, ?base),
+  ApiMethodRunOn("org.aopalliance.intercept.MethodInterceptor", ?class, ?run).
+
+
+// --------------------------------------------------------------------------
+// 4. Phase 2 (IoC outputs)
+// --------------------------------------------------------------------------
+
+SpringAop_ProxyCandidate(?class) :- SpringCache_Method(_, ?class, _).
+
+ProxiedBean("spring-cache", ?t, ?kind) :-
+  SpringCache_Method(_, ?class, _), Spring_TargetOf(?t, ?class),
+  SpringAop_ProxyKind(?class, ?kind).
+
+// The interceptor runs around each method with its flavor's operations; Spring passes it the
+// proxy's own method invocation object (ReflectiveMethodInvocation), which the program does not
+// make.
+Intercepts("spring-cache", ?inv, ?target) :-
+  SpringCache_Interceptor(?flavor, ?inv), SpringCache_Method(?flavor, _, ?target).
+EntryPoint("spring-cache", ?inv) :-
+  SpringCache_Interceptor(?flavor, ?inv), SpringCache_Method(?flavor, _, _).
+CallbackArgumentBean("spring-cache", ?inv, 0, "org.aopalliance.intercept.MethodInvocation") :-
+  SpringCache_Interceptor(_, ?inv).
