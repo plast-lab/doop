@@ -380,6 +380,18 @@ _E_CallArgumentVar(?ct, ?cn, ?ai, ?arg) :-
 _E_CallArgument(?ct, ?cn, ?ai, ?v) :-
   _E_CallArgumentVar(?ct, ?cn, ?ai, ?arg),
   mainAnalysis.VarPointsTo(_, ?v, _, ?arg).
+// The same, for the call sites in application classes.
+.decl _E_ProgramCallArgument(?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number, ?value:Value)
+.decl _E_ProgramCallArgumentVar(?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number, ?arg:Var)
+_E_ProgramCallArgumentVar(?ct, ?cn, ?ai, ?arg) :-
+  CallbackReceiverFromProgramCall(_, _, ?ct, ?cn, ?ai),
+  MethodInvocation_Method(?invo, ?callee), Method_SimpleName(?callee, ?cn),
+  Method_DeclaringType(?callee, ?decl), basic.SubtypeOf(?decl, ?ct),
+  Instruction_Method(?invo, ?in), Method_DeclaringType(?in, ?inClass), ApplicationClass(?inClass),
+  ActualParam(?ai, ?invo, ?arg).
+_E_ProgramCallArgument(?ct, ?cn, ?ai, ?v) :-
+  _E_ProgramCallArgumentVar(?ct, ?cn, ?ai, ?arg),
+  mainAnalysis.VarPointsTo(_, ?v, _, ?arg).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
   CallbackArgumentFromCall(_, ?m, ?i, ?ct, ?cn, ?ai), FormalParam(?i, ?m, ?p),
   _E_CallArgument(?ct, ?cn, ?ai, ?v),
@@ -413,6 +425,9 @@ _E_RegisteredReceiver(?run, ?v) :-
   CallbackReceiverFromCall(_, ?apiType, ?ct, ?cn, ?ai), _E_CallArgument(?ct, ?cn, ?ai, ?v),
   mainAnalysis.Value_Type(?v, ?t), ApiMethodRunOn(?apiType, ?t, ?run).
 _E_RegisteredReceiver(?run, ?v) :-
+  CallbackReceiverFromProgramCall(_, ?apiType, ?ct, ?cn, ?ai), _E_ProgramCallArgument(?ct, ?cn, ?ai, ?v),
+  mainAnalysis.Value_Type(?v, ?t), ApiMethodRunOn(?apiType, ?t, ?run).
+_E_RegisteredReceiver(?run, ?v) :-
   CallbackReceiverFromField(_, ?apiType, ?f), mainAnalysis.InstanceFieldPointsTo(_, ?v, ?f, _, _),
   mainAnalysis.Value_Type(?v, ?t), ApiMethodRunOn(?apiType, ?t, ?run).
 mainAnalysis.ReachableContext(?ctx, ?run), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
@@ -423,6 +438,8 @@ mainAnalysis.EntryPointMethod(?target) :- _E_RegisteredReceiver(?run, _), Bridge
 .decl _E_RegisteredRun(?run:Method)
 _E_RegisteredRun(?run) :-
   CallbackReceiverFromCall(_, ?apiType, _, _, _), ConcreteClassType(?class), ApiMethodRunOn(?apiType, ?class, ?run).
+_E_RegisteredRun(?run) :-
+  CallbackReceiverFromProgramCall(_, ?apiType, _, _, _), ConcreteClassType(?class), ApiMethodRunOn(?apiType, ?class, ?run).
 _E_RegisteredRun(?run) :-
   CallbackReceiverFromField(_, ?apiType, ?f), Field_Type(?f, ?ft),
   ConcreteClassType(?class), basic.SubtypeOf(?class, ?ft), ApiMethodRunOn(?apiType, ?class, ?run).

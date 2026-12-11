@@ -274,6 +274,12 @@ EntryPoint(?container, ?method) :-
 // is passed (WebSocket: Session.addMessageHandler(handler) -> the handler's onMessage).
 .decl CallbackReceiverFromCall(?api:symbol, ?apiType:ReferenceType, ?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number)
 
+// The same, for the calls the application's own code makes only: the framework's own code passes
+// its own objects to these methods too, and the analysis follows what it does with them (Spring
+// Security: the program's httpBasic(b -> b.authenticationEntryPoint(new Ep())), not the entry
+// points the configurers make).
+.decl CallbackReceiverFromProgramCall(?api:symbol, ?apiType:ReferenceType, ?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number)
+
 // The framework calls the methods of API type ?apiType on the objects its own code stores in field
 // ?field: the method each object's class runs for them runs on that object (Spring @Async: the
 // interceptor AsyncAnnotationAdvisor keeps in its advice field, which the proxies run).

@@ -65,6 +65,6 @@ asynchronous methods (its own `proxyTargetClass`, or the auto-proxy creator's pr
 `AsyncExecutionInterceptor` runs around them on the object Spring's code makes (`CallbackReceiverFromField`: the
 advisor's `advice` field), reaching the application's executor. Spring caching (`spring-cache`): `@Cacheable`/`@CachePut`/`@CacheEvict`/
 `@Caching` beans are proxied and Spring's `CacheInterceptor` runs around them; JSR-107 annotations get
-`JCacheInterceptor` only when `CachingConfigurationSelector` would import the JCache configuration. Superseded from the previous JackEE (in git history): AspectJ (Spring AOP), SPI callbacks
+`JCacheInterceptor` only when `CachingConfigurationSelector` would import the JCache configuration. Spring Security (`spring-security`): an object the application's own code passes to a Spring Security method as one of its callback types (`authenticationEntryPoint(new Ep())`) gets that type's callbacks, on that object (`CallbackReceiverFromProgramCall`); what Spring Security's own code passes there, the analysis follows through that code. Superseded from the previous JackEE (in git history): AspectJ (Spring AOP), SPI callbacks
 (the framework callback models), field precision (the mocking core fills only environment-supplied fields). The previous JackEE's name/shape heuristics
 (`heuristics/`) were dropped: no guessing, only framework mechanisms.

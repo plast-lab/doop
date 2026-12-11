@@ -100,3 +100,15 @@ EntryPoint("spring-security", ?run) :-
   !Method_Modifier("private", ?baseMethod),
   !Method_Modifier("static", ?baseMethod),
   MethodRunOn(?baseMethod, ?class, ?run).
+
+// Callbacks the program hands to Spring Security (httpBasic(b -> b.authenticationEntryPoint(new Ep())),
+// new ExceptionTranslationFilter(entryPoint), ...): Spring Security keeps the object and calls the
+// interface's methods on it. A parameter of a Spring Security method or constructor whose type is
+// one of the callback interfaces registers what the application's code passes there; what
+// Spring Security's own configurers pass, the analysis follows through their code.
+CallbackReceiverFromProgramCall("spring-security", ?iface, ?decl, ?name, ?i) :-
+  ContainerPresent("spring-security"),
+  SpringSecurity_CallbackInterface(?iface),
+  Method_DeclaringType(?m, ?decl), match("org[.]springframework[.]security[.].*", ?decl),
+  Method_SimpleName(?m, ?name),
+  FormalParam(?i, ?m, ?p), Var_Type(?p, ?iface).
