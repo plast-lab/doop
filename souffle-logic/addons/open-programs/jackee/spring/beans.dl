@@ -272,6 +272,69 @@ Spring_ImportedBean(?class) :-
   Spring_InstantiableClass(?class),
   !Spring_IsImportHelperType(?class).
 
+// Spring: beans registered in code (BeanDefinitionRegistry.registerBeanDefinition, registerBean). The
+// container runs an import registrar's registerBeanDefinitions (ImportBeanDefinitionRegistrar, BeanRegistrar)
+// and a registry post-processor's postProcessBeanDefinitionRegistry (BeanDefinitionRegistryPostProcessor beans);
+// their code, and the static, private and constructor calls it makes (resolved without points-to), builds the
+// definitions. In a method of that code that registers, a definition's class is a class literal that reaches
+// a bean definition's constructor, setBeanClass or registerBean there, or the class literal a definition
+// class's own constructor gives setBeanClass or its super constructor (Boot's
+// AutoConfigurationPackages.BasePackagesBeanDefinition), for the definitions the method allocates. Facts only
+// (Spring_Bean is Phase 1); definitions built far from the registering method are not followed.
+.decl Spring_BeanDefinitionType(?type:ReferenceType)
+Spring_BeanDefinitionType(?type) :- basic.SubtypeOf(?type, "org.springframework.beans.factory.config.BeanDefinition").
+
+.decl _Spring_RegistrationCode(?method:Method)
+_Spring_RegistrationCode(?m) :-
+  Spring_ImportHelper(?c),
+  ( basic.SubtypeOf(?c, "org.springframework.context.annotation.ImportBeanDefinitionRegistrar")
+  ; basic.SubtypeOf(?c, "org.springframework.beans.factory.BeanRegistrar") ),
+  Method_DeclaringType(?m, ?c).
+_Spring_RegistrationCode(?m) :-
+  Spring_Bean(?c), basic.SubtypeOf(?c, "org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor"),
+  Method_DeclaringType(?m, ?c).
+_Spring_RegistrationCode(?callee) :-
+  _Spring_RegistrationCode(?m), Instruction_Method(?invo, ?m),
+  ( isStaticMethodInvocation_Insn(?invo) ; SpecialMethodInvocation_Base(?invo, _) ),
+  MethodInvocation_Method(?invo, ?callee).
+
+// A registering call (registerBeanDefinition, or registerBean of a registry, a context or Spring 7's BeanRegistry).
+.decl _Spring_RegisterCall(?invo:MethodInvocation, ?method:Method)
+_Spring_RegisterCall(?invo, ?m) :-
+  _Spring_RegistrationCode(?m), Instruction_Method(?invo, ?m),
+  MethodInvocation_Method(?invo, ?sig),
+  ( Method_SimpleName(?sig, "registerBeanDefinition") ; Method_SimpleName(?sig, "registerBean") ),
+  Method_DeclaringType(?sig, ?dt),
+  ( basic.SubtypeOf(?dt, "org.springframework.beans.factory.support.BeanDefinitionRegistry")
+  ; basic.SubtypeOf(?dt, "org.springframework.context.support.GenericApplicationContext")
+  ; basic.SubtypeOf(?dt, "org.springframework.beans.factory.BeanRegistry") ).
+
+// A class literal passed, in ?m, to a call that names a definition's class.
+.decl _Spring_DefinitionClassArg(?method:Method, ?class:ClassType)
+_Spring_DefinitionClassArg(?m, ?class) :-
+  Instruction_Method(?invo, ?m), MethodInvocation_Method(?invo, ?sig),
+  Method_DeclaringType(?sig, ?dt), Method_SimpleName(?sig, ?n),
+  ( Spring_BeanDefinitionType(?dt), ( ?n = "<init>" ; ?n = "setBeanClass" )
+  ; ?dt = "org.springframework.beans.factory.support.BeanDefinitionBuilder"
+  ; ?n = "registerBean" ),
+  ActualParam(_, ?invo, ?arg),
+  AssignInstruction_To(?insn, ?arg), Instruction_Method(?insn, ?m),
+  AssignHeapAllocation_Heap(?insn, ?heap), ClassHeap_InstanceType(?heap, ?class).
+
+.decl Spring_CodeRegisteredBean(?class:ClassType)
+Spring_CodeRegisteredBean(?class) :-
+  _Spring_RegisterCall(_, ?m), _Spring_DefinitionClassArg(?m, ?class).
+// A definition class allocated in the registering method, whose constructors name the class.
+Spring_CodeRegisteredBean(?class) :-
+  _Spring_RegisterCall(_, ?m),
+  Instruction_Method(?insn, ?m), AssignHeapAllocation_Heap(?insn, ?heap), isNormalHeap(?heap),
+  HeapAllocation_Type(?heap, ?def), Spring_BeanDefinitionType(?def),
+  Method_DeclaringType(?ctor, ?def), Method_SimpleName(?ctor, "<init>"),
+  _Spring_DefinitionClassArg(?ctor, ?class).
+
+Spring_Bean(?class) :-
+  Spring_CodeRegisteredBean(?class), Spring_InstantiableClass(?class), ContainerPresent("spring").
+
 // Spring: @Bean methods declared on a bean class or its supertypes, static ones included.
 .decl Spring_BeanMethodClass(?bean:ClassType, ?method:Method)
 .decl Spring_BeanMethod(?method:Method)
