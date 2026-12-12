@@ -1,0 +1,104 @@
+// ==========================================================================
+// Lookup pattern:
+//
+// The program asks the environment for objects (Fowler's Service Locator, 2004):
+// ctx.getBean(Foo.class), CDI.current().select(Foo.class).get(),
+// em.find(Order.class, id). The opposite of injection (patterns/ioc.dl), where
+// the environment pushes objects into the program without being asked.
+//
+// A lookup returns entries of a registry (patterns/registry.dl). The engine
+// handles every lookup call the same way, as filters in a row:
+//   1. start from all entries of the registry (or the entries a query object holds);
+//   2. for each key argument, keep the entries that match a value the argument may hold;
+//   3. return the entries in the method's return type: the entries' objects, a JDK
+//      container of them (array, List, Set, Map, Optional, Iterator, Stream) or a
+//      new query object (LookupQuery) that holds them.
+//
+// Sound by construction: keys only narrow, a key value the analysis cannot read
+// narrows nothing, and when several entries match all are kept (the real call
+// returns one of them, or throws).
+// ==========================================================================
+
+
+
+
+// --------------------------------------------------------------------------
+// Relations
+// --------------------------------------------------------------------------
+
+// A call to this method returns entries of ?registry.
+// Calls to a method that overrides it count too.
+// It doesn't say which arguments narrow the result (that's LookupKey).
+// Spring: BeanFactory.getBean, getBeanProvider, ListableBeanFactory.getBeansOfType, @Lookup methods
+// Jakarta: CDI.current(), BeanContainer.createInstance(), EntityManager.find, createQuery
+.decl LookupMethod(?api:symbol, ?method:Method, ?registry:symbol)
+
+
+// Argument ?index (from 0, the receiver not counted) of this method describes
+// which entries to return. The method is a LookupMethod or a method of a
+// LookupQuery type.
+// The engine reads the values the argument may hold:
+//   - a string: the entries with that name (RegistryEntryName);
+//   - a Class object, a type token (an object of a class whose generic superclass
+//     has a type argument, e.g. new TypeLiteral<Foo>() {}) or an annotation object
+//     (e.g. new CreditLiteral()): the entries that are of that type or carry that
+//     annotation;
+//   - an object an earlier lookup returned: the entries it holds;
+//   - an array: what its elements describe (only when javac sized it, as for varargs);
+//   - any other value: no narrowing.
+// Several keys on one method must all match; several values of one key mean any of them.
+// Only arguments the real call uses to choose entries are keys: a key that
+// narrows by something else loses entries.
+// Spring: the name and the Class of getBean(String, Class), not the constructor
+//         arguments of getBean(String, Object...)
+// Jakarta: the qualifiers of Instance.select(Annotation...), not the id of
+//          EntityManager.find(Class, Object)
+.decl LookupKey(?api:symbol, ?method:Method, ?index:number)
+
+
+// Objects of this type (or a subtype) hold a lookup that runs later (Fowler's
+// Query Object). The engine makes one when a lookup returns this type, and every
+// call on it continues the lookup from the entries it holds (fluent calls like
+// select or setParameter return a new one).
+// An injected slot of this type gets one that holds the slot's HolderInjectedWith
+// sources (patterns/ioc.dl), so injected and looked-up query objects behave alike.
+// Spring: ObjectFactory (and ObjectProvider)
+// Jakarta: Provider, Instance, Instance.Handle, Query, CriteriaQuery
+.decl LookupQuery(?api:symbol, ?type:ReferenceType)
+
+
+
+// --------------------------------------------------------------------------
+// Checks
+// --------------------------------------------------------------------------
+// Rows naming a library the program doesn't contain stay silent: the checks
+// below only look at methods present in the facts.
+
+API_CHECK(LookupMethod, ?method, (?api, ?method, _))
+API_CHECK(LookupKey, ?method, (?api, ?method, _))
+API_CHECK(LookupQuery, ?type, (?api, ?type))
+
+EnvironmentWarning(?api, "LookupMethod", ?method, "Registry name is empty") :-
+  LookupMethod(?api, ?method, "").
+
+// A method declared on a LookupQuery type (or a subtype of one).
+.decl _Lookup_QueryMethod(?method:Method)
+_Lookup_QueryMethod(?method) :-
+  LookupQuery(_, ?query),
+  basic.SubtypeOf(?type, ?query),
+  Method_DeclaringType(?method, ?type).
+
+EnvironmentWarning(?api, "LookupKey", ?method, "Not a lookup method or a method of a lookup query") :-
+  LookupKey(?api, ?method, _),
+  isMethod(?method),
+  !LookupMethod(_, ?method, _),
+  !_Lookup_QueryMethod(?method).
+
+EnvironmentWarning(?api, "LookupKey", ?method, "No parameter at this index") :-
+  LookupKey(?api, ?method, ?index),
+  Method_Arity(?method, ?arity),
+  ?index >= ?arity.
+
+EnvironmentWarning(?api, "LookupKey", ?method, "No parameter at this index") :-
+  LookupKey(?api, ?method, ?index),
+  ?index < 0.

@@ -34,6 +34,7 @@
 //   patterns/        Shared software patterns:
 //                      registry.dl  Named object directories
 //                      ioc.dl       Inversion of Control
+//                      lookup.dl    Lookups the program asks for
 //   annotations.dl   Annotation chains, annotation values and EnvironmentAnnotation.
 //   constructors.dl, members.dl, generics.dl, names.dl
 //                    Shared helpers over facts/ and basic/.
@@ -87,6 +88,7 @@ EnvironmentWarning(?api, "ApiFamily", ?api, "Family name is empty") :-
 // --- Patterns ---
 #include "patterns/registry.dl"
 #include "patterns/ioc.dl"
+#include "patterns/lookup.dl"
 
 
 

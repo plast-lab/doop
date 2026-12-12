@@ -33,6 +33,7 @@
 //   2. Quarkus extension beans and ArC discovery relaxations
 //   3. Phase 1 (Registry and IoC inputs into "jakarta-cdi")
 //   4. Phase 2 (IoC outputs: @ConfigMapping creation and entry points)
+//   5. Lookups (ArcContainer)
 // ==========================================================================
 
 
@@ -604,3 +605,42 @@ EntryPoint("quarkus", ?m) :-
   !FormalParam(_, ?m, _),
   Quarkus_Annotation("template-global", ?ann),
   ( MethodCarries(?m, ?ann) ; TypeCarries(?cls, ?ann) ).
+
+
+
+
+// --------------------------------------------------------------------------
+// 5. Lookups (ArcContainer)
+// --------------------------------------------------------------------------
+// Arc.container() gives the ArcContainer, whose instance/select/listAll look up beans
+// of the "jakarta-cdi" registry. Signatures checked against ArC 3.40.1 and 4.0.1;
+// Quarkus 2 used javax TypeLiteral.
+
+.decl Quarkus_ArcLookupMethod(?method:Method, ?key:number)
+
+// instance(Class|TypeLiteral|Type, Annotation...), select(Class|TypeLiteral, Annotation...)
+// and listAll(Class|TypeLiteral|Type, Annotation...): a required type and qualifiers.
+Quarkus_ArcLookupMethod(?method, ?key) :-
+  ( ?type = "java.lang.Class" ; JakartaOrJavaxName("enterprise.util.TypeLiteral", ?type) ; ?type = "java.lang.reflect.Type" ),
+  ( ?method = cat("<io.quarkus.arc.ArcContainer: io.quarkus.arc.InstanceHandle instance(", ?type, ",java.lang.annotation.Annotation[])>")
+  ; ?method = cat("<io.quarkus.arc.ArcContainer: java.util.List listAll(", ?type, ",java.lang.annotation.Annotation[])>")
+  ; ?type != "java.lang.reflect.Type",
+    ?method = cat("<io.quarkus.arc.ArcContainer: io.quarkus.arc.InjectableInstance select(", ?type, ",java.lang.annotation.Annotation[])>") ),
+  ( ?key = 0 ; ?key = 1 ).
+
+// instance(String): the bean with that @Named name.
+Quarkus_ArcLookupMethod("<io.quarkus.arc.ArcContainer: io.quarkus.arc.InstanceHandle instance(java.lang.String)>", 0).
+
+LookupMethod("quarkus", ?method, "jakarta-cdi") :- Quarkus_ArcLookupMethod(?method, _).
+LookupKey("quarkus", ?method, ?key) :- Quarkus_ArcLookupMethod(?method, ?key).
+
+// Quarkus: InstanceHandle.get() returns the bean (in Quarkus 3+ it is also an Instance.Handle).
+LookupQuery("quarkus", "io.quarkus.arc.InstanceHandle").
+
+// Quarkus: InjectableInstance redeclares select with its own return type, so its
+// methods have their own signatures (Instance's rows don't name them).
+LookupKey("quarkus", "<io.quarkus.arc.InjectableInstance: io.quarkus.arc.InjectableInstance select(java.lang.annotation.Annotation[])>", 0).
+LookupKey("quarkus", ?method, ?key) :-
+  ( ?type = "java.lang.Class" ; JakartaOrJavaxName("enterprise.util.TypeLiteral", ?type) ),
+  ?method = cat("<io.quarkus.arc.InjectableInstance: io.quarkus.arc.InjectableInstance select(", ?type, ",java.lang.annotation.Annotation[])>"),
+  ( ?key = 0 ; ?key = 1 ).

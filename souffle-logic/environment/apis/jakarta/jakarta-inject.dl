@@ -1,10 +1,11 @@
 // ==========================================================================
 // Jakarta Inject (JSR-330 / jakarta.inject and javax.inject):
 //
-// Phase 1 inputs only: @Inject asks any supporting DI container to fill a field,
+// Phase 1 inputs: @Inject asks any supporting DI container to fill a field,
 // method parameter or constructor parameter.
 // Picking which object goes into each slot is the injecting framework's job
 // (e.g. spring.dl).
+// Provider<T> is a lookup query: get() looks the object up when called.
 // ==========================================================================
 
 
@@ -65,3 +66,14 @@ InjectionPoint("jakarta-inject", ?container, ?param) :-
   ConstructorOf(?ctor, _),
   MethodCarries(?ctor, ?ann),
   FormalParam(_, ?ctor, ?param).
+
+
+
+
+// --------------------------------------------------------------------------
+// Lookups
+// --------------------------------------------------------------------------
+
+// Jakarta: Provider.get() returns an object of the provided type each time it is
+// called (Provider Javadoc), from whichever container made the Provider.
+LookupQuery("jakarta-inject", ?type) :- JakartaOrJavaxName("inject.Provider", ?type).

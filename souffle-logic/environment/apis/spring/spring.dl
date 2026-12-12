@@ -16,6 +16,7 @@
 //   6. Choosing
 //   7. Phase 2 (IoC outputs)
 //   8. Entry points
+//   9. Lookups
 // ==========================================================================
 
 
@@ -1526,3 +1527,53 @@ EntryPoint("spring", ?run) :-
   ConcreteClassType(?class),
   Spring_StructuralCallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 9. Lookups
+// --------------------------------------------------------------------------
+// Calls that ask Spring's bean factory for beans (patterns/lookup.dl), checked
+// against the BeanFactory and ListableBeanFactory signatures of Spring 5.3 and 7.0.
+// Wrappers in Spring itself (BeanFactoryUtils, BeanFactoryAnnotationUtils) call
+// these methods, so they need no rows.
+
+.decl Spring_LookupMethod(?signature:Method, ?key:number)
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String)>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String,java.lang.Class)>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String,java.lang.Class)>", 1).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String,java.lang.Object[])>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.Class)>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.Class,java.lang.Object[])>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(java.lang.Class)>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.ListableBeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(java.lang.Class,boolean)>", 0).
+// Spring 7.0 only; the argument is a type token (new ParameterizedTypeReference<List<Foo>>() {}).
+Spring_LookupMethod("<org.springframework.beans.factory.BeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(org.springframework.core.ParameterizedTypeReference)>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.ListableBeanFactory: java.util.Map getBeansOfType(java.lang.Class)>", 0).
+Spring_LookupMethod("<org.springframework.beans.factory.ListableBeanFactory: java.util.Map getBeansOfType(java.lang.Class,boolean,boolean)>", 0).
+// The annotation's Class selects the beans that carry it.
+Spring_LookupMethod("<org.springframework.beans.factory.ListableBeanFactory: java.util.Map getBeansWithAnnotation(java.lang.Class)>", 0).
+
+LookupMethod("spring", ?method, "spring") :- Spring_LookupMethod(?method, _).
+LookupKey("spring", ?method, ?key) :- Spring_LookupMethod(?method, ?key).
+
+// Spring: a ResolvableType is built in code, so it narrows nothing (no key).
+LookupMethod("spring", "<org.springframework.beans.factory.BeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(org.springframework.core.ResolvableType)>", "spring").
+LookupMethod("spring", "<org.springframework.beans.factory.ListableBeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(org.springframework.core.ResolvableType,boolean)>", "spring").
+
+// Spring: ObjectFactory and ObjectProvider (a subtype) run the lookup on getObject(),
+// getIfAvailable(), stream() and iterator().
+LookupQuery("spring", "org.springframework.beans.factory.ObjectFactory").
+
+// Spring: @Lookup methods of bean classes, own or inherited (AutowiredAnnotationBeanPostProcessor
+// walks the class hierarchy). The CGLIB subclass returns getBean(name) or the bean of the
+// method's return type; the return type narrows both, so the name is not needed.
+// Lookup methods don't work on @Bean method results (Spring reference, "Lookup Method Injection").
+LookupMethod("spring", ?method, "spring") :-
+  Spring_Bean(?class),
+  basic.SubtypeOf(?class, ?declaring),
+  Method_DeclaringType(?method, ?declaring),
+  Spring_Annotation("lookup", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method).

@@ -36,6 +36,7 @@
 //   6. Typesafe resolution
 //   7. Phase 2 (IoC outputs)
 //   8. Entry points
+//   9. Lookups
 // ==========================================================================
 
 
@@ -1727,3 +1728,51 @@ EntryPoint("jakarta-cdi", ?method) :-
   !Method_Modifier("synthetic", ?method),
   !Method_Modifier("bridge", ?method),
   MethodRunOn(?method, ?class, ?method).
+
+
+
+
+// --------------------------------------------------------------------------
+// 9. Lookups
+// --------------------------------------------------------------------------
+// Programmatic lookup (CDI spec, "Programmatic lookup"): Instance<T> and its handles
+// are lookup queries; CDI.current(), BeanContainer.createInstance() and an SE container
+// give an Instance<Object> over every bean. Signatures checked against CDI 1.0 and 4.1.
+
+// Jakarta: Instance (also CDI, SeContainer and Quarkus InjectableInstance, all subtypes)
+// and Instance.Handle (CDI 4.0).
+LookupQuery("jakarta-cdi", ?type) :- JakartaOrJavaxName("enterprise.inject.Instance", ?type).
+LookupQuery("jakarta-cdi", ?type) :- JakartaOrJavaxName("enterprise.inject.Instance$Handle", ?type).
+
+// The signatures below name several CDI types, so they are built from the namespace
+// ("jakarta." or "javax.", JakartaOrJavaxName with an empty suffix).
+
+// Jakarta: select narrows by a required type (Class or TypeLiteral) and by qualifiers.
+LookupKey("jakarta-cdi", ?method, 0) :-
+  JakartaOrJavaxName("", ?ns),
+  ?method = cat("<", ?ns, "enterprise.inject.Instance: ", ?ns, "enterprise.inject.Instance select(java.lang.annotation.Annotation[])>").
+LookupKey("jakarta-cdi", ?method, ?key) :-
+  JakartaOrJavaxName("", ?ns),
+  ( ?type = "java.lang.Class" ; ?type = cat(?ns, "enterprise.util.TypeLiteral") ),
+  ?method = cat("<", ?ns, "enterprise.inject.Instance: ", ?ns, "enterprise.inject.Instance select(", ?type, ",java.lang.annotation.Annotation[])>"),
+  ( ?key = 0 ; ?key = 1 ).
+
+// Jakarta: CDI.current() (CDI 1.1), BeanManager.createInstance() (CDI 2.0),
+// BeanContainer.createInstance() (CDI 4.0) and SeContainerInitializer.initialize() (CDI 2.0).
+LookupMethod("jakarta-cdi", ?method, "jakarta-cdi") :-
+  JakartaOrJavaxName("", ?ns),
+  ( ?method = cat("<", ?ns, "enterprise.inject.spi.CDI: ", ?ns, "enterprise.inject.spi.CDI current()>")
+  ; ?method = cat("<", ?ns, "enterprise.inject.spi.BeanManager: ", ?ns, "enterprise.inject.Instance createInstance()>")
+  ; ?method = cat("<", ?ns, "enterprise.inject.spi.BeanContainer: ", ?ns, "enterprise.inject.Instance createInstance()>")
+  ; ?method = cat("<", ?ns, "enterprise.inject.se.SeContainerInitializer: ", ?ns, "enterprise.inject.se.SeContainer initialize()>") ).
+
+// Jakarta: BeanManager.getReference(Bean, Type, CreationalContext) (BeanContainer since 4.0)
+// returns a reference of the requested Type; the Bean argument comes from getBeans/resolve
+// and narrows nothing.
+LookupMethod("jakarta-cdi", ?method, "jakarta-cdi"),
+LookupKey("jakarta-cdi", ?method, 1) :-
+  JakartaOrJavaxName("", ?ns),
+  ( ?container = "BeanManager" ; ?container = "BeanContainer" ),
+  ?method = cat("<", ?ns, "enterprise.inject.spi.", ?container, ": java.lang.Object getReference(",
+                ?ns, "enterprise.inject.spi.Bean,java.lang.reflect.Type,",
+                ?ns, "enterprise.context.spi.CreationalContext)>").

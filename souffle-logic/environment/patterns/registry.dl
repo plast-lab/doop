@@ -2,8 +2,8 @@
 // Registry pattern:
 //
 // Named directories of registered objects (Fowler's Registry pattern):
-// used by IoC containers for push injection and by lookup models for
-// pull retrieval (e.g. getBean, ServiceLoader).
+// used by IoC containers for push injection (patterns/ioc.dl) and by
+// lookups the program asks for (patterns/lookup.dl, e.g. getBean).
 //
 // Every entry carries:
 //   - ?api:      the API module that produced the fact;

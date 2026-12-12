@@ -7,7 +7,8 @@
 //     lifecycle callbacks and calls property getters/setters under property access;
 //   - creates entity listeners and attribute converters, calls their methods and
 //     requests them from the DI container (JPA chapter 9);
-//   - requests injection for @PersistenceContext and @PersistenceUnit slots.
+//   - requests injection for @PersistenceContext and @PersistenceUnit slots;
+//   - returns entities from EntityManager.find and queries (lookups).
 // Provider-specific extras (e.g. Hibernate Integrators) belong in the provider's file.
 //
 // Sections:
@@ -17,6 +18,7 @@
 //   4. Property access
 //   5. Phase 1 (IoC inputs)
 //   6. Phase 2 (IoC outputs)
+//   7. Registry and lookups
 // ==========================================================================
 
 
@@ -435,3 +437,66 @@ EntryPoint("jakarta-persistence", ?run) :-
   basic.SubtypeOf(?class, ?declaring),
   MethodRunOn(?method, ?class, ?run).
 
+
+
+
+// --------------------------------------------------------------------------
+// 7. Registry and lookups
+// --------------------------------------------------------------------------
+// The persistence unit's entities form a registry (its Metamodel). EntityManager.find,
+// getReference and queries return entities of it (patterns/lookup.dl).
+// Queries also return values that are not entities (projections, native rows); those
+// are not registry entries and stay outside this model.
+// Signatures checked against JPA 2.2 (javax) and 3.2 (jakarta).
+
+RegistryEntry("jakarta-persistence", "jakarta-persistence", ?class) :- JakartaPersistence_Entity(?class).
+
+// The signatures below name JPA types, so they are built from the namespace
+// ("jakarta." or "javax.", JakartaOrJavaxName with an empty suffix).
+.decl JakartaPersistence_LookupMethod(?method:Method, ?key:number)
+
+// find(Class, Object[, Map | LockModeType | LockModeType, Map | FindOption...]) and
+// getReference(Class, Object): the entity class (the id narrows nothing).
+JakartaPersistence_LookupMethod(?method, 0) :-
+  JakartaOrJavaxName("", ?ns),
+  ?em = cat("<", ?ns, "persistence.EntityManager: "),
+  ( ?args = ""
+  ; ?args = ",java.util.Map"
+  ; ?args = cat(",", ?ns, "persistence.LockModeType")
+  ; ?args = cat(",", ?ns, "persistence.LockModeType,java.util.Map")
+  ; ?args = cat(",", ?ns, "persistence.FindOption[]") ),
+  ?method = cat(?em, "java.lang.Object find(java.lang.Class,java.lang.Object", ?args, ")>").
+JakartaPersistence_LookupMethod(?method, 0) :-
+  JakartaOrJavaxName("", ?ns),
+  ?method = cat("<", ?ns, "persistence.EntityManager: java.lang.Object getReference(java.lang.Class,java.lang.Object)>").
+
+// createQuery(String, Class), createNamedQuery(String, Class), createNativeQuery(String, Class):
+// the result class.
+JakartaPersistence_LookupMethod(?method, 1) :-
+  JakartaOrJavaxName("", ?ns),
+  ( ?method = cat("<", ?ns, "persistence.EntityManager: ", ?ns, "persistence.TypedQuery createQuery(java.lang.String,java.lang.Class)>")
+  ; ?method = cat("<", ?ns, "persistence.EntityManager: ", ?ns, "persistence.TypedQuery createNamedQuery(java.lang.String,java.lang.Class)>")
+  ; ?method = cat("<", ?ns, "persistence.EntityManager: ", ?ns, "persistence.Query createNativeQuery(java.lang.String,java.lang.Class)>") ).
+
+// createQuery(CriteriaQuery): the entities the criteria query holds.
+// CriteriaBuilder.createQuery(Class): the result class.
+JakartaPersistence_LookupMethod(?method, 0) :-
+  JakartaOrJavaxName("", ?ns),
+  ( ?method = cat("<", ?ns, "persistence.EntityManager: ", ?ns, "persistence.TypedQuery createQuery(", ?ns, "persistence.criteria.CriteriaQuery)>")
+  ; ?method = cat("<", ?ns, "persistence.criteria.CriteriaBuilder: ", ?ns, "persistence.criteria.CriteriaQuery createQuery(java.lang.Class)>") ).
+
+LookupMethod("jakarta-persistence", ?method, "jakarta-persistence") :- JakartaPersistence_LookupMethod(?method, _).
+LookupKey("jakarta-persistence", ?method, ?key) :- JakartaPersistence_LookupMethod(?method, ?key).
+
+// Jakarta: JPQL queries without a result class may return any entity (no key).
+// createNativeQuery(String) is left out: its rows are values, not entities.
+LookupMethod("jakarta-persistence", ?method, "jakarta-persistence") :-
+  JakartaOrJavaxName("", ?ns),
+  ( ?method = cat("<", ?ns, "persistence.EntityManager: ", ?ns, "persistence.Query createQuery(java.lang.String)>")
+  ; ?method = cat("<", ?ns, "persistence.EntityManager: ", ?ns, "persistence.Query createNamedQuery(java.lang.String)>") ).
+
+// Jakarta: Query (and TypedQuery) runs on getResultList, getSingleResult and getResultStream;
+// setParameter and the other setters return the query itself. A CriteriaQuery is built
+// step by step (select, where) before createQuery runs it.
+LookupQuery("jakarta-persistence", ?type) :- JakartaOrJavaxName("persistence.Query", ?type).
+LookupQuery("jakarta-persistence", ?type) :- JakartaOrJavaxName("persistence.criteria.CriteriaQuery", ?type).
