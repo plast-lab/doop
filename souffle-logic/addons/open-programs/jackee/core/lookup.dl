@@ -45,6 +45,7 @@
 //     (e.g. new CreditLiteral()): the entries that are of that type or carry that
 //     annotation (RegistryEntryAnnotation);
 //   - an object an earlier lookup returned: the entries it holds;
+//   - an object of an entry's class: the entries of its class (JackEE addition: EntityManager.merge);
 //   - an array: what its elements describe (only when javac sized it, as for varargs);
 //   - any other value: no narrowing.
 // Several keys on one method must all match; several values of one key mean any of them.
@@ -61,6 +62,18 @@
 // that is not an argument). Narrows like a string key with this value.
 // Spring: @Lookup("name") methods
 .decl LookupName(?api:symbol, ?method:Method, ?name:symbol)
+
+
+// A call of this method (or one overriding it) puts the objects passed as argument ?index into ?registry's
+// view: later lookups in ?registry also return them, as entries of the registry classes they are objects of
+// (JackEE addition: a registry that holds program objects). The engine keeps one view per registry.
+// Jakarta: EntityManager.persist (the persistence contexts of the unit)
+.decl LookupEnter(?api:symbol, ?method:Method, ?index:number, ?registry:symbol)
+
+// An object held in this field of an object that enters a view (directly, or in a java.util
+// collection, map or array) enters it too.
+// Jakarta: relationships with cascade PERSIST or ALL
+.decl LookupEnterCascade(?api:symbol, ?field:Field)
 
 
 // Objects of this type (or a subtype) hold a lookup that runs later (Fowler's
@@ -85,6 +98,8 @@ API_CHECK(LookupMethod, ?method, (?api, ?method, _))
 API_CHECK(LookupKey, ?method, (?api, ?method, _))
 API_CHECK(LookupName, ?method, (?api, ?method, _))
 API_CHECK(LookupQuery, ?type, (?api, ?type))
+API_CHECK(LookupEnter, ?method, (?api, ?method, _, _))
+API_CHECK(LookupEnterCascade, ?field, (?api, ?field))
 
 EnvironmentWarning(?api, "LookupMethod", ?method, "Registry name is empty") :-
   LookupMethod(?api, ?method, "").

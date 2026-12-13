@@ -18,6 +18,8 @@
     is the view of the "spring" registry. Rows: Spring `getBean`/`getBeanProvider`/`getBeansOfType`/`getBeansWithAnnotation`,
     `ObjectFactory`, `@Lookup`; CDI `CDI.current()`, `createInstance`, SE `initialize`, `getReference`, `Instance.select`;
     JSR-330 `Provider`; JPA `find`/`getReference`/queries over the entity registry; Quarkus ArC (module not included).
+    `LookupEnter`/`LookupEnterCascade` put program objects into a registry's view (JPA `persist` and cascade PERSIST: the
+    persistence context, one view per unit); JPA `merge` is a lookup keyed by its argument's class.
   - `databinding.dl`: `BoundDeclaredType`, `BoundRootType`, `SerializedResult` (see Data binding).
   - `vocabulary.dl`: `Api`, `Implements`, `ContainerPresent`, `EnvironmentWarning`.
   - `annotations.dl`, `constructors.dl`, `members.dl`, `generics.dl`, `names.dl`: helpers over the facts.

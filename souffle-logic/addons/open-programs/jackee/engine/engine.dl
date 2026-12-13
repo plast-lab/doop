@@ -528,6 +528,7 @@ NoMockSeedVar(?p) :- InterceptsResult(_, ?i, ?k, _), FormalParam(?k, ?i, ?p).
 .decl _E_LookupRowMethod(?method:Method)
 _E_LookupRowMethod(?m) :- LookupMethod(_, ?m, _).
 _E_LookupRowMethod(?m) :- LookupKey(_, ?m, _).
+_E_LookupRowMethod(?m) :- LookupEnter(_, ?m, _, _).
 .decl _E_InvokedSig(?sig:Method)
 _E_InvokedSig(?sig) :- MethodInvocation_Method(_, ?sig).
 .decl _E_RowOverride(?sig:Method, ?method:Method)
@@ -594,6 +595,37 @@ _E_Start(?ctx, ?invo, ?r, ?b, ?v) :-
   RegistryEntry(_, ?r, ?b), EngineBeanReference(?r, ?b, ?v).
 // A query object: what it holds.
 _E_Start(?ctx, ?invo, ?r, ?b, ?v) :- _E_QueryCall(?ctx, ?invo, ?q), _E_Holds(?q, ?r, ?b, ?v).
+
+// Objects the program put into the registry's view (LookupEnter: JPA persist into a persistence context), and what
+// they cascade to (LookupEnterCascade). One view per registry, shared by all receivers: the receiver (an
+// EntityManager) often has no object in the analysis (the provider is bootstrapped reflectively; Spring's
+// shared EntityManager is a proxy), and the union of the views of all receivers is what each may see at most.
+// Each object is an entry of the registry classes it is an object of. Flow-insensitive: a later detach or clear
+// does not take it out.
+.decl _E_EntryClass(?registry:symbol, ?class:ClassType)
+_E_EntryClass(?r, ?c) :- RegistryEntry(_, ?r, ?c), isClassType(?c).
+.decl _E_EnterCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number, ?registry:symbol)
+_E_EnterCall(?ctx, ?invo, ?i, ?r) :-
+  _E_InvoRow(?invo, ?m), LookupEnter(_, ?m, ?i, ?r), Instruction_Method(?invo, ?caller), mainAnalysis.ReachableContext(?ctx, ?caller).
+.decl _E_EnteredValue(?registry:symbol, ?value:Value)
+_E_EnteredValue(?r, ?v) :-
+  _E_EnterCall(?ctx, ?invo, ?i, ?r), ActualParam(?i, ?invo, ?a), mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?a).
+// Cascades: the objects in a cascading field, directly or through java.util objects and arrays.
+.decl _E_CascadeReach(?registry:symbol, ?value:Value)
+_E_CascadeReach(?r, ?v) :-
+  _E_EnteredValue(?r, ?o), LookupEnterCascade(_, ?f), mainAnalysis.InstanceFieldPointsTo(_, ?v, ?f, _, ?o).
+_E_CascadeReach(?r, ?v) :-
+  _E_CascadeReach(?r, ?c), mainAnalysis.Value_Type(?c, ?ct), _E_CascadeContainerType(?ct),
+  ( mainAnalysis.InstanceFieldPointsTo(_, ?v, _, _, ?c) ; mainAnalysis.ArrayIndexPointsTo(_, ?v, _, ?c) ).
+.decl _E_CascadeContainerType(?type:Type)
+_E_CascadeContainerType(?t) :- isArrayType(?t).
+_E_CascadeContainerType(?t) :- isClassType(?t), match("java[.]util[.].*", ?t).
+_E_EnteredValue(?r, ?v) :-
+  _E_CascadeReach(?r, ?v), mainAnalysis.Value_Type(?v, ?vt), _E_EntryClass(?r, ?c), basic.SubtypeOf(?vt, ?c).
+.decl _E_Entered(?registry:symbol, ?bean:symbol, ?value:Value)
+_E_Entered(?r, ?c, ?v) :-
+  _E_EnteredValue(?r, ?v), mainAnalysis.Value_Type(?v, ?vt), _E_EntryClass(?r, ?c), basic.SubtypeOf(?vt, ?c).
+_E_Start(?ctx, ?invo, ?r, ?b, ?v) :- _E_LookupCall(?ctx, ?invo, _, ?r), _E_Entered(?r, ?b, ?v).
 
 // The "spring" registry's view (spring/beans.dl 5b, spring/contexts.dl). Resolvable dependencies (context.dl:
 // the context, the bean factory, web-scoped proxies) are not beans: lookups never return them.
@@ -663,7 +695,7 @@ _E_TypeOnlyInvo(?invo) :- _E_TypeOnlyLookup(?invo, _).
 //   a string constant -> a name; a Class constant -> a type; a type token (an object of a class whose generic
 //   superclass, the parameter's type, has a concrete type argument: new TypeLiteral<Foo>() {}) -> that type;
 //   an annotation object (of a class implementing an annotation interface: new FastLiteral()) -> that annotation;
-//   a query object -> the entries it holds. A String argument defined only by string constants is read from
+//   a query object -> the entries it holds; an object of a registry entry's class -> that class. A String argument defined only by string constants is read from
 //   the facts (below). An array key reads the elements of the array javac allocated at the
 //   call (varargs); an empty one, or an array from elsewhere, narrows nothing.
 .decl _E_TypeTokenClass(?param:Type, ?class:Type, ?type:Type)
@@ -699,22 +731,11 @@ _E_ArrayStored(?a) :- StoreArrayIndex(_, ?a, _).
 _E_KeyOpenStatic(?invo, ?i) :- _E_ArrayKey(?invo, ?i, _, _), !_E_VarargsKey(?invo, ?i, _).
 _E_KeyOpenStatic(?invo, ?i) :- _E_VarargsKey(?invo, ?i, ?a), !_E_ArrayStored(?a).
 
-// A String key whose argument is defined only by string constants reads their text from the facts: the
-// analysis may merge string constants into one object (<<string-constant>>), which would leave no name to read.
-.decl _E_StringConstDef(?var:Var, ?name:symbol)
-_E_StringConstDef(?var, ?heap) :- AssignHeapAllocation(?heap, ?var, _), isStringConstant(?heap).
-.decl _E_NotStringConstOnly(?var:Var)
-_E_NotStringConstOnly(?var) :- AssignInstruction_To(?insn, ?var), AssignHeapAllocation_Heap(?insn, ?heap), !isStringConstant(?heap).
-_E_NotStringConstOnly(?var) :- AssignInstruction_To(?insn, ?var), !AssignHeapAllocation_Heap(?insn, _).
-_E_NotStringConstOnly(?var) :- LoadInstanceField_To(_, ?var).
-_E_NotStringConstOnly(?var) :- LoadStaticField_To(_, ?var).
-_E_NotStringConstOnly(?var) :- LoadArrayIndex_To(_, ?var).
-_E_NotStringConstOnly(?var) :- AssignReturnValue(_, ?var).
-_E_NotStringConstOnly(?var) :- FormalParam(_, _, ?var).
+// A String key whose argument holds only string constants reads their text from the facts (StringConstantText,
+// main/string-constants.dl, in mainAnalysis): the analysis merges string constants into one object (<<string-constant>>).
 .decl _E_KeyConstName(?invo:MethodInvocation, ?index:number, ?name:symbol)
 _E_KeyConstName(?invo, ?i, ?n) :-
-  _E_InvoKey(?invo, ?i, ?p), Var_Type(?p, "java.lang.String"), ActualParam(?i, ?invo, ?a),
-  _E_StringConstDef(?a, ?n), !_E_NotStringConstOnly(?a).
+  _E_InvoKey(?invo, ?i, ?p), Var_Type(?p, "java.lang.String"), ActualParam(?i, ?invo, ?a), mainAnalysis.StringConstantText(?a, ?n).
 .decl _E_KeyConstNamed(?invo:MethodInvocation, ?index:number)
 _E_KeyConstNamed(?invo, ?i) :- _E_KeyConstName(?invo, ?i, _).
 
@@ -737,11 +758,15 @@ _E_KeyMeans(?ctx, ?invo, ?i, "type", ?t) :-
 _E_KeyMeans(?ctx, ?invo, ?i, "annotation", ?a) :-
   _E_KeyValue(?ctx, ?invo, ?i, _, ?v), mainAnalysis.Value_Type(?v, ?c), _E_AnnotationObjectClass(?c, ?a).
 _E_KeyMeans(?ctx, ?invo, ?i, "query", ?v) :- _E_KeyValue(?ctx, ?invo, ?i, _, ?v), _E_QueryObject(?v).
+_E_KeyMeans(?ctx, ?invo, ?i, "type", ?c) :-
+  _E_KeyValue(?ctx, ?invo, ?i, _, ?v), mainAnalysis.Value_Type(?v, ?c), _E_AnyEntryClass(?c).
+.decl _E_AnyEntryClass(?class:ClassType)
+_E_AnyEntryClass(?c) :- _E_EntryClass(_, ?c).
 // A value of no kind the key reads (a computed string, a mock, null): the key narrows nothing.
 .decl _E_KeyOpen(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number)
 _E_KeyOpen(?ctx, ?invo, ?i) :-
   _E_KeyValue(?ctx, ?invo, ?i, ?pt, ?v), !_E_ConstValue(?v), !_E_InjectedQuery(?v), !match("<<query .*", ?v),
-  mainAnalysis.Value_Type(?v, ?c), !_E_TypeTokenClass(?pt, ?c, _), !_E_AnnotationObjectClass(?c, _).
+  mainAnalysis.Value_Type(?v, ?c), !_E_TypeTokenClass(?pt, ?c, _), !_E_AnnotationObjectClass(?c, _), !_E_AnyEntryClass(?c).
 _E_KeyOpen(?ctx, ?invo, ?i) :- _E_LookupHappens(?ctx, ?invo), _E_KeyOpenStatic(?invo, ?i).
 
 // The entries left after the keys of rank < k (a LookupName narrows first, by name).
@@ -766,7 +791,11 @@ _E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
   _E_KeyMeans(?ctx, ?invo, ?i, "annotation", ?a), RegistryEntryAnnotation(_, ?r, ?b, ?a).
 _E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
   _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k),
-  _E_KeyMeans(?ctx, ?invo, ?i, "query", ?q), _E_Holds(?q, ?r, ?b, ?v).
+  _E_KeyMeans(?ctx, ?invo, ?i, "query", ?q), _E_HoldsEntry(?q, ?r, ?b).
+// A query object as a key keeps its entries (beans), with every object the call has for them (em.createQuery(cq)
+// adds the persistence context's objects of the entities cq selects).
+.decl _E_HoldsEntry(?query:Value, ?registry:symbol, ?bean:symbol)
+_E_HoldsEntry(?q, ?r, ?b) :- _E_Holds(?q, ?r, ?b, _).
 
 .decl _E_Result(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?registry:symbol, ?bean:symbol, ?value:Value)
 _E_Result(?ctx, ?invo, ?r, ?b, ?v) :- _E_Narrow(?ctx, ?invo, 0, ?r, ?b, ?v), !_E_HasKey(?invo).

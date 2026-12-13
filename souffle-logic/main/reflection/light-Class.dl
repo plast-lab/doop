@@ -38,6 +38,13 @@ ReflectiveAssignClassConstant(?ctx, ?invocation, ?type) :-
   isStringConstant(?string),
   isReferenceType(?type),
   ord(?type) = ord(?string).
+// The name's text from the facts when the argument holds only string constants (merged ones included).
+ReflectiveAssignClassConstant(?ctx, ?invocation, ?type) :-
+  java_lang_Class_forName(?invocation, ?inmethod),
+  ReachableContext(?ctx, ?inmethod),
+  ActualParam(0, ?invocation, ?param),
+  StringConstantText(?param, ?type),
+  isReferenceType(?type).
 
 // Taken from reflection/rules.dl.
 /**

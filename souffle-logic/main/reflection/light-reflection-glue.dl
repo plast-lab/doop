@@ -53,6 +53,12 @@ ReflectiveMethodCall_Candidate(?methodVar, ?methName, ?callerCtx, ?type) :-
   VarPointsTo(_, ?classValue, ?callerCtx, ?from),
   ReifiedClass(?type, ?classValue),
   ApplicationClass(?type).
+ReflectiveMethodCall_Candidate(?methodVar, ?methName, ?callerCtx, ?type) :-
+  java_lang_Class_getMethod(?methodVar, ?param, ?from),
+  StringConstantText(?param, ?methName),
+  VarPointsTo(_, ?classValue, ?callerCtx, ?from),
+  ReifiedClass(?type, ?classValue),
+  ApplicationClass(?type).
 
 // Hanlding of Method.invoke() on a candidate Method variable.
 .decl ReflectiveMethodCall(?m:Method, ?callerCtx:configuration.Context, ?calleeCtx:configuration.Context, ?this:Var, ?args:Var, ?invocation:MethodInvocation)

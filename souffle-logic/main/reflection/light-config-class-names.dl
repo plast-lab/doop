@@ -51,6 +51,16 @@ VarPointsTo(?hctx, ?classValue, ?ctx, ?return) :-
   AssignReturnValue(?invocation, ?return),
   isImmutableHContext(?hctx).
 
+VarPointsTo(?hctx, ?classValue, ?ctx, ?return) :-
+  ClassLookupByName(?invocation, ?inmethod, ?name),
+  !java_lang_Class_forName(?invocation, _),
+  ReachableContext(?ctx, ?inmethod),
+  StringConstantText(?name, ?type),
+  isReferenceType(?type),
+  ReifiedClass(?type, ?classValue),
+  AssignReturnValue(?invocation, ?return),
+  isImmutableHContext(?hctx).
+
 // Names that are not constants: the classes the configuration names.
 .decl ClassLookupByUnknownName(?ctx:configuration.Context, ?invocation:MethodInvocation)
 ClassLookupByUnknownName(?ctx, ?invocation) :-
@@ -58,7 +68,8 @@ ClassLookupByUnknownName(?ctx, ?invocation) :-
   ReachableContext(?ctx, ?inmethod),
   VarPointsTo(_, ?string, ?ctx, ?name),
   Value_Type(?string, "java.lang.String"),
-  !isStringConstant(?string).
+  !isStringConstant(?string),
+  !StringConstantText(?name, _).
 .output ClassLookupByUnknownName
 
 VarPointsTo(?hctx, ?classValue, ?ctx, ?return) :-

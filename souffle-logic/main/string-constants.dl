@@ -1119,3 +1119,40 @@ MinimalSuffixLen(?type, ?suffixLen) :-
 MinimalSuffix(?type, ?suffix) :-
   MinimalSuffixLen(?type, ?suffixLen),
   Suffix(?type, ?suffix, ?suffixLen).
+
+/*************************************************************
+ * Constant texts of variables
+ *
+ * StringConstantText(?var, ?text): ?var may hold the string constant ?text, and every value ?var may
+ * hold is a string constant: its definitions in its method are string constant allocations and copies
+ * (assignments, casts) of variables of which the same holds. Facts only, so readers may use it anywhere.
+ * Models that read a name from a variable use it: points-to cannot tell merged string constants
+ * (<<string-constant>>, the default) apart, the facts can.
+ *************************************************************/
+
+.decl StringConstantText(?var:Var, ?text:symbol)
+.decl _StringConstantTextOpen(?var:Var)
+
+// A definition that is not a string constant allocation or a copy.
+_StringConstantTextOpen(?var) :-
+  AssignInstruction_To(?insn, ?var),
+  !AssignLocal_From(?insn, _), !AssignCast_From(?insn, _),
+  !_StringConstantAllocInsn(?insn).
+_StringConstantTextOpen(?var) :- LoadInstanceField_To(_, ?var).
+_StringConstantTextOpen(?var) :- LoadStaticField_To(_, ?var).
+_StringConstantTextOpen(?var) :- LoadArrayIndex_To(_, ?var).
+_StringConstantTextOpen(?var) :- AssignReturnValue(_, ?var).
+_StringConstantTextOpen(?var) :- FormalParam(_, _, ?var).
+_StringConstantTextOpen(?var) :- ThisVar(_, ?var).
+_StringConstantTextOpen(?to) :- AssignLocal(?from, ?to, _), _StringConstantTextOpen(?from).
+_StringConstantTextOpen(?to) :- AssignCast(_, ?from, ?to, _), _StringConstantTextOpen(?from).
+
+.decl _StringConstantAllocInsn(?insn:Instruction)
+_StringConstantAllocInsn(?insn) :- AssignHeapAllocation_Heap(?insn, ?heap), isStringConstant(?heap).
+
+.decl _StringConstantTextDef(?var:Var, ?text:symbol)
+_StringConstantTextDef(?var, ?heap) :- AssignHeapAllocation(?heap, ?var, _), isStringConstant(?heap).
+_StringConstantTextDef(?to, ?t) :- AssignLocal(?from, ?to, _), _StringConstantTextDef(?from, ?t).
+_StringConstantTextDef(?to, ?t) :- AssignCast(_, ?from, ?to, _), _StringConstantTextDef(?from, ?t).
+
+StringConstantText(?var, ?t) :- _StringConstantTextDef(?var, ?t), !_StringConstantTextOpen(?var).
