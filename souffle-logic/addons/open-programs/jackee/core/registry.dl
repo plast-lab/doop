@@ -2,8 +2,8 @@
 // Registry pattern:
 //
 // Named directories of registered objects (Fowler's Registry pattern):
-// used by IoC containers for push injection and by lookup models for
-// pull retrieval (e.g. getBean, ServiceLoader).
+// used by IoC containers for push injection (core/ioc.dl) and by
+// lookups the program asks for (core/lookup.dl, e.g. getBean).
 //
 // Every entry carries:
 //   - ?api:      the API module that produced the fact;
@@ -56,6 +56,14 @@ BeanSource(?source, ?source) :- RegistryEntry(_, _, ?source), isSource(?source).
 .decl RegistryEntryName(?api:symbol, ?registry:symbol, ?bean:symbol, ?name:symbol)
 
 
+// An annotation a lookup in ?registry matches the entry by (core/lookup.dl: an annotation
+// key keeps the entries that carry it). A registry states every annotation its lookups
+// match by, implicit ones included; an annotation key narrows only within such entries.
+// Jakarta CDI: the bean's qualifiers (custom ones, @Named, and the implicit @Default and @Any)
+// Spring: the annotations on the bean's class hierarchy and on its @Bean method (findAnnotationOnBean)
+.decl RegistryEntryAnnotation(?api:symbol, ?registry:symbol, ?bean:symbol, ?annotation:Annotation)
+
+
 
 // --------------------------------------------------------------------------
 // Checks
@@ -63,6 +71,7 @@ BeanSource(?source, ?source) :- RegistryEntry(_, _, ?source), isSource(?source).
 
 API_CHECK(RegistryEntry, ?source, (?api, _, ?source))
 API_CHECK(RegistryEntryName, ?source, (?api, _, ?source, _))
+API_CHECK(RegistryEntryAnnotation, ?source, (?api, _, ?source, _))
 
 EnvironmentWarning(?api, "RegistryEntry", ?source, "Registry name is empty") :-
   RegistryEntry(?api, "", ?source).
@@ -80,3 +89,9 @@ EnvironmentWarning(?api, "RegistryEntryName", ?source, "Source is not a registry
 
 EnvironmentWarning(?api, "RegistryEntryName", ?source, "Name is empty") :-
   RegistryEntryName(?api, _, ?source, "").
+
+EnvironmentWarning(?api, "RegistryEntryAnnotation", ?source, "Source is not a registry entry in this registry") :-
+  RegistryEntryAnnotation(?api, ?registry, ?source, _),
+  !_RegistryHasEntry(?registry, ?source).
+.decl _RegistryHasEntry(?registry:symbol, ?bean:symbol)
+_RegistryHasEntry(?registry, ?bean) :- RegistryEntry(_, ?registry, ?bean).

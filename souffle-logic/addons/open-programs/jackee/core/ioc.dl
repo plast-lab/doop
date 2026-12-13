@@ -294,10 +294,6 @@ EntryPoint(?container, ?method) :-
 // looked up wherever that bean is (BeanPostProcessor.postProcess*Initialization).
 .decl CallbackResultReplaces(?api:symbol, ?method:Method, ?index:number)
 
-// A method the container generates or replaces (no code of its own runs) that returns the
-// objects of bean ?bean (Spring @Lookup).
-.decl GeneratedMethodReturns(?api:symbol, ?method:Method, ?bean:symbol)
-
 // A method without code of an interface whose object the container makes (?type: a Spring Data
 // repository, a MyBatis mapper) returns objects of class ?result -- the engine's object of
 // ?result and of its concrete application subclasses -- directly or in a container, by ?shape:

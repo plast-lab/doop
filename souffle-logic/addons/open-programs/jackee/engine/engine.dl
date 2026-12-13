@@ -10,6 +10,8 @@
 //                    HolderInjectedWith -> a holder object per slot with the beans inside
 //   entry points     reachable; `this` = their receivers' objects (EntryPointReceiver);
 //                    arguments from their callers (C5), mocks where the caller is outside
+//   lookups          LookupMethod calls and calls on query objects (core/lookup.dl): registry
+//                    entries narrowed by the keys, returned by the method's return type (4b)
 //
 // Marks for the mocking core (PreciselyMocked*, NoMockSeed*) come from the vocabulary only,
 // which is static, so they stratify (mocking-core.dl, section 4).
@@ -240,10 +242,7 @@ _E_HolderKind(?slot, "optional", "java.util.Optional") :-
   HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, "java.util.Optional").
 _E_HolderKind(?slot, "provider", ?t) :-
   HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, ?t),
-  ( ?t = "org.springframework.beans.factory.ObjectProvider" ; ?t = "org.springframework.beans.factory.ObjectFactory"
-  ; ?t = "jakarta.inject.Provider" ; ?t = "javax.inject.Provider"
-  ; ?t = "jakarta.enterprise.inject.Instance" ; ?t = "javax.enterprise.inject.Instance"
-  ; ?t = "io.quarkus.arc.InjectableInstance" ).
+  LookupQuery(_, ?q), basic.SubtypeOf(?t, ?q).
 _E_HolderKind(?slot, "array", ?t) :-
   HolderInjectedWith(_, _, ?slot, _), SlotType(?slot, ?t), isArrayType(?t).
 
@@ -305,17 +304,8 @@ _E_FieldValue(?h, ?v, ?f, ?h, ?hv) :-
 mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?hv) :-
   EngineHolder(?slot, "array", ?hv, _), _E_HolderContent(?slot, ?v),
   mainAnalysis.isImmutableHContext(?h).
-// Providers (an interface object, no code): get()/getObject()/getIfAvailable()/getIfUnique()
-// and iteration return what they hold.
-mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
-  EngineHolder(?slot, "provider", ?hv, _),
-  mainAnalysis.VarPointsTo(_, ?hv, ?ctx, ?base),
-  VirtualMethodInvocation_Base(?invo, ?base),
-  VirtualMethodInvocation_SimpleName(?invo, ?n),
-  ( ?n = "get" ; ?n = "getObject" ; ?n = "getIfAvailable" ; ?n = "getIfUnique" ),
-  AssignReturnValue(?invo, ?ret),
-  _E_HolderContent(?slot, ?v),
-  mainAnalysis.isImmutableHContext(?h).
+// Providers (a query type: ObjectProvider, Provider, Instance...) are query objects: calls on them are lookups
+// over what they hold (section 4b).
 
 // --------------------------------------------------------------------------
 // 4. Entry points, receivers and callback arguments
@@ -513,70 +503,135 @@ NoMockSeedVar(?p) :- InterceptsArgument(_, ?i, ?k, _, _), FormalParam(?k, ?i, ?p
 PreciselyMockedVar(?p) :- InterceptsResult(_, ?i, ?k, _), FormalParam(?k, ?i, ?p).
 NoMockSeedVar(?p) :- InterceptsResult(_, ?i, ?k, _), FormalParam(?k, ?i, ?p).
 
-// A method the container generates returns a bean's objects at its call sites (@Lookup).
-mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
-  GeneratedMethodReturns(?api, ?m, ?b),
-  MethodInvocation_Method(?invo, ?m),
-  AssignReturnValue(?invo, ?ret),
-  Instruction_Method(?invo, ?caller), mainAnalysis.Reachable(?caller),
-  RunsIn(?api, ?c), EngineBeanObject(?c, ?b, ?v),
-  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
-
 // --------------------------------------------------------------------------
-// 4b. Lookups: the program asks a container for beans (the registry, not Spring's maps)
+// 4b. Lookups (core/lookup.dl): the program asks a registry for entries
 // --------------------------------------------------------------------------
-// Spring: BeanFactory.getBean(Class | String | String, Class | Class, args), getBeansOfType(Class)
-// in reachable code. Resolved against Spring's registry: by the class constant's type (every
-// bean object of that type) or by the name constant (RegistryEntryName, "&name" included).
-.decl _E_SpringLookup(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?kind:symbol)
-_E_SpringLookup(?ctx, ?invo, ?sn) :-
-  mainAnalysis.ReachableContext(?ctx, ?method),
-  Instruction_Method(?invo, ?method),
-  VirtualMethodInvocation_SimpleName(?invo, ?sn),
-  ( ?sn = "getBean" ; ?sn = "getBeansOfType" ),
-  VirtualMethodInvocation_Base(?invo, ?base),
-  Var_Type(?base, ?baseType),
-  basic.SubtypeOf(?baseType, "org.springframework.beans.factory.BeanFactory").
+// Every lookup call runs as filters in a row (core/lookup.dl):
+//   1. start: a LookupMethod call starts from its registry's entries, as the registry's view
+//      gives them (generic registries: all entries; "spring": the context hierarchy below); a call
+//      on a query object starts from the entries the object holds;
+//   2. keys: each LookupKey argument keeps the entries matching a value it may hold (a name, a
+//      type, an annotation, an earlier query object, a varargs array's elements); an argument
+//      with a value of any other kind narrows nothing;
+//   3. result, by the called method's return type: a query object holding the entries (a
+//      LookupQuery type), a JDK container of their objects (List/Collection/Iterable, Map,
+//      Optional, array; Iterator/Stream/Spliterator: those of a list of them), or their objects
+//      of the return type.
+// Entries are (registry, bean, object) triples: a bean's objects are what the program receives
+// for it (EngineBeanReference: its JDK proxies, if any), so a type key and the return type filter
+// objects, a name or annotation key filters beans.
+// Stratification: points-to is only joined positively; the negations are on facts and on the
+// vocabulary (which value kinds a key reads, which types are query or container types).
 
-.decl EngineLookupYields(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?value:Value)
-// Resolvable dependencies (context.dl: the context, the bean factory) are not beans: getBean and
-// getBeansOfType never return them.
-EngineLookupYields(?ctx, ?invo, ?v) :-
-  _E_LookupView(?ctx, ?invo, "all"),
-  ActualParam(_, ?invo, ?actual),
-  mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
-  ClassHeap_InstanceType(?classValue, ?requested),
-  EngineBeanReference("spring", ?b, ?v), !Spring_ResolvableValue(?b),
-  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
-EngineLookupYields(?ctx, ?invo, ?v) :-
-  _E_SpringLookup(?ctx, ?invo, "getBean"),
-  _E_LookupView(?ctx, ?invo, "all"),
-  ActualParam(_, ?invo, ?actual),
-  mainAnalysis.VarPointsTo(_, ?name, ?ctx, ?actual),
-  RegistryEntryName(_, "spring", ?b, ?name), !Spring_ResolvableValue(?b),
-  EngineBeanReference("spring", ?b, ?v).
+// The rows a call site's signature runs (a row's method or one overriding it: same name and
+// parameter types, declared in a subtype; a covariant return type still overrides).
+.decl _E_LookupRowMethod(?method:Method)
+_E_LookupRowMethod(?m) :- LookupMethod(_, ?m, _).
+_E_LookupRowMethod(?m) :- LookupKey(_, ?m, _).
+.decl _E_InvokedSig(?sig:Method)
+_E_InvokedSig(?sig) :- MethodInvocation_Method(_, ?sig).
+.decl _E_RowOverride(?sig:Method, ?method:Method)
+_E_RowOverride(?sig, ?m) :-
+  _E_LookupRowMethod(?m), Method_SimpleName(?m, ?n), Method_ParamTypes(?m, ?ps), Method_DeclaringType(?m, ?d),
+  _E_InvokedSig(?sig), Method_SimpleName(?sig, ?n), Method_ParamTypes(?sig, ?ps),
+  Method_DeclaringType(?sig, ?d2), basic.SubtypeOf(?d2, ?d).
+.decl _E_InvoRow(?invo:MethodInvocation, ?method:Method)
+_E_InvoRow(?invo, ?m) :- MethodInvocation_Method(?invo, ?sig), _E_RowOverride(?sig, ?m).
 
-// Which beans a lookup sees. Without exact contexts (zero or one context, or an inexact one):
-// the whole registry ("all"). With exact contexts: the context object the call's base points
-// to; getBean (by type or name) sees the context's own beans and its ancestors' beans (a local
-// bean named x hides the ancestors' x), getBeansOfType only the context's own beans
-// (ListableBeanFactory does not consider ancestors). A base pointing to another object: "all".
+// Static: the lookup call sites, their keys (ranked by index), their fixed names.
+.decl _E_LookupSite(?invo:MethodInvocation, ?method:Method, ?registry:symbol)
+_E_LookupSite(?invo, ?m, ?r) :- _E_InvoRow(?invo, ?m), LookupMethod(_, ?m, ?r).
+.decl _E_InvoKey(?invo:MethodInvocation, ?index:number, ?param:Var)
+_E_InvoKey(?invo, ?i, ?p) :- _E_InvoRow(?invo, ?m), LookupKey(_, ?m, ?i), FormalParam(?i, ?m, ?p).
+.decl _E_HasKey(?invo:MethodInvocation)
+_E_HasKey(?invo) :- _E_InvoKey(?invo, _, _).
+.decl _E_KeyRank(?invo:MethodInvocation, ?index:number, ?rank:number)
+_E_KeyRank(?invo, ?i, ?r) :- _E_InvoKey(?invo, ?i, _), ?r = count : { _E_InvoKey(?invo, ?j, _), ?j < ?i }.
+.decl _E_KeyCount(?invo:MethodInvocation, ?n:number)
+_E_KeyCount(?invo, ?n) :- _E_HasKey(?invo), ?n = count : { _E_InvoKey(?invo, _, _) }.
+.decl _E_InvoName(?invo:MethodInvocation, ?name:symbol)
+_E_InvoName(?invo, ?name) :- _E_InvoRow(?invo, ?m), LookupName(_, ?m, ?name).
+.decl _E_InvoNamed(?invo:MethodInvocation)
+_E_InvoNamed(?invo) :- _E_InvoName(?invo, _).
+
+// Reachable lookup calls, and calls on query objects.
+.decl _E_LookupCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?method:Method, ?registry:symbol)
+_E_LookupCall(?ctx, ?invo, ?m, ?r) :-
+  _E_LookupSite(?invo, ?m, ?r), Instruction_Method(?invo, ?caller), mainAnalysis.ReachableContext(?ctx, ?caller).
+
+// Query objects: the engine's objects that hold a lookup (LookupQuery). One per call site whose result
+// is a query type ("<<query INVO>>"), and the holder of an injected slot of a query type (section 3).
+.decl _E_QueryType(?type:ReferenceType)
+_E_QueryType(?t) :- LookupQuery(_, ?q), basic.SubtypeOf(?t, ?q).
+.decl _E_QueryObject(?value:Value)
+_E_QueryObject(?hv) :- EngineHolder(_, "provider", ?hv, _).
+_E_QueryObject(?q) :- _E_MadeQuery(_, ?q, _).
+// The injected ones are known from the vocabulary; the others by their name (a key's value kind is decided
+// from static information only).
+.decl _E_InjectedQuery(?value:Value)
+_E_InjectedQuery(?hv) :- EngineHolder(_, "provider", ?hv, _).
+
+.decl _E_QueryCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?query:Value)
+_E_QueryCall(?ctx, ?invo, ?q) :-
+  _E_QueryObject(?q), mainAnalysis.VarPointsTo(_, ?q, ?ctx, ?base), VirtualMethodInvocation_Base(?invo, ?base).
+
+.decl _E_LookupHappens(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation)
+_E_LookupHappens(?ctx, ?invo) :- _E_LookupCall(?ctx, ?invo, _, _).
+_E_LookupHappens(?ctx, ?invo) :- _E_QueryCall(?ctx, ?invo, _).
+
+// What a query object holds: an injected one, its slot's beans; a made one, the result of its call.
+.decl _E_Holds(?query:Value, ?registry:symbol, ?bean:symbol, ?value:Value)
+_E_Holds(?hv, ?c, ?b, ?v) :-
+  EngineHolder(?slot, "provider", ?hv, _),
+  HolderInjectedWith(?api, _, ?slot, ?b), RunsIn(?api, ?c), EngineBeanReference(?c, ?b, ?v).
+_E_Holds(?q, ?r, ?b, ?v) :- _E_MadeQuery(?invo, ?q, _), _E_Result(_, ?invo, ?r, ?b, ?v).
+
+// ---- 1. Start ----
+.decl _E_Start(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?registry:symbol, ?bean:symbol, ?value:Value)
+// A registry without a view of its own: every entry.
+_E_Start(?ctx, ?invo, ?r, ?b, ?v) :-
+  _E_LookupCall(?ctx, ?invo, _, ?r), ?r != "spring",
+  RegistryEntry(_, ?r, ?b), EngineBeanReference(?r, ?b, ?v).
+// A query object: what it holds.
+_E_Start(?ctx, ?invo, ?r, ?b, ?v) :- _E_QueryCall(?ctx, ?invo, ?q), _E_Holds(?q, ?r, ?b, ?v).
+
+// The "spring" registry's view (spring/beans.dl 5b, spring/contexts.dl). Resolvable dependencies (context.dl:
+// the context, the bean factory, web-scoped proxies) are not beans: lookups never return them.
+// Without exact contexts (zero or one context, or an inexact one): every entry ("all"). With exact contexts:
+// the context object the call's receiver points to; getBean and getBeanProvider see the context's own beans
+// and its ancestors' (a local bean named x hides the ancestors' x: Spring_ContextSees), getBeansOfType and
+// getBeansWithAnnotation only its own (Spring_LookupOwnBeansOnly), and getBean by type alone resolves locally,
+// then asks the parent (Spring_LookupLocalFirst, below). A receiver pointing to another object: "all".
 .decl _E_ExactContextObject(?value:symbol)
 _E_ExactContextObject(?h) :- Spring_ContextsExact(), Spring_ContextInstance(?h).
 .decl _E_LookupView(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?view:symbol)
-_E_LookupView(?ctx, ?invo, "all") :- _E_SpringLookup(?ctx, ?invo, _), !Spring_ContextsExact().
+_E_LookupView(?ctx, ?invo, "all") :- _E_LookupCall(?ctx, ?invo, _, "spring"), !Spring_ContextsExact().
 _E_LookupView(?ctx, ?invo, ?h) :-
-  _E_SpringLookup(?ctx, ?invo, _), Spring_ContextsExact(),
+  _E_LookupCall(?ctx, ?invo, _, "spring"), Spring_ContextsExact(),
   VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?h, ?ctx, ?base),
   _E_ExactContextObject(?h).
 _E_LookupView(?ctx, ?invo, "all") :-
-  _E_SpringLookup(?ctx, ?invo, _), Spring_ContextsExact(),
+  _E_LookupCall(?ctx, ?invo, _, "spring"), Spring_ContextsExact(),
   VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?h, ?ctx, ?base),
   !_E_ExactContextObject(?h).
 
-.decl _E_LookupSees(?view:symbol, ?kind:symbol, ?bean:symbol)
-_E_LookupSees(?view, "getBean", ?b) :- Spring_ContextsExact(), Spring_ContextSees(?view, ?b), !Spring_ResolvableValue(?b).
-_E_LookupSees(?view, "getBeansOfType", ?b) :- Spring_ContextsExact(), Spring_InContext(?view, ?b), !Spring_ResolvableValue(?b).
+_E_Start(?ctx, ?invo, "spring", ?b, ?v) :-
+  _E_LookupView(?ctx, ?invo, "all"),
+  RegistryEntry(_, "spring", ?b), !Spring_ResolvableValue(?b), EngineBeanReference("spring", ?b, ?v).
+_E_Start(?ctx, ?invo, "spring", ?b, ?v) :-
+  _E_LookupView(?ctx, ?invo, ?h), ?h != "all", _E_LookupCall(?ctx, ?invo, ?m, "spring"),
+  Spring_LookupOwnBeansOnly(?m),
+  Spring_InContext(?h, ?b), !Spring_ResolvableValue(?b), EngineBeanReference("spring", ?b, ?v).
+_E_Start(?ctx, ?invo, "spring", ?b, ?v) :-
+  _E_LookupView(?ctx, ?invo, ?h), ?h != "all", _E_LookupCall(?ctx, ?invo, ?m, "spring"),
+  !Spring_LookupOwnBeansOnly(?m), ( !Spring_LookupLocalFirst(?m) ; !_E_TypeOnlyInvo(?invo) ),
+  Spring_ContextSees(?h, ?b), !Spring_ResolvableValue(?b), EngineBeanReference("spring", ?b, ?v).
+// getBean by type alone: the beans of the context that answers for each requested type, of that type.
+_E_Start(?ctx, ?invo, "spring", ?b, ?v) :-
+  _E_LookupView(?ctx, ?invo, ?h), ?h != "all", _E_LookupCall(?ctx, ?invo, ?m, "spring"),
+  Spring_LookupLocalFirst(?m), _E_TypeOnlyLookup(?invo, ?requested), _E_TypeAnswerIn(?h, ?requested, ?a),
+  Spring_InContext(?a, ?b), !Spring_ResolvableValue(?b), EngineBeanReference("spring", ?b, ?v),
+  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
 
 // getBean by type (DefaultListableBeanFactory.resolveBean): the factory resolves among its own beans and asks its
 // parent only when it has no candidate of the type. Computed per requested type for the getBean calls whose only
@@ -603,32 +658,203 @@ _E_TypeAnswerIn(?ctx, ?t, ?a) :-
 .decl _E_TypeOnlyInvo(?invo:MethodInvocation)
 _E_TypeOnlyInvo(?invo) :- _E_TypeOnlyLookup(?invo, _).
 
-EngineLookupYields(?ctx, ?invo, ?v) :-
-  _E_SpringLookup(?ctx, ?invo, "getBean"), _E_TypeOnlyLookup(?invo, ?requested),
-  _E_LookupView(?ctx, ?invo, ?view), _E_TypeAnswerIn(?view, ?requested, ?a),
-  Spring_InContext(?a, ?b), !Spring_ResolvableValue(?b),
-  EngineBeanReference("spring", ?b, ?v),
-  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
-EngineLookupYields(?ctx, ?invo, ?v) :-
-  _E_SpringLookup(?ctx, ?invo, ?kind),
-  ( ?kind = "getBeansOfType" ; ?kind = "getBean", !_E_TypeOnlyInvo(?invo) ),
-  _E_LookupView(?ctx, ?invo, ?view), _E_LookupSees(?view, ?kind, ?b),
-  ActualParam(_, ?invo, ?actual),
-  mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
-  ClassHeap_InstanceType(?classValue, ?requested),
-  EngineBeanReference("spring", ?b, ?v),
-  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
-EngineLookupYields(?ctx, ?invo, ?v) :-
-  _E_SpringLookup(?ctx, ?invo, "getBean"),
-  _E_LookupView(?ctx, ?invo, ?view), _E_LookupSees(?view, "getBean", ?b),
-  ActualParam(_, ?invo, ?actual),
-  mainAnalysis.VarPointsTo(_, ?name, ?ctx, ?actual),
-  RegistryEntryName(_, "spring", ?b, ?name),
-  EngineBeanReference("spring", ?b, ?v).
-// getBean(name, Class): both constraints (a name and a type) hold.
-.decl _E_LookupHasClassArg(?invo:MethodInvocation)
-_E_LookupHasClassArg(?invo) :- _E_SpringLookup(_, ?invo, _), ActualParam(_, ?invo, ?a), Var_Type(?a, "java.lang.Class").
+// ---- 2. Keys ----
+// The value kinds a key reads (from the key parameter's declared type and the value's class):
+//   a string constant -> a name; a Class constant -> a type; a type token (an object of a class whose generic
+//   superclass, the parameter's type, has a concrete type argument: new TypeLiteral<Foo>() {}) -> that type;
+//   an annotation object (of a class implementing an annotation interface: new FastLiteral()) -> that annotation;
+//   a query object -> the entries it holds. An array key reads the elements of the array javac allocated at the
+//   call (varargs); an empty one, or an array from elsewhere, narrows nothing.
+.decl _E_TypeTokenClass(?param:Type, ?class:Type, ?type:Type)
+_E_TypeTokenClass(?pt, ?c, ?t) :-
+  _E_InvoKey(_, _, ?p), Var_Type(?p, ?pt0), ( ?pt = ?pt0 ; ComponentType(?pt0, ?pt) ),
+  isClassType(?c), basic.SubtypeOf(?c, ?pt), ?c != ?pt,
+  TypeSuperArg(?c, ?pt, 0, ?arg, "="), ?arg != "-", !ContainsTypeVariable(?arg), GenericErasure(?arg, ?t).
+.decl _E_AnnotationType(?type:Type)
+_E_AnnotationType(?a) :-
+  isInterfaceType(?a), basic.SubtypeOf(?a, "java.lang.annotation.Annotation"), ?a != "java.lang.annotation.Annotation".
+.decl _E_AnnotationObjectClass(?class:Type, ?annotation:Type)
+_E_AnnotationObjectClass(?c, ?a) :- isClassType(?c), _E_AnnotationType(?a), basic.SubtypeOf(?c, ?a).
+.decl _E_ConstValue(?value:Value)
+_E_ConstValue(?v) :- isStringConstant(?v).
+_E_ConstValue(?v) :- ClassHeap_InstanceType(?v, _).
 
+// Varargs: the array javac allocated in the calling method for this argument, and its stored elements.
+.decl _E_ArrayKey(?invo:MethodInvocation, ?index:number, ?arg:Var, ?elemType:Type)
+_E_ArrayKey(?invo, ?i, ?a, ?et) :- _E_InvoKey(?invo, ?i, ?p), Var_Type(?p, ?pt), ComponentType(?pt, ?et), ActualParam(?i, ?invo, ?a).
+.decl _E_NotAllocOnly(?var:Var)
+_E_NotAllocOnly(?var) :- AssignInstruction_To(?insn, ?var), !AssignHeapAllocation_Heap(?insn, _).
+_E_NotAllocOnly(?var) :- LoadInstanceField_To(_, ?var).
+_E_NotAllocOnly(?var) :- LoadStaticField_To(_, ?var).
+_E_NotAllocOnly(?var) :- LoadArrayIndex_To(_, ?var).
+_E_NotAllocOnly(?var) :- AssignReturnValue(_, ?var).
+_E_NotAllocOnly(?var) :- FormalParam(_, _, ?var).
+.decl _E_VarargsKey(?invo:MethodInvocation, ?index:number, ?arg:Var)
+_E_VarargsKey(?invo, ?i, ?a) :-
+  _E_ArrayKey(?invo, ?i, ?a, _), Instruction_Method(?invo, ?m), AssignHeapAllocation(_, ?a, ?m), !_E_NotAllocOnly(?a).
+.decl _E_ArrayStored(?arr:Var)
+_E_ArrayStored(?a) :- StoreArrayIndex(_, ?a, _).
+.decl _E_KeyOpenStatic(?invo:MethodInvocation, ?index:number)
+_E_KeyOpenStatic(?invo, ?i) :- _E_ArrayKey(?invo, ?i, _, _), !_E_VarargsKey(?invo, ?i, _).
+_E_KeyOpenStatic(?invo, ?i) :- _E_VarargsKey(?invo, ?i, ?a), !_E_ArrayStored(?a).
+
+// The values each key may hold at a call, with the type its kind is read against.
+.decl _E_KeyValue(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number, ?type:Type, ?value:Value)
+_E_KeyValue(?ctx, ?invo, ?i, ?pt, ?v) :-
+  _E_LookupHappens(?ctx, ?invo), _E_InvoKey(?invo, ?i, ?p), Var_Type(?p, ?pt), !isArrayType(?pt),
+  ActualParam(?i, ?invo, ?a), mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?a).
+_E_KeyValue(?ctx, ?invo, ?i, ?et, ?v) :-
+  _E_LookupHappens(?ctx, ?invo), _E_VarargsKey(?invo, ?i, ?a), _E_ArrayKey(?invo, ?i, ?a, ?et),
+  StoreArrayIndex(?from, ?a, _), mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?from).
+
+.decl _E_KeyMeans(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number, ?kind:symbol, ?x:symbol)
+_E_KeyMeans(?ctx, ?invo, ?i, "name", ?v) :- _E_KeyValue(?ctx, ?invo, ?i, _, ?v), isStringConstant(?v).
+_E_KeyMeans(?ctx, ?invo, ?i, "type", ?t) :- _E_KeyValue(?ctx, ?invo, ?i, _, ?v), ClassHeap_InstanceType(?v, ?t).
+_E_KeyMeans(?ctx, ?invo, ?i, "type", ?t) :-
+  _E_KeyValue(?ctx, ?invo, ?i, ?pt, ?v), mainAnalysis.Value_Type(?v, ?c), _E_TypeTokenClass(?pt, ?c, ?t).
+_E_KeyMeans(?ctx, ?invo, ?i, "annotation", ?a) :-
+  _E_KeyValue(?ctx, ?invo, ?i, _, ?v), mainAnalysis.Value_Type(?v, ?c), _E_AnnotationObjectClass(?c, ?a).
+_E_KeyMeans(?ctx, ?invo, ?i, "query", ?v) :- _E_KeyValue(?ctx, ?invo, ?i, _, ?v), _E_QueryObject(?v).
+// A value of no kind the key reads (a computed string, a mock, null): the key narrows nothing.
+.decl _E_KeyOpen(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number)
+_E_KeyOpen(?ctx, ?invo, ?i) :-
+  _E_KeyValue(?ctx, ?invo, ?i, ?pt, ?v), !_E_ConstValue(?v), !_E_InjectedQuery(?v), !match("<<query .*", ?v),
+  mainAnalysis.Value_Type(?v, ?c), !_E_TypeTokenClass(?pt, ?c, _), !_E_AnnotationObjectClass(?c, _).
+_E_KeyOpen(?ctx, ?invo, ?i) :- _E_LookupHappens(?ctx, ?invo), _E_KeyOpenStatic(?invo, ?i).
+
+// The entries left after the keys of rank < k (a LookupName narrows first, by name).
+.decl _E_Narrow(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?rank:number, ?registry:symbol, ?bean:symbol, ?value:Value)
+_E_Narrow(?ctx, ?invo, 0, ?r, ?b, ?v) :- _E_Start(?ctx, ?invo, ?r, ?b, ?v), !_E_InvoNamed(?invo).
+_E_Narrow(?ctx, ?invo, 0, ?r, ?b, ?v) :-
+  _E_Start(?ctx, ?invo, ?r, ?b, ?v), _E_InvoName(?invo, ?name), RegistryEntryName(_, ?r, ?b, ?name).
+_E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
+  _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k), _E_KeyOpen(?ctx, ?invo, ?i).
+_E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
+  _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k),
+  _E_KeyMeans(?ctx, ?invo, ?i, "name", ?name), RegistryEntryName(_, ?r, ?b, ?name).
+_E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
+  _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k),
+  _E_KeyMeans(?ctx, ?invo, ?i, "type", ?t), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?t).
+// A Class key naming an annotation type also keeps the entries that carry it (getBeansWithAnnotation).
+_E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
+  _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k),
+  _E_KeyMeans(?ctx, ?invo, ?i, "type", ?t), _E_AnnotationType(?t), RegistryEntryAnnotation(_, ?r, ?b, ?t).
+_E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
+  _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k),
+  _E_KeyMeans(?ctx, ?invo, ?i, "annotation", ?a), RegistryEntryAnnotation(_, ?r, ?b, ?a).
+_E_Narrow(?ctx, ?invo, ?k + 1, ?r, ?b, ?v) :-
+  _E_Narrow(?ctx, ?invo, ?k, ?r, ?b, ?v), _E_KeyRank(?invo, ?i, ?k),
+  _E_KeyMeans(?ctx, ?invo, ?i, "query", ?q), _E_Holds(?q, ?r, ?b, ?v).
+
+.decl _E_Result(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?registry:symbol, ?bean:symbol, ?value:Value)
+_E_Result(?ctx, ?invo, ?r, ?b, ?v) :- _E_Narrow(?ctx, ?invo, 0, ?r, ?b, ?v), !_E_HasKey(?invo).
+_E_Result(?ctx, ?invo, ?r, ?b, ?v) :- _E_Narrow(?ctx, ?invo, ?n, ?r, ?b, ?v), _E_KeyCount(?invo, ?n).
+
+// For inspection: what each reachable lookup call returns (the entries' objects).
+.decl EngineLookupResult(?invo:MethodInvocation, ?bean:symbol, ?value:Value)
+EngineLookupResult(?invo, ?b, ?v) :- _E_Result(_, ?invo, _, ?b, ?v).
+
+// ---- 3. Result, by the return type ----
+// The called method's return type decides the shape: a query type (the row's own return type when the call
+// runs a row, so a covariant override keeps the row's query type), else a JDK container, else the objects of
+// that type. Static, per call site (computed only for the calls that look something up).
+.decl _E_ContainerKind(?type:Type, ?kind:symbol)
+_E_ContainerKind("java.util.List", "list"). _E_ContainerKind("java.util.Collection", "list").
+_E_ContainerKind("java.lang.Iterable", "list"). _E_ContainerKind("java.util.Map", "map").
+_E_ContainerKind("java.util.Optional", "optional"). _E_ContainerKind("java.util.Iterator", "iterator").
+_E_ContainerKind("java.util.stream.Stream", "stream"). _E_ContainerKind("java.util.Spliterator", "spliterator").
+_E_ContainerKind(?t, "array") :- isArrayType(?t), ComponentType(?t, ?c), isReferenceType(?c).
+.decl _E_RowQueryType(?invo:MethodInvocation, ?type:Type)
+_E_RowQueryType(?invo, ?rt) :- _E_InvoRow(?invo, ?m), Method_ReturnType(?m, ?rt), _E_QueryType(?rt).
+.decl _E_HasRowQueryType(?invo:MethodInvocation)
+_E_HasRowQueryType(?invo) :- _E_RowQueryType(?invo, _).
+.decl _E_Shape(?invo:MethodInvocation, ?shape:symbol, ?type:Type)
+_E_Shape(?invo, "query", ?t) :- _E_LookupHappens(_, ?invo), _E_RowQueryType(?invo, ?t).
+_E_Shape(?invo, "query", ?rt) :-
+  _E_LookupHappens(_, ?invo), !_E_HasRowQueryType(?invo),
+  MethodInvocation_Method(?invo, ?sig), Method_ReturnType(?sig, ?rt), _E_QueryType(?rt).
+_E_Shape(?invo, ?kind, ?rt) :-
+  _E_LookupHappens(_, ?invo), !_E_HasRowQueryType(?invo),
+  MethodInvocation_Method(?invo, ?sig), Method_ReturnType(?sig, ?rt), !_E_QueryType(?rt), _E_ContainerKind(?rt, ?kind).
+_E_Shape(?invo, "object", ?rt) :-
+  _E_LookupHappens(_, ?invo), !_E_HasRowQueryType(?invo),
+  MethodInvocation_Method(?invo, ?sig), Method_ReturnType(?sig, ?rt), isReferenceType(?rt),
+  !_E_QueryType(?rt), !_E_ContainerKind(?rt, _).
+
+.decl _E_ResultTo(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?ret:Var)
+_E_ResultTo(?ctx, ?invo, ?ret) :- _E_LookupHappens(?ctx, ?invo), AssignReturnValue(?invo, ?ret).
+
+// The objects themselves, of the return type.
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
+  _E_Shape(?invo, "object", ?rt), _E_ResultTo(?ctx, ?invo, ?ret),
+  _E_Result(?ctx, ?invo, _, _, ?v), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?rt),
+  mainAnalysis.isImmutableHContext(?h).
+
+// A new query object, holding the entries (_E_Holds), also when none is left.
+.decl _E_MadeQuery(?invo:MethodInvocation, ?query:Value, ?type:Type)
+_E_MadeQuery(?invo, cat("<<query ", ?invo, ">>"), ?t) :- _E_Shape(?invo, "query", ?t).
+MockObject(?q, ?t),
+mainAnalysis_MockValueConsMacro(?q, ?t) :- _E_MadeQuery(_, ?q, ?t).
+mainAnalysis.VarPointsTo(?h, ?q, ?ctx, ?ret) :-
+  _E_MadeQuery(?invo, ?q, _), _E_ResultTo(?ctx, ?invo, ?ret), mainAnalysis.isImmutableHContext(?h).
+
+// JDK containers, one per call site and shape: an ArrayList (elementData), a LinkedHashMap (table, one entry
+// per object), an Optional (value), an array; an Iterator, Stream or Spliterator is the one the JDK makes for
+// an ArrayList of them (a call edge to that method, on that list).
+.decl _E_Container(?invo:MethodInvocation, ?kind:symbol, ?value:Value, ?type:Type)
+_E_Container(?invo, "list", cat("<<lookup ", ?invo, " list>>"), "java.util.ArrayList") :-
+  _E_Shape(?invo, ?k, _), ( ?k = "list" ; ?k = "iterator" ; ?k = "stream" ; ?k = "spliterator" ).
+_E_Container(?invo, "map", cat("<<lookup ", ?invo, " map>>"), "java.util.LinkedHashMap") :- _E_Shape(?invo, "map", _).
+_E_Container(?invo, "optional", cat("<<lookup ", ?invo, " optional>>"), "java.util.Optional") :- _E_Shape(?invo, "optional", _).
+_E_Container(?invo, "array", cat("<<lookup ", ?invo, " array>>"), ?t) :- _E_Shape(?invo, "array", ?t).
+MockObject(?c, ?t),
+mainAnalysis_MockValueConsMacro(?c, ?t) :- _E_Container(_, _, ?c, ?t).
+
+mainAnalysis.VarPointsTo(?h, ?c, ?ctx, ?ret) :-
+  _E_Shape(?invo, ?k, _), ( ?k = "list" ; ?k = "map" ; ?k = "optional" ; ?k = "array" ),
+  _E_Container(?invo, ?k, ?c, _), _E_ResultTo(?ctx, ?invo, ?ret), mainAnalysis.isImmutableHContext(?h).
+
+.decl _E_ForwardTo(?kind:symbol, ?method:Method)
+_E_ForwardTo("iterator", "<java.util.ArrayList: java.util.Iterator iterator()>").
+_E_ForwardTo("stream", "<java.util.Collection: java.util.stream.Stream stream()>").
+_E_ForwardTo("spliterator", "<java.util.ArrayList: java.util.Spliterator spliterator()>").
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?t),
+mainAnalysis.VarPointsTo(?h, ?list, ?calleeCtx, ?this) :-
+  _E_Shape(?invo, ?k, _), _E_ForwardTo(?k, ?t), _E_Container(?invo, "list", ?list, _),
+  _E_LookupHappens(?ctx, ?invo), ThisVar(?t, ?this),
+  mainAnalysis.isImmutableContext(?calleeCtx), mainAnalysis.isImmutableHContext(?h).
+
+// Their contents.
+mainAnalysis_MockValueConsMacro(?arr, "java.lang.Object[]"),
+_E_FieldValue(?h, ?arr, ?f, ?h, ?list) :-
+  _E_Container(_, "list", ?list, _), ?arr = cat(?list, " elementData"),
+  Field_DeclaringType(?f, "java.util.ArrayList"), Field_SimpleName(?f, "elementData"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?arr) :-
+  _E_Container(?invo, "list", ?list, _), ?arr = cat(?list, " elementData"), _E_Result(_, ?invo, _, _, ?v),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?arr, "java.util.HashMap$Node[]"),
+_E_FieldValue(?h, ?arr, ?f, ?h, ?map) :-
+  _E_Container(_, "map", ?map, _), ?arr = cat(?map, " table"),
+  Field_DeclaringType(?f, "java.util.HashMap"), Field_SimpleName(?f, "table"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis_MockValueConsMacro(?node, "java.util.LinkedHashMap$Entry"),
+mainAnalysis.ArrayIndexPointsTo(?h, ?node, ?h, ?arr),
+_E_FieldValue(?h, ?v, ?f, ?h, ?node) :-
+  _E_Container(?invo, "map", ?map, _), _E_Result(_, ?invo, _, _, ?v),
+  ?arr = cat(?map, " table"), ?node = cat(?map, " entry ", ?v),
+  Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+_E_FieldValue(?h, ?v, ?f, ?h, ?opt) :-
+  _E_Container(?invo, "optional", ?opt, _), _E_Result(_, ?invo, _, _, ?v),
+  Field_DeclaringType(?f, "java.util.Optional"), Field_SimpleName(?f, "value"),
+  mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?arr) :-
+  _E_Container(?invo, "array", ?arr, ?t), _E_Result(_, ?invo, _, _, ?v),
+  ComponentType(?t, ?ct), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?ct),
+  mainAnalysis.isImmutableHContext(?h).
+
+// ---- Spring's own lookup code ----
 // Spring's contract: getBean(Class<T>), getBean(Class<T>, Object...), getBean(String, Class<T>) return an
 // instance of T (AbstractBeanFactory.adaptBeanInstance throws BeanNotOfRequiredTypeException otherwise).
 // Spring's own lookup code, analysed with everything its maps hold, returns far more; the return keeps only
@@ -654,7 +880,7 @@ mainAnalysis.TypedReturnFilter(?invo, ?type) :-
   ActualParam(_, ?invo, ?a), Var_Type(?a, "java.lang.Class"),
   _E_ClassConstDef(?a, ?type), !_E_OtherDef(?a).
 // With exact contexts (spring/contexts.dl: every context, its registrations and its parents are known and the
-// context objects do not escape), the engine's answer to a lookup (4b below) is Spring's whole answer, so Spring's
+// context objects do not escape), the engine's answer to a lookup (above) is Spring's whole answer, so Spring's
 // own lookup code is not followed for the return. Facts only (Spring_ContextsExact does not use points-to).
 // Not when the application may add bean definitions outside what the registry models: a post-processor or
 // registrar class of its own, or a call in application code that registers a bean or definition. Spring's
@@ -674,34 +900,6 @@ mainAnalysis.ModelledReturn(?invo) :-
   Spring_ContextsExact(), !_E_AppMayRegister(),
   MethodInvocation_Method(?invo, ?sig), ( Method_SimpleName(?sig, "getBean") ; Method_SimpleName(?sig, "getBeansOfType") ),
   Method_DeclaringType(?sig, ?dt), basic.SubtypeOf(?dt, "org.springframework.beans.factory.BeanFactory").
-
-mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
-  EngineLookupYields(?ctx, ?invo, ?v),
-  _E_SpringLookup(?ctx, ?invo, "getBean"),
-  AssignReturnValue(?invo, ?ret),
-  mainAnalysis.isImmutableHContext(?h).
-
-// getBeansOfType: a map per call site whose values are the beans.
-mainAnalysis_MockValueConsMacro(?map, "java.util.LinkedHashMap"),
-mainAnalysis.VarPointsTo(?h, ?map, ?ctx, ?ret) :-
-  _E_SpringLookup(?ctx, ?invo, "getBeansOfType"),
-  AssignReturnValue(?invo, ?ret),
-  ?map = cat("<<getBeansOfType ", ?invo, ">>"),
-  mainAnalysis.isImmutableHContext(?h).
-mainAnalysis_MockValueConsMacro(?arr, "java.util.HashMap$Node[]"),
-_E_FieldValue(?h, ?arr, ?f, ?h, ?map) :-
-  _E_SpringLookup(_, ?invo, "getBeansOfType"),
-  ?map = cat("<<getBeansOfType ", ?invo, ">>"), ?arr = cat(?map, " table"),
-  Field_DeclaringType(?f, "java.util.HashMap"), Field_SimpleName(?f, "table"),
-  mainAnalysis.isImmutableHContext(?h).
-mainAnalysis_MockValueConsMacro(?node, "java.util.LinkedHashMap$Entry"),
-mainAnalysis.ArrayIndexPointsTo(?h, ?node, ?h, ?arr),
-_E_FieldValue(?h, ?v, ?f, ?h, ?node) :-
-  _E_SpringLookup(?ctx, ?invo, "getBeansOfType"),
-  EngineLookupYields(?ctx, ?invo, ?v),
-  ?map = cat("<<getBeansOfType ", ?invo, ">>"), ?arr = cat(?map, " table"), ?node = cat(?map, " entry ", ?v),
-  Field_DeclaringType(?f, "java.util.HashMap$Node"), Field_SimpleName(?f, "value"),
-  mainAnalysis.isImmutableHContext(?h).
 
 // Generated methods' results (GeneratedMethodResult): at each reachable call on a receiver declared
 // as the interface, the result objects (the engine's object of ?result and of its concrete
@@ -818,48 +1016,6 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
 mainAnalysis.ReachableContext(?ctx, ?values) :-
   _E_SerializedGetter(?ctx, ?getter), Method_ReturnType(?getter, ?enum),
   EnumValuesMethod(?enum, ?values).
-
-// Jakarta CDI programmatic lookup (CDI 4.1 5.6.1, Instance<T>): Instance.select(Class<U>, Annotation...)
-// in reachable code returns an Instance<U>, and its get() returns the bean of type U. SeContainer,
-// WeldContainer and CDI.current() are Instance<Object>; an injected Instance<T> holder selects the same way.
-// The container's own select code is analysed too, but the bean it returns is made reflectively, so
-// it gives no bean object: the result of each select call site is also a lookup object
-// "<<cdi select INVO>>" holding the bean objects of every class constant passed as U.
-// Known limits (sound): qualifiers do not narrow (every bean of type U is kept), nor does the
-// parent Instance's type; iterator()/stream() over a selected Instance are not modelled.
-.decl _E_CdiSelect(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?value:Value, ?type:Type)
-_E_CdiSelect(?ctx, ?invo, cat("<<cdi select ", ?invo, ">>"), ?rt) :-
-  mainAnalysis.ReachableContext(?ctx, ?method),
-  Instruction_Method(?invo, ?method),
-  VirtualMethodInvocation_SimpleName(?invo, "select"),
-  VirtualMethodInvocation_Base(?invo, ?base),
-  Var_Type(?base, ?baseType),
-  JakartaOrJavaxName("enterprise.inject.Instance", ?instance),
-  basic.SubtypeOf(?baseType, ?instance),
-  MethodInvocation_Method(?invo, ?sig), Method_ReturnType(?sig, ?rt).
-MockObject(?v, ?rt),
-mainAnalysis_MockValueConsMacro(?v, ?rt),
-mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
-  _E_CdiSelect(?ctx, ?invo, ?v, ?rt),
-  AssignReturnValue(?invo, ?ret),
-  mainAnalysis.isImmutableHContext(?h).
-
-.decl _E_CdiSelected(?lookup:Value, ?value:Value)
-_E_CdiSelected(?lookup, ?v) :-
-  _E_CdiSelect(?ctx, ?invo, ?lookup, _),
-  ActualParam(_, ?invo, ?actual),
-  mainAnalysis.VarPointsTo(_, ?classValue, ?ctx, ?actual),
-  ClassHeap_InstanceType(?classValue, ?requested),
-  RunsIn("jakarta-cdi", ?c), EngineBeanObject(?c, _, ?v),
-  mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?requested).
-
-mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
-  _E_CdiSelected(?lookup, ?v),
-  mainAnalysis.VarPointsTo(_, ?lookup, ?ctx, ?base),
-  VirtualMethodInvocation_Base(?invo, ?base),
-  VirtualMethodInvocation_SimpleName(?invo, "get"),
-  AssignReturnValue(?invo, ?ret),
-  mainAnalysis.isImmutableHContext(?h).
 
 // --------------------------------------------------------------------------
 // 5. Marks for the mocking core (static)

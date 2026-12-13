@@ -72,10 +72,13 @@
 .output EntryPoint
 .output RegistryEntry
 .output RegistryEntryName
+.output RegistryEntryAnnotation
 .output BeanSource
 .output CallbackArgumentBean
 .output CallbackArgumentFromCall
-.output GeneratedMethodReturns
+.output LookupMethod
+.output LookupKey
+.output LookupQuery
 .output Intercepts
 .output InterceptsArgument
 .output InterceptsResult

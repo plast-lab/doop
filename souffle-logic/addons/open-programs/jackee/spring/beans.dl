@@ -17,6 +17,7 @@
 //   6. Choosing (per view)
 //   7. Phase 2 (IoC outputs)
 //   8. Entry points
+//   9. Lookups
 // ==========================================================================
 
 
@@ -1766,29 +1767,6 @@ Spring_ListenerMethod(?run) :-
 CallbackArgumentFromCall("spring", ?run, 0, "org.springframework.context.ApplicationEventPublisher", "publishEvent", 0) :-
   Spring_ListenerMethod(?run).
 
-// @Lookup: Spring's CGLIB subclass returns getBean(name) when the annotation names a bean, else
-// getBean(the method's return type): every bean of that type (the union is sound).
-.decl Spring_LookupMethod(?method:Method)
-Spring_LookupMethod(?method) :-
-  Spring_Annotation("lookup", ?ann), MethodCarries(?method, ?ann), !Method_Modifier("static", ?method).
-GeneratedMethodReturns("spring", ?method, ?bean) :-
-  Spring_LookupMethod(?method),
-  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _), ?name != "",
-  Spring_Annotation("lookup", ?ann),
-  RegistryEntryName(_, "spring", ?bean, ?name).
-GeneratedMethodReturns("spring", ?method, ?bean) :-
-  Spring_LookupMethod(?method),
-  !_Spring_LookupHasName(?method),
-  Method_ReturnType(?method, ?type),
-  Spring_Entry(?source),
-  Spring_SourceEffectiveType(?source, ?srcType),
-  basic.SubtypeOf(?srcType, ?type),
-  Spring_BeanOf(?bean, ?source).
-.decl _Spring_LookupHasName(?method:Method)
-_Spring_LookupHasName(?method) :-
-  Spring_LookupMethod(?method), Spring_Annotation("lookup", ?ann),
-  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _), ?name != "".
-
 // Spring: @EventListener methods of registered beans only (EventListenerMethodProcessor
 // goes over the bean names in afterSingletonsInstantiated, so test classes get none).
 // MethodIntrospector.selectMethods searches superclasses and interfaces.
@@ -1897,3 +1875,88 @@ EntryPoint("spring", ?run) :-
   Spring_Target(?class),
   Spring_StructuralCallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
+
+
+
+
+// --------------------------------------------------------------------------
+// 9. Lookups
+// --------------------------------------------------------------------------
+// Calls that ask Spring's bean factory for beans (core/lookup.dl), checked
+// against the BeanFactory and ListableBeanFactory signatures of Spring 5.3 and 7.0.
+// Wrappers in Spring itself (BeanFactoryUtils, BeanFactoryAnnotationUtils) call
+// these methods, so they need no rows.
+// Which beans a call on a context sees (own, ancestors', local first) is the engine's
+// view of the "spring" registry (engine.dl 4b), from section 5b and the two relations below.
+
+// (Antonis' Spring_LookupMethod, renamed: Spring_LookupMethod is the @Lookup methods below.)
+.decl Spring_BeanFactoryLookup(?signature:Method, ?key:number)
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String)>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String,java.lang.Class)>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String,java.lang.Class)>", 1).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.String,java.lang.Object[])>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.Class)>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.Class,java.lang.Object[])>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(java.lang.Class)>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.ListableBeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(java.lang.Class,boolean)>", 0).
+// Spring 7.0 only; the argument is a type token (new ParameterizedTypeReference<List<Foo>>() {}).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.BeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(org.springframework.core.ParameterizedTypeReference)>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.ListableBeanFactory: java.util.Map getBeansOfType(java.lang.Class)>", 0).
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.ListableBeanFactory: java.util.Map getBeansOfType(java.lang.Class,boolean,boolean)>", 0).
+// The annotation's Class selects the beans that carry it.
+Spring_BeanFactoryLookup("<org.springframework.beans.factory.ListableBeanFactory: java.util.Map getBeansWithAnnotation(java.lang.Class)>", 0).
+
+LookupMethod("spring", ?method, "spring") :- Spring_BeanFactoryLookup(?method, _).
+LookupKey("spring", ?method, ?key) :- Spring_BeanFactoryLookup(?method, ?key).
+
+// Spring: a ResolvableType is built in code, so it narrows nothing (no key).
+LookupMethod("spring", "<org.springframework.beans.factory.BeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(org.springframework.core.ResolvableType)>", "spring").
+LookupMethod("spring", "<org.springframework.beans.factory.ListableBeanFactory: org.springframework.beans.factory.ObjectProvider getBeanProvider(org.springframework.core.ResolvableType,boolean)>", "spring").
+
+// Spring: ObjectFactory and ObjectProvider (a subtype) run the lookup on getObject(),
+// getIfAvailable(), stream() and iterator().
+LookupQuery("spring", "org.springframework.beans.factory.ObjectFactory").
+
+// Spring: the ListableBeanFactory methods consider only the factory's own beans
+// (ListableBeanFactory Javadoc: "does not consider any hierarchy this factory may participate in").
+.decl Spring_LookupOwnBeansOnly(?method:Method)
+Spring_LookupOwnBeansOnly(?m) :-
+  Spring_BeanFactoryLookup(?m, _),
+  ( Method_SimpleName(?m, "getBeansOfType") ; Method_SimpleName(?m, "getBeansWithAnnotation") ).
+
+// Spring: getBean by type resolves among the factory's own beans and asks its parent only
+// when it has no candidate of the type (DefaultListableBeanFactory.resolveBean).
+.decl Spring_LookupLocalFirst(?method:Method)
+Spring_LookupLocalFirst("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.Class)>").
+Spring_LookupLocalFirst("<org.springframework.beans.factory.BeanFactory: java.lang.Object getBean(java.lang.Class,java.lang.Object[])>").
+
+// Spring: @Lookup methods of bean classes, own or inherited (AutowiredAnnotationBeanPostProcessor
+// walks the class hierarchy). The CGLIB subclass returns getBean(name) when the annotation
+// names a bean (LookupName), else the bean of the method's return type; the return type
+// narrows both. Lookup methods don't work on @Bean method results (Spring reference,
+// "Lookup Method Injection"), so only classes with a bean definition of their own (scanned,
+// imported, XML) count.
+.decl Spring_LookupMethod(?method:Method)
+Spring_LookupMethod(?method) :-
+  Spring_Entry(?class), isClassType(?class),
+  basic.SubtypeOf(?class, ?declaring),
+  Method_DeclaringType(?method, ?declaring),
+  Spring_Annotation("lookup", ?ann),
+  MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method).
+LookupMethod("spring", ?method, "spring") :- Spring_LookupMethod(?method).
+LookupName("spring", ?method, ?name) :-
+  Spring_LookupMethod(?method), Spring_Annotation("lookup", ?ann),
+  MethodAnnotationValue(?method, ?ann, "value", _, "string", ?name, _), ?name != "".
+
+// Spring: the annotations getBeansWithAnnotation finds on a bean (findAnnotationOnBean): on the
+// type hierarchy of its type and of its raw bean class (meta-annotations included), and on its
+// @Bean method.
+.decl _Spring_BeanAnnotationType(?bean:symbol, ?type:Type)
+_Spring_BeanAnnotationType(?b, ?t) :- RegistryEntry(_, "spring", ?b), BeanSource(?b, ?src), SourceType(?src, ?t).
+_Spring_BeanAnnotationType(?b, ?t) :- RegistryEntry(_, "spring", ?b), BeanSource(?b, ?src), Spring_SourceEffectiveType(?src, ?t).
+_Spring_BeanAnnotationType(?b, ?t) :- RegistryEntry(_, "spring", ?b), BeanSource(?b, ?src), Spring_BeanMethodProduct(?src, ?t).
+RegistryEntryAnnotation("spring", "spring", ?b, ?ann) :-
+  _Spring_BeanAnnotationType(?b, ?t), basic.SubtypeOf(?t, ?sup), TypeCarries(?sup, ?ann).
+RegistryEntryAnnotation("spring", "spring", ?b, ?ann) :-
+  RegistryEntry(_, "spring", ?b), BeanSource(?b, ?m), isMethod(?m), MethodCarries(?m, ?ann).

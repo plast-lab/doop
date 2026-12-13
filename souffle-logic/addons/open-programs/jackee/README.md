@@ -10,6 +10,14 @@
     `DelegatedClass`. Phase 2, resolution: `EnvironmentCreatedType`, `EntryPoint`, `InjectedWith`,
     `HolderInjectedWith`, `Intercepts*`, `GeneratedMethodResult` (a generated method's result: the minted
     class, wrapped as value/Optional/List/Page), `DelegatedCall` (an interface method forwarded to a bean).
+  - `lookup.dl` (Antonis' lookup pattern): `LookupMethod`, `LookupKey`, `LookupQuery`, plus `LookupName` (a name fixed by the
+    declaration, Spring `@Lookup("x")`); `registry.dl` adds `RegistryEntryAnnotation` (the annotations a lookup matches an entry
+    by: CDI qualifiers, Spring class/`@Bean` annotations). The engine (section 4b) runs every lookup as start (the registry's
+    entries, or what a query object holds) -> keys (names, types, annotations, earlier query objects, varargs elements; any
+    other value narrows nothing) -> result by return type (query object, JDK container, objects). Spring's context hierarchy
+    is the view of the "spring" registry. Rows: Spring `getBean`/`getBeanProvider`/`getBeansOfType`/`getBeansWithAnnotation`,
+    `ObjectFactory`, `@Lookup`; CDI `CDI.current()`, `createInstance`, SE `initialize`, `getReference`, `Instance.select`;
+    JSR-330 `Provider`; JPA `find`/`getReference`/queries over the entity registry; Quarkus ArC (module not included).
   - `databinding.dl`: `BoundDeclaredType`, `BoundRootType`, `SerializedResult` (see Data binding).
   - `vocabulary.dl`: `Api`, `Implements`, `ContainerPresent`, `EnvironmentWarning`.
   - `annotations.dl`, `constructors.dl`, `members.dl`, `generics.dl`, `names.dl`: helpers over the facts.
