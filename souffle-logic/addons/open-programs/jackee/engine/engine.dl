@@ -663,7 +663,8 @@ _E_TypeOnlyInvo(?invo) :- _E_TypeOnlyLookup(?invo, _).
 //   a string constant -> a name; a Class constant -> a type; a type token (an object of a class whose generic
 //   superclass, the parameter's type, has a concrete type argument: new TypeLiteral<Foo>() {}) -> that type;
 //   an annotation object (of a class implementing an annotation interface: new FastLiteral()) -> that annotation;
-//   a query object -> the entries it holds. An array key reads the elements of the array javac allocated at the
+//   a query object -> the entries it holds. A String argument defined only by string constants is read from
+//   the facts (below). An array key reads the elements of the array javac allocated at the
 //   call (varargs); an empty one, or an array from elsewhere, narrows nothing.
 .decl _E_TypeTokenClass(?param:Type, ?class:Type, ?type:Type)
 _E_TypeTokenClass(?pt, ?c, ?t) :-
@@ -698,10 +699,30 @@ _E_ArrayStored(?a) :- StoreArrayIndex(_, ?a, _).
 _E_KeyOpenStatic(?invo, ?i) :- _E_ArrayKey(?invo, ?i, _, _), !_E_VarargsKey(?invo, ?i, _).
 _E_KeyOpenStatic(?invo, ?i) :- _E_VarargsKey(?invo, ?i, ?a), !_E_ArrayStored(?a).
 
+// A String key whose argument is defined only by string constants reads their text from the facts: the
+// analysis may merge string constants into one object (<<string-constant>>), which would leave no name to read.
+.decl _E_StringConstDef(?var:Var, ?name:symbol)
+_E_StringConstDef(?var, ?heap) :- AssignHeapAllocation(?heap, ?var, _), isStringConstant(?heap).
+.decl _E_NotStringConstOnly(?var:Var)
+_E_NotStringConstOnly(?var) :- AssignInstruction_To(?insn, ?var), AssignHeapAllocation_Heap(?insn, ?heap), !isStringConstant(?heap).
+_E_NotStringConstOnly(?var) :- AssignInstruction_To(?insn, ?var), !AssignHeapAllocation_Heap(?insn, _).
+_E_NotStringConstOnly(?var) :- LoadInstanceField_To(_, ?var).
+_E_NotStringConstOnly(?var) :- LoadStaticField_To(_, ?var).
+_E_NotStringConstOnly(?var) :- LoadArrayIndex_To(_, ?var).
+_E_NotStringConstOnly(?var) :- AssignReturnValue(_, ?var).
+_E_NotStringConstOnly(?var) :- FormalParam(_, _, ?var).
+.decl _E_KeyConstName(?invo:MethodInvocation, ?index:number, ?name:symbol)
+_E_KeyConstName(?invo, ?i, ?n) :-
+  _E_InvoKey(?invo, ?i, ?p), Var_Type(?p, "java.lang.String"), ActualParam(?i, ?invo, ?a),
+  _E_StringConstDef(?a, ?n), !_E_NotStringConstOnly(?a).
+.decl _E_KeyConstNamed(?invo:MethodInvocation, ?index:number)
+_E_KeyConstNamed(?invo, ?i) :- _E_KeyConstName(?invo, ?i, _).
+
 // The values each key may hold at a call, with the type its kind is read against.
 .decl _E_KeyValue(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number, ?type:Type, ?value:Value)
 _E_KeyValue(?ctx, ?invo, ?i, ?pt, ?v) :-
   _E_LookupHappens(?ctx, ?invo), _E_InvoKey(?invo, ?i, ?p), Var_Type(?p, ?pt), !isArrayType(?pt),
+  !_E_KeyConstNamed(?invo, ?i),
   ActualParam(?i, ?invo, ?a), mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?a).
 _E_KeyValue(?ctx, ?invo, ?i, ?et, ?v) :-
   _E_LookupHappens(?ctx, ?invo), _E_VarargsKey(?invo, ?i, ?a), _E_ArrayKey(?invo, ?i, ?a, ?et),
@@ -709,6 +730,7 @@ _E_KeyValue(?ctx, ?invo, ?i, ?et, ?v) :-
 
 .decl _E_KeyMeans(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?index:number, ?kind:symbol, ?x:symbol)
 _E_KeyMeans(?ctx, ?invo, ?i, "name", ?v) :- _E_KeyValue(?ctx, ?invo, ?i, _, ?v), isStringConstant(?v).
+_E_KeyMeans(?ctx, ?invo, ?i, "name", ?n) :- _E_LookupHappens(?ctx, ?invo), _E_KeyConstName(?invo, ?i, ?n).
 _E_KeyMeans(?ctx, ?invo, ?i, "type", ?t) :- _E_KeyValue(?ctx, ?invo, ?i, _, ?v), ClassHeap_InstanceType(?v, ?t).
 _E_KeyMeans(?ctx, ?invo, ?i, "type", ?t) :-
   _E_KeyValue(?ctx, ?invo, ?i, ?pt, ?v), mainAnalysis.Value_Type(?v, ?c), _E_TypeTokenClass(?pt, ?c, ?t).
