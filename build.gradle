@@ -128,6 +128,9 @@ frontendGeneratorProjects.each { Project p ->
     }
     // fatJar
     p.tasks.register('fatJar', Jar)
+    // its own directory: jar and fatJar both name the archive <project>.jar, and with one shared output a jar run
+    // (another build in the same tree, a test run) left the thin jar where the fat one belongs (no Main-Class)
+    p.tasks.named('fatJar') { destinationDirectory = p.layout.buildDirectory.dir('fatjar') }
     p.tasks.fatJar.dependsOn p.tasks.jar
     distZip.dependsOn p.tasks.fatJar
     // installJar
