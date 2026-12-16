@@ -16,6 +16,7 @@
 #include "jackee/jakarta-ejb/jakarta-ejb.dl"
 
 // ---- frameworks ----
+#include "jackee/quarkus/quarkus.dl"
 #include "jackee/spring/properties.dl"
 #include "jackee/spring/profiles.dl"
 #include "jackee/spring/component-scan.dl"
