@@ -609,6 +609,10 @@ isBootstrapMethodContext(?ctx) :- isImmutableContext(?ctx).
 InvokedynamicBootCallGraphEdge(?callerCtx, ?invokedynamic, ?calleeCtx, ?bootMethod) :-
   ReachableInvokedynamic(?invokedynamic, _, _, ?callerCtx),
   DynamicMethodInvocation_Bootstrap(?invokedynamic, ?bootMethod),
+  // Lambda and method-reference call sites are modelled below (LambdaObject); running the JDK's real
+  // LambdaMetafactory as well merges every implementation handle into its code, and each
+  // MethodHandle.invoke in the JDK then reaches every lambda body (petclinic: 1,853 targets per site).
+  !LambdaMetafactoryInvoke(?invokedynamic),
   isBootstrapMethodContext(?calleeCtx).
 
 ReachableContext(?calleeCtx, ?bootMethod) :-
