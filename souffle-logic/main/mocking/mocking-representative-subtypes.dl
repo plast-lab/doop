@@ -8,6 +8,67 @@
 // ===========================================================================
 
 #include "mocking-core.dl"
+#include "platform-api.dl"
+
+// Candidates. A mock stands for an object the environment hands to the program, and the environment is
+// code compiled against the platform's public API: it can name and create only platform classes of
+// PlatformApiPackage (the JDK's ct.sym for the target release; for 9+, packages exported without
+// qualification). Platform-internal classes (javac's, sun.awt.X11's, com.sun.imageio's...) reach the
+// program only when platform code returns them, which points-to follows; a mock never invents them.
+// (petclinic: javac's Name, filters and MemoryClassLoader mocked for Predicate/CharSequence/ClassLoader
+// constructor parameters made 9,000 javac methods reachable.) Classes of the program's own archives are
+// all candidates. A type whose only implementations are internal keeps them (better than no mock); a
+// platform without API data (Android, unknown) is not restricted.
+.decl PlatformClass(?class:ClassType)
+PlatformClass(?c) :- _ClassArtifact(?a, ?c, _, _), _PlatformArtifact(?a).
+
+.decl CoverCandidateAny(?type:ReferenceType, ?class:ClassType)
+// Static (over every abstract type, not just the mocked ones): the negation and the min aggregates over
+// CoverCandidate must not depend on MockSiteType, which is recursive with points-to.
+CoverCandidateAny(?type, ?c) :-
+  ( isInterfaceType(?type) ; AbstractClassType(?type) ),
+  ConcreteClassType(?c), basic.SubtypeOf(?c, ?type), ?c != ?type.
+
+// A platform package whose types non-platform code (app or library, reachable or not) names in a variable type.
+// Objects of other platform packages (javax.swing in a web app) exist only if platform code creates them itself;
+// they are not invented as mocks. Static (raw facts), so the negation/min below stay stratified.
+.decl NonPlatformVarType(?t:Type)
+NonPlatformVarType(?t) :-
+  _Var_Type(?v, ?t), _Var_DeclaringMethod(?v, ?m), _Method(?m, _, _, ?c, _, _, _),
+  _ClassArtifact(?a, ?c, _, _), !_PlatformArtifact(?a).
+.decl PlatformPackageReferenced(?package:symbol)
+PlatformPackageReferenced(?p) :-
+  NonPlatformVarType(?t), PlatformApiPackage(?p),
+  ?n = strlen(?p), ?n < strlen(?t), substr(?t, 0, ?n + 1) = cat(?p, "."),
+  !contains(".", substr(?t, ?n + 1, strlen(?t) - ?n - 1)).
+.output PlatformPackageReferenced
+
+// Tiers: (1) non-platform classes and public platform-API classes of packages non-platform code names;
+// else (2) any public platform-API class; else (3) every implementation (better than no mock).
+.decl PlatformPublicApiClass(?class:ClassType, ?package:symbol)
+PlatformPublicApiClass(?c, ?p) :-
+  // outside code can create only public classes of exported packages (no anonymous/local/package-private ones)
+  CoverCandidateAny(_, ?c), PlatformClass(?c), _ClassModifier("public", ?c), PlatformApiPackage(?p),
+  ?n = strlen(?p), ?n < strlen(?c), substr(?c, 0, ?n + 1) = cat(?p, "."),
+  !contains(".", substr(?c, ?n + 1, strlen(?c) - ?n - 1)).
+
+.decl CoverCandidateAllowed(?class:ClassType)
+CoverCandidateAllowed(?c) :- CoverCandidateAny(_, ?c), !PlatformClass(?c).
+CoverCandidateAllowed(?c) :- CoverCandidateAny(_, ?c), PlatformClass(?c), !PlatformApiKnown().
+CoverCandidateAllowed(?c) :- PlatformPublicApiClass(?c, ?p), PlatformPackageReferenced(?p).
+
+.decl TypeHasAllowedCandidate(?type:ReferenceType)
+TypeHasAllowedCandidate(?type) :- CoverCandidateAny(?type, ?c), CoverCandidateAllowed(?c).
+.decl TypeHasApiCandidate(?type:ReferenceType)
+TypeHasApiCandidate(?type) :- CoverCandidateAny(?type, ?c), PlatformPublicApiClass(?c, _).
+
+.decl CoverCandidate(?type:ReferenceType, ?class:ClassType)
+CoverCandidate(?type, ?c) :- CoverCandidateAny(?type, ?c), CoverCandidateAllowed(?c).
+CoverCandidate(?type, ?c) :-
+  CoverCandidateAny(?type, ?c), !TypeHasAllowedCandidate(?type), PlatformPublicApiClass(?c, _).
+CoverCandidate(?type, ?c) :-
+  CoverCandidateAny(?type, ?c), !TypeHasAllowedCandidate(?type), !TypeHasApiCandidate(?type).
+.output CoverCandidate
 
 // A dispatch cover (bounded, not every subtype). For every distinct
 // implementation a call on the type can dispatch to, the first library class
@@ -33,18 +94,18 @@ LibraryDispatchSig(?type, ?n, ?d) :-
 .decl LibraryCoverTarget(?type:ReferenceType, ?impl:Method)
 LibraryCoverTarget(?type, ?impl) :-
   LibraryDispatchSig(?type, ?n, ?d),
-  ConcreteClassType(?c), basic.SubtypeOf(?c, ?type),
+  CoverCandidate(?type, ?c),
   basic.MethodLookup(?n, ?d, ?c, ?impl).
 
 .decl LibraryRepRank(?type:ReferenceType, ?classRank:number)
 LibraryRepRank(?type, ?classRank) :-
   LibraryCoverTarget(?type, ?impl),
   ?classRank = min ?r : {
-    ConcreteClassType(?c), basic.SubtypeOf(?c, ?type), basic.MethodLookup(_, _, ?c, ?impl), TypeRank(?c, ?r)
+    CoverCandidate(?type, ?c), basic.MethodLookup(_, _, ?c, ?impl), TypeRank(?c, ?r)
   }.
 LibraryRepRank(?type, ?classRank) :-
   LibraryAbstractMockType(?type),
-  ?classRank = min ?r : { ConcreteClassType(?c), basic.SubtypeOf(?c, ?type), TypeRank(?c, ?r) }.
+  ?classRank = min ?r : { CoverCandidate(?type, ?c), TypeRank(?c, ?r) }.
 
 MOCK_OBJECT_FOR_TYPE(?value, ?class, ?type) :-
   LibraryRepRank(?type, ?classRank),

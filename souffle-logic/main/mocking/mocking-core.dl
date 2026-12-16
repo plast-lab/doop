@@ -127,7 +127,7 @@ UniversalRepRank(?type, ?classRank) :-
   UniversalType(?type),
   ( isInterfaceType(?type) ; AbstractClassType(?type) ),
   ?classRank = min ?r : {
-    ConcreteClassType(?c), basic.SubtypeOf(?c, ?type), TypeRank(?c, ?r)
+    CoverCandidate(?type, ?c), TypeRank(?c, ?r)   // mocking-representative-subtypes.dl
   }.
 
 MOCK_OBJECT_FOR_TYPE(?value, ?class, ?type) :-
