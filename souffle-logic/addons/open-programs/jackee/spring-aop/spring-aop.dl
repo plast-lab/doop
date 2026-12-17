@@ -225,7 +225,7 @@ _Aop_NamedRef(?s, ?ta, ?tb, ?expr) :-
   contains(".", ?name),
   _SpringAop_ExprOf(?pm, "pointcut", ?expr), Method_SimpleName(?pm, ?simple),
   ?n = strlen(?name), ?k = strlen(?simple), ?n > ?k + 1,
-  substr(?name, ?n - ?k, ?k) = ?simple, substr(?name, ?n - ?k - 1, 1) = ".",
+  substr(?name, max(?n - ?k, 0), ?k) = ?simple, substr(?name, max(?n - ?k - 1, 0), 1) = ".",
   ?qual = substr(?name, 0, ?n - ?k - 1),
   Method_DeclaringType(?pm, ?decl), strlen(?decl) >= strlen(?qual),
   substr(?decl, strlen(?decl) - strlen(?qual), strlen(?qual)) = ?qual.

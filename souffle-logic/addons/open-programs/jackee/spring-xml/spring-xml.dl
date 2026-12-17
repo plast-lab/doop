@@ -925,7 +925,7 @@ _SpringXml_EntrySuffix(?loc, ?base, cat("!web-inf/classes/", ?e)) :-
   _SpringXml_Normalized(?rest, ?e), !_SpringXml_Unresolvable(?rest).
 _SpringXml_EndsWith(?file, ?suf) :-
   _SpringXml_EntrySuffix(_, _, ?suf), _SpringXml_XmlFile(?file),
-  ?n = strlen(?file), ?k = strlen(?suf), ?n >= ?k, substr(?file, ?n - ?k, ?k) = ?suf.
+  ?n = strlen(?file), ?k = strlen(?suf), ?n >= ?k, substr(?file, max(?n - ?k, 0), ?k) = ?suf.
 .decl _SpringXml_LocMatch(?loc:symbol, ?base:symbol, ?file:symbol)
 _SpringXml_LocMatch(?loc, ?base, ?file) :- _SpringXml_EntrySuffix(?loc, ?base, ?suf), _SpringXml_EndsWith(?file, ?suf).
 .decl _SpringXml_LocResolved(?loc:symbol, ?base:symbol)

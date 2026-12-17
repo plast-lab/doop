@@ -126,7 +126,7 @@ class SouffleScript {
 				Path tmpFile = Files.createTempFile("", "")
 				File tmpFile0 = tmpFile.toFile()
 				tmpFile0.deleteOnExit()
-				executor.executeWithRedirectedOutput(compilationCommand, tmpFile0) { String line ->
+				executeToFile(executor, compilationCommand, tmpFile0) { String line ->
 					if (ignoreCounter != 0) ignoreCounter--
 					else if (line.startsWith("Warning: No rules/facts defined for relation") ||
 							line.startsWith("Warning: Deprecated output qualifier was used")) {
@@ -219,7 +219,8 @@ class SouffleScript {
 		log.debug "Execution command: ${cmd}"
 		log.info "Running analysis"
 		executionTime = Helper.timing {
-			executor.enableMonitor(monitoringInterval, monitorClosure).execute(executionCommand).disableMonitor()
+			executeToFile(executor.enableMonitor(monitoringInterval, monitorClosure), executionCommand, new File(outDir, "souffle-output.log"))
+			executor.disableMonitor()
 		}
 		log.info "Analysis execution time (sec): $executionTime"
 
@@ -253,7 +254,7 @@ class SouffleScript {
         executionTime = Helper.timing {
             Path tmpFile = Files.createTempFile("", "")
             tmpFile.toFile().deleteOnExit()
-            executor.executeWithRedirectedOutput(interpretationCommand, tmpFile.toFile()) { String line ->
+            executeToFile(executor, interpretationCommand, tmpFile.toFile()) { String line ->
                 if (ignoreCounter != 0) ignoreCounter--
                 else if (line.startsWith("Warning: No rules/facts defined for relation") ||
                         line.startsWith("Warning: Deprecated output qualifier was used")) {
@@ -268,6 +269,22 @@ class SouffleScript {
         log.info "Analysis execution time (sec): ${executionTime}"
         return [compilationTime, executionTime]
     }
+
+	// Runs a command with its output in a file, then passes the file's lines to the processor. Executor reads a pipe
+	// only after the process exits, so output beyond the pipe buffer (e.g. Souffle functor warnings) blocks the process
+	// forever, and its executeWithRedirectedOutput leaves the output on that pipe (clue-common 3.26.3 under Groovy 5).
+	private static Executor executeToFile(Executor ex, List<String> command, File out,
+										  Closure lineProcessor = { String line -> println line }) {
+		if (OS.win)
+			return ex.executeWithRedirectedOutput(command, out, lineProcessor)
+		try {
+			ex.execute((['bash', '-c', 'exec "$@" > "$0" 2>&1', out.canonicalPath] as List<String>) + command) { }
+		} finally {
+			if (out.exists())
+				out.eachLine { String line -> lineProcessor.call(line.trim()) }
+		}
+		return ex
+	}
 
 	// Detect libfunctors.so and create corresponding symbolic link.
 	private void detectFunctors(File outDir) {
