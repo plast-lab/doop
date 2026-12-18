@@ -309,6 +309,13 @@ EntryPoint(?container, ?method) :-
 // Spring Data: a repository's fragment methods run on the fragment's implementation bean
 .decl DelegatedCall(?api:symbol, ?type:ReferenceType, ?method:Method, ?bean:symbol)
 
+// The same, forwarded to the container's own object of class ?class, which is not a bean (no
+// lookup or injection finds it): the method the class runs for that signature runs on it, with the
+// call's arguments and its result returned; the fields the container sets are environment-supplied.
+// Spring Data JPA: a repository's JpaSpecificationExecutor methods run on the store's base
+// implementation (SimpleJpaRepository), whose code calls back the Specification it is passed
+.decl DelegatedCallToObject(?api:symbol, ?type:ReferenceType, ?method:Method, ?class:ClassType)
+
 // Interception: the container runs method ?interceptor around each call of ?target (a Spring AOP
 // advice around the bean method its pointcut matches; ?target is the method that runs on the
 // bean's class). The intercepted call has no code of its own in the program (a proxy and a

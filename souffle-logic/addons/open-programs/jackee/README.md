@@ -9,7 +9,8 @@
   - `ioc.dl`: inversion of control in two phases. Phase 1, discovery: `InjectionPoint`, `LifecycleCallback`,
     `DelegatedClass`. Phase 2, resolution: `EnvironmentCreatedType`, `EntryPoint`, `InjectedWith`,
     `HolderInjectedWith`, `Intercepts*`, `GeneratedMethodResult` (a generated method's result: the minted
-    class, wrapped as value/Optional/List/Page), `DelegatedCall` (an interface method forwarded to a bean).
+    class, wrapped as value/Optional/List/Page), `DelegatedCall` (an interface method forwarded to a bean), `DelegatedCallToObject` (forwarded to the
+    container's own object of a class, not a bean: Spring Data JPA's SimpleJpaRepository).
   - `lookup.dl` (Antonis' lookup pattern): `LookupMethod`, `LookupKey`, `LookupQuery`, plus `LookupName` (a name fixed by the
     declaration, Spring `@Lookup("x")`); `registry.dl` adds `RegistryEntryAnnotation` (the annotations a lookup matches an entry
     by: CDI qualifiers, Spring class/`@Bean` annotations). The engine (section 4b) runs every lookup as start (the registry's

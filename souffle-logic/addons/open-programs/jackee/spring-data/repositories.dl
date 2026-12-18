@@ -317,6 +317,32 @@ GeneratedMethodResult("spring-data", ?repo, ?m, ?domain, ?shape) :-
   ; ( ?rt = "java.util.List" ; ?rt = "java.util.Collection" ; ?rt = "java.lang.Iterable" ; ?rt = "java.util.Set" ), ?shape = "list"
   ; ( ?rt = "org.springframework.data.domain.Page" ; ?rt = "org.springframework.data.domain.Slice" ), ?shape = "page" ).
 
+// Spring Data JPA: the proxy forwards the methods of JpaSpecificationExecutor (findAll, findOne,
+// count, exists, delete, findBy with a Specification) to the repository's base implementation, an
+// object Spring Data makes and no bean (RepositoryComposition's base fragment): the store's
+// SimpleJpaRepository, or the repositoryBaseClass an @Enable*Repositories annotation names. Its code
+// calls toPredicate on the Specification the program passes (SimpleJpaRepository
+// .applySpecificationToCriteria). The results keep the query-method model above as well: what the
+// base implementation returns comes from the EntityManager, which the environment supplies.
+// Not modelled: the other base methods (save, findById, ...), which keep the query-method model only.
+.decl _SpringData_ConfiguredBaseClass(?class:ClassType)
+_SpringData_ConfiguredBaseClass(?base) :-
+  SpringData_EnablingClass(?c, ?ann),
+  TypeAnnotationValue(?c, ?ann, "repositoryBaseClass", _, "class", ?base, _),
+  isClassType(?base).
+.decl _SpringData_HasConfiguredBaseClass()
+_SpringData_HasConfiguredBaseClass() :- _SpringData_ConfiguredBaseClass(_).
+.decl SpringData_JpaBaseClass(?class:ClassType)
+SpringData_JpaBaseClass(?base) :- _SpringData_ConfiguredBaseClass(?base).
+SpringData_JpaBaseClass("org.springframework.data.jpa.repository.support.SimpleJpaRepository") :-
+  !_SpringData_HasConfiguredBaseClass(),
+  isClassType("org.springframework.data.jpa.repository.support.SimpleJpaRepository").
+DelegatedCallToObject("spring-data", ?repo, ?m, ?base) :-
+  SpringData_SpringRepository(?repo),
+  basic.SubtypeOf(?repo, "org.springframework.data.jpa.repository.JpaSpecificationExecutor"),
+  Method_DeclaringType(?m, "org.springframework.data.jpa.repository.JpaSpecificationExecutor"),
+  SpringData_JpaBaseClass(?base).
+
 // Custom fragment implementations of the repositories Spring registers are registered as
 // ordinary bean definitions (RepositoryBeanDefinitionBuilder.potentiallyRegisterFragmentImplementation).
 .decl SpringData_SpringFragmentImpl(?frag:InterfaceType, ?impl:ClassType)
