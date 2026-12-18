@@ -1,0 +1,40 @@
+// ==========================================================================
+// mybatis/mybatis-runtime.dl: MyBatis's mapper proxy code runs (experimental,
+// JACKEE_CONCRETE_PROXIES; uses the proxy machinery of spring-aop/aop-runtime.dl).
+//
+// A mapper bean's object is a JDK proxy over the mapper interface (MapperProxyFactory
+// .newInstance) whose handler is a MapperProxy: invoke(proxy, method, args) runs Object's methods
+// on the handler itself (method.invoke(this, args)) and every other method through
+// cachedInvoker(method): methodCache.computeIfAbsent, whose function makes a PlainMethodInvoker
+// over a MapperMethod for the method, then PlainMethodInvoker.invoke -> MapperMethod.execute
+// (sqlSession, args), which turns the arguments into the statement's parameter object and runs
+// the statement through the SqlSession (insert/update/delete/selectOne/selectList/...).
+//
+// Here the mapper's engine object (the interface's object every injection of the mapper receives)
+// is the proxy, and its handler is made with the fields that call path reads:
+//   MapperProxy.mapperInterface -> the interface's Class object;
+//   MapperProxy.methodCache -> a HashMap (empty, as at startup: the analysis runs the
+//     computeIfAbsent function that fills it).
+// Its sqlSession stays empty: the statement's execution (SqlSessionTemplate, its own JDK proxy
+// over DefaultSqlSession, the Executor, JDBC, and the result objects MyBatis makes by reflection)
+// is where the mapper model answers instead: a statement call's results are the model's
+// (GeneratedMethodResult at the call, mybatis.dl). Default methods of a mapper interface
+// (MethodHandle-invoked) are not run.
+// ==========================================================================
+
+#define PXM_PROXY "org.apache.ibatis.binding.MapperProxy"
+
+.decl _PxM_Mapper(?mapper:InterfaceType, ?proxy:Value, ?handler:Value)
+_PxM_Mapper(?iface, cat(?iface, "::MockObject"), cat("<<mybatis mapper-proxy ", ?iface, ">>")) :- MyBatis_Mapper(?iface).
+
+ConcreteProxy(?p, ?h) :- _PxM_Mapper(_, ?p, ?h).
+// Object's methods run on the handler (MapperProxy.invoke: method.invoke(this, args)).
+_Px_Receiver(?h) :- _PxM_Mapper(_, _, ?h).
+
+_Px_Object(?h, PXM_PROXY),
+_Px_Object(?mc, "java.util.HashMap"),
+_Px_Field(?h, "<org.apache.ibatis.binding.MapperProxy: java.util.Map methodCache>", ?mc) :-
+  _PxM_Mapper(?iface, _, ?h),
+  ?mc = cat("<<mybatis method-cache ", ?iface, ">>").
+_Px_Field(?h, "<org.apache.ibatis.binding.MapperProxy: java.lang.Class mapperInterface>", ?cls) :-
+  _PxM_Mapper(?iface, _, ?h), ClassHeap_InstanceType(?cls, ?iface).

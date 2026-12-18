@@ -116,7 +116,12 @@ _Px_Element(?e, ?i) :-
 // A call on the proxy: Proxy runs h.invoke(proxy, method, args) (the generated proxy class's
 // method passes its interface Method and its arguments boxed in an Object[]).
 // --------------------------------------------------------------------------
-#define PX_HANDLER_INVOKE "<org.springframework.aop.framework.JdkDynamicAopProxy: java.lang.Object invoke(java.lang.Object,java.lang.reflect.Method,java.lang.Object[])>"
+// The handler's invoke(Object, Method, Object[]): JdkDynamicAopProxy's here, MapperProxy's for
+// MyBatis mappers (mybatis/mybatis-runtime.dl).
+.decl _Px_HandlerInvoke(?handler:Value, ?invoke:Method)
+_Px_HandlerInvoke(?h, ?inv) :-
+  ConcreteProxy(_, ?h), _Px_Object(?h, ?cls),
+  basic.MethodLookup("invoke", "java.lang.Object(java.lang.Object,java.lang.reflect.Method,java.lang.Object[])", ?cls, ?inv).
 
 .decl _Px_ProxyCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?proxy:Value, ?handler:Value, ?sig:Method)
 _Px_ProxyCall(?ctx, ?invo, ?p, ?h, ?sig) :-
@@ -132,14 +137,14 @@ _Px_Element(cat("<<proxy arguments ", ?invo, ">>"), ?a) :-
   mainAnalysis.VarPointsTo(_, ?a, ?ctx, ?actual).
 
 // Not a CallGraphEdge: Doop would pass the call's arguments to invoke's parameters by position.
-mainAnalysis.ReachableContext(?cc, PX_HANDLER_INVOKE),
+mainAnalysis.ReachableContext(?cc, ?inv),
 mainAnalysis.VarPointsTo(?hh, ?h, ?cc, ?this),
 mainAnalysis.VarPointsTo(?hh, ?p, ?cc, ?f0),
 mainAnalysis.VarPointsTo(?hh, cat("<<method ", ?sig, ">>"), ?cc, ?f1),
 mainAnalysis.VarPointsTo(?hh, cat("<<proxy arguments ", ?invo, ">>"), ?cc, ?f2) :-
-  _Px_ProxyCall(?ctx, ?invo, ?p, ?h, ?sig),
-  ThisVar(PX_HANDLER_INVOKE, ?this),
-  FormalParam(0, PX_HANDLER_INVOKE, ?f0), FormalParam(1, PX_HANDLER_INVOKE, ?f1), FormalParam(2, PX_HANDLER_INVOKE, ?f2),
+  _Px_ProxyCall(?ctx, ?invo, ?p, ?h, ?sig), _Px_HandlerInvoke(?h, ?inv),
+  ThisVar(?inv, ?this),
+  FormalParam(0, ?inv, ?f0), FormalParam(1, ?inv, ?f1), FormalParam(2, ?inv, ?f2),
   mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
 
 // What invoke returns is the call's result: of the objects invoke returns (for every method of
@@ -172,8 +177,8 @@ _Px_CallResult(?invo, ?r) :-
   ReturnVar(?rv, ?ar), mainAnalysis.VarPointsTo(_, ?r, _, ?rv),
   ( !_Px_TargetAllocAny(?r) ; _Px_TargetAlloc(?r, ?t) ).
 mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
-  _Px_ProxyCall(?ctx, ?invo, _, _, _), AssignReturnValue(?invo, ?ret),
-  ReturnVar(?rv, PX_HANDLER_INVOKE), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
+  _Px_ProxyCall(?ctx, ?invo, _, ?h, _), _Px_HandlerInvoke(?h, ?inv), AssignReturnValue(?invo, ?ret),
+  ReturnVar(?rv, ?inv), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
   _Px_CallResult(?invo, ?r),
   mainAnalysis.Value_Type(?r, ?rt), Var_Type(?ret, ?t), basic.SubtypeOf(?rt, ?t).
 
