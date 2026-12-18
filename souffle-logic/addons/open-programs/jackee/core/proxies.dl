@@ -13,6 +13,11 @@
 //            objects stand in for the proxy, and every call of an advised method is intercepted).
 .decl ProxiedBean(?api:symbol, ?bean:symbol, ?kind:symbol)
 
+// A bean whose JDK proxy runs the framework's own proxy code: Proxy dispatches each call to the
+// proxy's InvocationHandler, which the framework module makes with the objects it reads. The
+// engine then does not run calls on the proxy on the target itself. Static (no points-to).
+.decl ConcreteProxyBean(?api:symbol, ?bean:symbol)
+
 // The class of a JDK proxy of the objects of a concrete application class that implements
 // interfaces: it extends java.lang.reflect.Proxy and implements every interface of the class
 // (Spring's ProxyFactory adds all of them). Like Doop's $Proxy$for$ classes (reflection/delta.dl),

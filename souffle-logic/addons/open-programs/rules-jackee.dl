@@ -30,6 +30,9 @@
 #include "jackee/spring-data/cdi-extension.dl"
 #include "jackee/spring-boot/boot.dl"
 #include "jackee/spring-aop/spring-aop.dl"
+#ifdef JACKEE_CONCRETE_PROXIES
+#include "jackee/spring-aop/aop-runtime.dl"
+#endif
 #include "jackee/spring-tx/transactions.dl"
 #include "jackee/spring-async/async.dl"
 #include "jackee/spring-cache/caching.dl"

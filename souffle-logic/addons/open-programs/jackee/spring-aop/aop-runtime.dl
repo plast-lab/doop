@@ -1,0 +1,236 @@
+// ==========================================================================
+// spring-aop/aop-runtime.dl: Spring's own JDK proxy code runs (experimental, JACKEE_CONCRETE_PROXIES).
+//
+// Without this file a call on the JDK proxy of an advised bean goes straight to the bean's method
+// (engine _E_ProxyCall) and each advice runs as an entry point. Here the proxy is the object Spring
+// makes and the call runs Spring's code: Proxy dispatches to the proxy's InvocationHandler, a
+// JdkDynamicAopProxy, whose invoke(proxy, method, args) takes the target from its AdvisedSupport,
+// gets the interceptor chain and runs it through ReflectiveMethodInvocation.proceed(); each advice
+// interceptor calls its advice method reflectively on the aspect bean, and the chain ends in
+// AopUtils.invokeJoinpointUsingReflection, Method.invoke on the target.
+//
+// The objects Spring makes at startup are made here with exactly the fields that call path reads:
+//   JdkDynamicAopProxy.advised -> ProxyFactory (an AdvisedSupport)
+//     .targetSource -> SingletonTargetSource.target -> the bean's object
+//     .cachedInterceptors -> ArrayList.elementData -> Object[] of the chain:
+//        ExposeInvocationInterceptor (AspectJ auto-proxying puts it first), then per advice
+//        MethodBeforeAdviceInterceptor / AfterReturningAdviceInterceptor (.advice) around an
+//        AspectJ*Advice, or the advice itself (around, after, after-throwing), whose
+//        .aspectJAdviceMethod is the advice's Method and .aspectInstanceFactory a
+//        SingletonAspectInstanceFactory whose .aspectInstance is the aspect bean's object.
+// The chain is the one JackEE's pointcut matching computes for the bean (SpringAop_Advises), so
+// Spring's chain building (AdvisorChainFactory, AspectJ's matcher) does not run: methodCache and
+// advisorChainFactory have no objects. AdvisedSupport keeps one chain per method; here one list
+// holds the chains of all the bean's methods (a context-insensitive analysis merges them anyway).
+//
+// Reflection stays off; only the Method objects made here are reflected: a call of Method.invoke on
+// one runs that method by virtual dispatch on the receiver, with the argument array's elements as
+// arguments (by type) and its result as the call's.
+// ==========================================================================
+
+// The JDK proxies whose calls run Spring's code, with their handler.
+ConcreteProxyBean("spring-aop", ?b) :- ProxiedBean("spring-aop", ?b, "jdk").
+.decl ConcreteProxy(?proxy:Value, ?handler:Value)
+ConcreteProxy(?p, cat("<<aop-handler ", ?v, ">>")) :-
+  ConcreteProxyBean("spring-aop", ?b), _E_ProxyValue(_, ?b, ?p, ?v).
+
+.decl _Px_Target(?handler:Value, ?target:Value)
+_Px_Target(?h, ?v) :- ConcreteProxy(?p, ?h), _E_ProxyValue(_, _, ?p, ?v).
+
+// Objects made here: registered as mock objects of their class only (no stand-in for a type, so
+// the mocking core fills none of their fields).
+.decl _Px_Object(?value:Value, ?class:Type)
+MockObject(?v, ?t), mainAnalysis_MockValueConsMacro(?v, ?t) :- _Px_Object(?v, ?t).
+
+.decl _Px_Field(?base:Value, ?field:Field, ?value:Value)
+_E_FieldValue(?h, ?v, ?f, ?h, ?b) :- _Px_Field(?b, ?f, ?v), mainAnalysis.isImmutableHContext(?h).
+.decl _Px_Element(?array:Value, ?value:Value)
+mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?a) :- _Px_Element(?a, ?v), mainAnalysis.isImmutableHContext(?h).
+
+// Handler, advised support, target source.
+_Px_Object(?h, "org.springframework.aop.framework.JdkDynamicAopProxy"),
+_Px_Object(?a, "org.springframework.aop.framework.ProxyFactory"),
+_Px_Object(?s, "org.springframework.aop.target.SingletonTargetSource"),
+_Px_Field(?h, "<org.springframework.aop.framework.JdkDynamicAopProxy: org.springframework.aop.framework.AdvisedSupport advised>", ?a),
+_Px_Field(?a, "<org.springframework.aop.framework.AdvisedSupport: org.springframework.aop.TargetSource targetSource>", ?s),
+_Px_Field(?s, "<org.springframework.aop.target.SingletonTargetSource: java.lang.Object target>", ?v) :-
+  _Px_Target(?h, ?v),
+  ?a = cat("<<aop-advised ", ?v, ">>"), ?s = cat("<<aop-target-source ", ?v, ">>").
+
+// The chain: an ArrayList over an Object[].
+_Px_Object(?l, "java.util.ArrayList"),
+_Px_Object(?e, "java.lang.Object[]"),
+_Px_Field(?a, "<org.springframework.aop.framework.AdvisedSupport: java.util.List cachedInterceptors>", ?l),
+_Px_Field(?l, "<java.util.ArrayList: java.lang.Object[] elementData>", ?e),
+_Px_Object(?x, "org.springframework.aop.interceptor.ExposeInvocationInterceptor"),
+_Px_Element(?e, ?x) :-
+  _Px_Target(_, ?v),
+  ?a = cat("<<aop-advised ", ?v, ">>"), ?l = cat("<<aop-chain ", ?v, ">>"), ?e = cat("<<aop-chain-array ", ?v, ">>"),
+  ?x = "<<aop-expose-invocation-interceptor>>".
+
+// The advice objects of the advice methods that apply to the bean's class.
+.decl _Px_AdviceClass(?annotation:Annotation, ?class:ClassType, ?wrapper:symbol, ?wrapperField:symbol)
+_Px_AdviceClass("org.aspectj.lang.annotation.Before", "org.springframework.aop.aspectj.AspectJMethodBeforeAdvice",
+  "org.springframework.aop.framework.adapter.MethodBeforeAdviceInterceptor",
+  "<org.springframework.aop.framework.adapter.MethodBeforeAdviceInterceptor: org.springframework.aop.MethodBeforeAdvice advice>").
+_Px_AdviceClass("org.aspectj.lang.annotation.AfterReturning", "org.springframework.aop.aspectj.AspectJAfterReturningAdvice",
+  "org.springframework.aop.framework.adapter.AfterReturningAdviceInterceptor",
+  "<org.springframework.aop.framework.adapter.AfterReturningAdviceInterceptor: org.springframework.aop.AfterReturningAdvice advice>").
+_Px_AdviceClass("org.aspectj.lang.annotation.After", "org.springframework.aop.aspectj.AspectJAfterAdvice", "", "").
+_Px_AdviceClass("org.aspectj.lang.annotation.Around", "org.springframework.aop.aspectj.AspectJAroundAdvice", "", "").
+_Px_AdviceClass("org.aspectj.lang.annotation.AfterThrowing", "org.springframework.aop.aspectj.AspectJAfterThrowingAdvice", "", "").
+
+.decl _Px_Advice(?target:Value, ?advice:Method, ?aspect:ClassType, ?annotation:Annotation)
+_Px_Advice(?v, ?advice, ?aspect, ?ann) :-
+  _Px_Target(_, ?v), mainAnalysis.Value_Type(?v, ?class),
+  SpringAop_Advises(?aspect, ?advice, ?class, _, _),
+  Method_Annotation(?advice, ?ann), _Px_AdviceClass(?ann, _, _, _).
+
+_Px_Object(?ad, ?adClass),
+_Px_Object(?f, "org.springframework.aop.aspectj.SingletonAspectInstanceFactory"),
+_Px_Field(?ad, "<org.springframework.aop.aspectj.AbstractAspectJAdvice: java.lang.reflect.Method aspectJAdviceMethod>", ?mo),
+_Px_Field(?ad, "<org.springframework.aop.aspectj.AbstractAspectJAdvice: org.springframework.aop.aspectj.AspectInstanceFactory aspectInstanceFactory>", ?f),
+_Px_MethodObject(?mo, ?advice) :-
+  _Px_Advice(?v, ?advice, _, ?ann), _Px_AdviceClass(?ann, ?adClass, _, _),
+  ?ad = cat("<<aop-advice ", ?advice, " on ", ?v, ">>"), ?f = cat("<<aop-aspect-factory ", ?advice, " on ", ?v, ">>"),
+  ?mo = cat("<<method ", ?advice, ">>").
+
+// The aspect bean's objects.
+_Px_Field(?f, "<org.springframework.aop.aspectj.SingletonAspectInstanceFactory: java.lang.Object aspectInstance>", ?av) :-
+  _Px_Advice(?v, ?advice, ?aspect, _),
+  ?f = cat("<<aop-aspect-factory ", ?advice, " on ", ?v, ">>"),
+  EngineBeanObject(_, _, ?av), mainAnalysis.Value_Type(?av, ?aspect).
+
+// The chain's element: the advice, or its adapter interceptor.
+_Px_Element(?e, ?ad) :-
+  _Px_Advice(?v, ?advice, _, ?ann), _Px_AdviceClass(?ann, _, "", _),
+  ?e = cat("<<aop-chain-array ", ?v, ">>"), ?ad = cat("<<aop-advice ", ?advice, " on ", ?v, ">>").
+_Px_Object(?i, ?wrapper),
+_Px_Field(?i, ?wf, ?ad),
+_Px_Element(?e, ?i) :-
+  _Px_Advice(?v, ?advice, _, ?ann), _Px_AdviceClass(?ann, _, ?wrapper, ?wf), ?wrapper != "",
+  ?e = cat("<<aop-chain-array ", ?v, ">>"), ?ad = cat("<<aop-advice ", ?advice, " on ", ?v, ">>"),
+  ?i = cat("<<aop-interceptor ", ?advice, " on ", ?v, ">>").
+
+// --------------------------------------------------------------------------
+// A call on the proxy: Proxy runs h.invoke(proxy, method, args) (the generated proxy class's
+// method passes its interface Method and its arguments boxed in an Object[]).
+// --------------------------------------------------------------------------
+#define PX_HANDLER_INVOKE "<org.springframework.aop.framework.JdkDynamicAopProxy: java.lang.Object invoke(java.lang.Object,java.lang.reflect.Method,java.lang.Object[])>"
+
+.decl _Px_ProxyCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?proxy:Value, ?handler:Value, ?sig:Method)
+_Px_ProxyCall(?ctx, ?invo, ?p, ?h, ?sig) :-
+  ConcreteProxy(?p, ?h),
+  VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?p, ?ctx, ?base),
+  MethodInvocation_Method(?invo, ?sig), !Method_Modifier("final", ?sig).
+
+_Px_MethodObject(cat("<<method ", ?sig, ">>"), ?sig) :- _Px_ProxyCall(_, _, _, _, ?sig).
+_Px_Object(cat("<<proxy arguments ", ?invo, ">>"), "java.lang.Object[]") :- _Px_ProxyCall(_, ?invo, _, _, _).
+_Px_Element(cat("<<proxy arguments ", ?invo, ">>"), ?a) :-
+  _Px_ProxyCall(?ctx, ?invo, _, _, _),
+  ActualParam(_, ?invo, ?actual), Var_Type(?actual, ?t), isReferenceType(?t),
+  mainAnalysis.VarPointsTo(_, ?a, ?ctx, ?actual).
+
+// Not a CallGraphEdge: Doop would pass the call's arguments to invoke's parameters by position.
+mainAnalysis.ReachableContext(?cc, PX_HANDLER_INVOKE),
+mainAnalysis.VarPointsTo(?hh, ?h, ?cc, ?this),
+mainAnalysis.VarPointsTo(?hh, ?p, ?cc, ?f0),
+mainAnalysis.VarPointsTo(?hh, cat("<<method ", ?sig, ">>"), ?cc, ?f1),
+mainAnalysis.VarPointsTo(?hh, cat("<<proxy arguments ", ?invo, ">>"), ?cc, ?f2) :-
+  _Px_ProxyCall(?ctx, ?invo, ?p, ?h, ?sig),
+  ThisVar(PX_HANDLER_INVOKE, ?this),
+  FormalParam(0, PX_HANDLER_INVOKE, ?f0), FormalParam(1, PX_HANDLER_INVOKE, ?f1), FormalParam(2, PX_HANDLER_INVOKE, ?f2),
+  mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
+
+// What invoke returns is the call's result: of the objects invoke returns (for every method of
+// every proxy, in a context-insensitive analysis), those the call's own target, or an @Around
+// advice on it, can return (objects of the call's type: Proxy casts it).
+.decl _Px_CallTarget(?invo:MethodInvocation, ?target:Method)
+_Px_CallTarget(?invo, ?t) :-
+  _Px_ProxyCall(_, ?invo, ?p, _, ?sig), _E_ProxyValue(_, _, ?p, ?v), mainAnalysis.Value_Type(?v, ?vt),
+  Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d), basic.MethodLookup(?n, ?d, ?vt, ?t).
+.decl _Px_CallResult(?invo:MethodInvocation, ?value:Value)
+_Px_CallResult(?invo, ?r) :- _Px_CallTarget(?invo, ?t), ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
+_Px_CallResult(?invo, ?r) :-
+  _Px_CallTarget(?invo, ?t), Intercepts("spring-aop", ?ar, ?t), InterceptorResultReplaces("spring-aop", ?ar),
+  ReturnVar(?rv, ?ar), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
+mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
+  _Px_ProxyCall(?ctx, ?invo, _, _, _), AssignReturnValue(?invo, ?ret),
+  ReturnVar(?rv, PX_HANDLER_INVOKE), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
+  _Px_CallResult(?invo, ?r),
+  mainAnalysis.Value_Type(?r, ?rt), Var_Type(?ret, ?t), basic.SubtypeOf(?rt, ?t).
+
+// --------------------------------------------------------------------------
+// Method objects made here, and Method.invoke on them.
+// --------------------------------------------------------------------------
+// They are objects of a generated subclass of Method whose invoke has no code, so a call of
+// Method.invoke on one does not run the JDK's accessor machinery (MethodHandles, which a
+// context-insensitive analysis merges for every reflective call in the program); the rules
+// below give the call its meaning, as Doop's reflection logic does for Method.invoke.
+#define PX_METHOD_CLASS "$Method$jackee"
+#define PX_METHOD_INVOKE "<$Method$jackee: java.lang.Object invoke(java.lang.Object,java.lang.Object[])>"
+isType(PX_METHOD_CLASS), isClassType(PX_METHOD_CLASS), isReferenceType(PX_METHOD_CLASS),
+DirectSuperclass(PX_METHOD_CLASS, "java.lang.reflect.Method"),
+isMethod(PX_METHOD_INVOKE), Method_DeclaringType(PX_METHOD_INVOKE, PX_METHOD_CLASS),
+Method_SimpleName(PX_METHOD_INVOKE, "invoke"), Method_Descriptor(PX_METHOD_INVOKE, ?d),
+Method_ReturnType(PX_METHOD_INVOKE, "java.lang.Object"), Method_ParamTypes(PX_METHOD_INVOKE, "java.lang.Object,java.lang.Object[]"),
+Method_Arity(PX_METHOD_INVOKE, 2) :-
+  Method_Descriptor("<java.lang.reflect.Method: java.lang.Object invoke(java.lang.Object,java.lang.Object[])>", ?d).
+
+.decl _Px_MethodObject(?value:Value, ?method:Method)
+_Px_Object(?v, PX_METHOD_CLASS) :- _Px_MethodObject(?v, _).
+
+.decl _Px_ReflectiveCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?target:Method, ?recvHctx:mainAnalysis.configuration.HContext, ?recv:Value)
+_Px_ReflectiveCall(?ctx, ?invo, ?t, ?rh, ?r) :-
+  MethodInvocation_Method(?invo, "<java.lang.reflect.Method: java.lang.Object invoke(java.lang.Object,java.lang.Object[])>"),
+  VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?mo, ?ctx, ?base),
+  _Px_MethodObject(?mo, ?m), !Method_Modifier("static", ?m),
+  ActualParam(0, ?invo, ?a0), mainAnalysis.VarPointsTo(?rh, ?r, ?ctx, ?a0),
+  mainAnalysis.Value_Type(?r, ?rt), Method_DeclaringType(?m, ?d), basic.SubtypeOf(?rt, ?d),
+  Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?desc), basic.MethodLookup(?n, ?desc, ?rt, ?t).
+
+mainAnalysis.ReachableContext(?cc, ?t),
+mainAnalysis.VarPointsTo(?rh, ?r, ?cc, ?this) :-
+  _Px_ReflectiveCall(?ctx, ?invo, ?t, ?rh, ?r), ThisVar(?t, ?this), mainAnalysis.isImmutableContext(?cc).
+
+// Arguments: the elements of the array Method.invoke is passed, by type. Doop's arrays have no
+// indexes and every array that reaches a Method.invoke call merges there, so a parameter whose
+// run-time source is known statically keeps only the elements that come from that source:
+//   - parameter k of a method of a proxied bean (the joinpoint Spring calls): argument k of the
+//     proxy calls that run it;
+//   - an advice's returning parameter (@AfterReturning(returning)): the advised method's results;
+//   - an advice's args(x) parameter: that argument of the advised method.
+// Other parameters (JoinPoint, bindings not modelled) keep every element of their type.
+.decl _Px_PositionedSlot(?method:Method, ?index:number)
+_Px_PositionedSlot(?t, ?k) :-
+  ProxiedBean("spring-aop", ?b, "jdk"), Spring_TargetOf(?b, ?class),
+  basic.SubtypeOf(?class, ?d), Method_DeclaringType(?t, ?d), !Method_Modifier("static", ?t), FormalParam(?k, ?t, _).
+_Px_PositionedSlot(?ar, ?pi) :- InterceptsResult("spring-aop", ?ar, ?pi, _).
+_Px_PositionedSlot(?ar, ?pi) :- InterceptsArgument("spring-aop", ?ar, ?pi, _, _).
+
+.decl _Px_SlotValue(?method:Method, ?index:number, ?value:Value)
+_Px_SlotValue(?t, ?k, ?a) :-
+  _Px_ProxyCall(?ctx, ?invo, _, _, _), _Px_CallTarget(?invo, ?t),
+  ActualParam(?k, ?invo, ?actual), mainAnalysis.VarPointsTo(_, ?a, ?ctx, ?actual).
+_Px_SlotValue(?ar, ?pi, ?r) :-
+  InterceptsResult("spring-aop", ?ar, ?pi, ?run), ReturnVar(?rv, ?run), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
+_Px_SlotValue(?ar, ?pi, ?a) :-
+  InterceptsArgument("spring-aop", ?ar, ?pi, ?run, ?k), _Px_SlotValue(?run, ?k, ?a).
+
+.decl _Px_Argument(?target:Method, ?index:number, ?formal:Var, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
+_Px_Argument(?t, ?k, ?formal, ?hh, ?a) :-
+  _Px_ReflectiveCall(?ctx, ?invo, ?t, _, _),
+  ActualParam(1, ?invo, ?args), mainAnalysis.VarPointsTo(_, ?arr, ?ctx, ?args),
+  mainAnalysis.ArrayIndexPointsTo(?hh, ?a, _, ?arr),
+  FormalParam(?k, ?t, ?formal), Var_Type(?formal, ?ft),
+  mainAnalysis.Value_Type(?a, ?at), basic.SubtypeOf(?at, ?ft).
+mainAnalysis.VarPointsTo(?hh, ?a, ?cc, ?formal) :-
+  _Px_Argument(?t, ?k, ?formal, ?hh, ?a), !_Px_PositionedSlot(?t, ?k), mainAnalysis.isImmutableContext(?cc).
+mainAnalysis.VarPointsTo(?hh, ?a, ?cc, ?formal) :-
+  _Px_Argument(?t, ?k, ?formal, ?hh, ?a), _Px_SlotValue(?t, ?k, ?a), mainAnalysis.isImmutableContext(?cc).
+
+// Result.
+mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
+  _Px_ReflectiveCall(?ctx, ?invo, ?t, _, _), AssignReturnValue(?invo, ?ret),
+  ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
+  mainAnalysis.Value_Type(?r, ?rt), Var_Type(?ret, ?vt), basic.SubtypeOf(?rt, ?vt).

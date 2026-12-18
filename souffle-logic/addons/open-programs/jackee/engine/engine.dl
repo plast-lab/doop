@@ -157,7 +157,7 @@ EngineBeanReference(?c, ?b, ?p) :- _E_ProxyValue(?c, ?b, ?p, _).
 // result pass through the edge as for any call.
 .decl _E_ProxyCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?target:Method, ?value:Value)
 _E_ProxyCall(?ctx, ?invo, ?t, ?v) :-
-  _E_ProxyValue(_, _, ?p, ?v),
+  _E_ProxyValue(_, ?b, ?p, ?v), !ConcreteProxyBean(_, ?b),
   VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?p, ?ctx, ?base),
   MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d),
   mainAnalysis.Value_Type(?v, ?vt), basic.MethodLookup(?n, ?d, ?vt, ?t).
