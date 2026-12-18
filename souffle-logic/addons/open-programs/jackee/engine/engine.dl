@@ -172,6 +172,12 @@ mainAnalysis.VarPointsTo(?h, ?v, ?calleeCtx, ?this) :-
 _E_ProxiedTarget(?t) :-
   _E_JdkProxiedBean(?c, ?b), InjectionTarget(?c, ?b, ?class),
   Intercepts(_, _, ?t), Method_DeclaringType(?t, ?d), basic.SubtypeOf(?class, ?d).
+ConcreteTarget(?t) :-
+  _E_JdkProxiedBean(?c, ?b), ConcreteProxyBean(_, ?b), InjectionTarget(?c, ?b, ?class),
+  Intercepts(_, _, ?t), Method_DeclaringType(?t, ?d), basic.SubtypeOf(?class, ?d).
+// An interceptor of some target whose interception the engine summarises.
+.decl _E_SummaryInterceptor(?i:Method)
+_E_SummaryInterceptor(?i) :- Intercepts(_, ?i, ?t), !ConcreteTarget(?t).
 .decl _E_EnvironmentCalled(?t:Method)
 _E_EnvironmentCalled(?t) :- EntryPoint(_, ?t).
 
@@ -450,7 +456,7 @@ NoMockSeedVar(?p) :- EntryPoint(_, ?b), BridgeTarget(?b, _), FormalParam(_, ?b, 
 // Interception: values of the intercepted call, which runs through a proxy and reflection.
 // Arguments of the target (what its parameters hold), of the interceptor parameter's type.
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
-  InterceptsArgument(_, ?i, ?k, ?t, ?ak), FormalParam(?k, ?i, ?p),
+  InterceptsArgument(_, ?i, ?k, ?t, ?ak), FormalParam(?k, ?i, ?p), !ConcreteTarget(?t),
   ( !_E_ProxiedTarget(?t) ; _E_EnvironmentCalled(?t) ),
   FormalParam(?ak, ?t, ?tp), mainAnalysis.VarPointsTo(_, ?v, _, ?tp),
   Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
@@ -467,7 +473,7 @@ _E_TargetResult(?t, ?v) :-
   ( Intercepts(_, _, ?t) ; InterceptsResult(_, _, _, ?t) ),
   ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?v, _, ?rv).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?p) :-
-  InterceptsResult(_, ?i, ?k, ?t), FormalParam(?k, ?i, ?p),
+  InterceptsResult(_, ?i, ?k, ?t), FormalParam(?k, ?i, ?p), !ConcreteTarget(?t),
   _E_TargetResult(?t, ?v),
   Var_Type(?p, ?pt), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?pt),
   mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
@@ -480,7 +486,7 @@ _E_ProceedResult(?i, ?v) :-
   ReturnVar(?rv, ?i2), mainAnalysis.VarPointsTo(_, ?v, _, ?rv).
 .decl _E_ProceedCall(?invo:MethodInvocation, ?i:Method)
 _E_ProceedCall(?invo, ?i) :-
-  Intercepts(?api, ?i, _), InterceptionProceed(?api, ?pm),
+  Intercepts(?api, ?i, _), _E_SummaryInterceptor(?i), InterceptionProceed(?api, ?pm),
   MethodInvocation_Method(?invo, ?pm), Instruction_Method(?invo, ?i).
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r) :-
   _E_ProceedCall(?invo, ?i), AssignReturnValue(?invo, ?r),

@@ -522,12 +522,12 @@ SpringAop_Advises(?aspect, ?advice, ?class, ?m, ?run) :-
 // family) when its pointcut matches a join point, around the method that runs there.
 
 EntryPoint("spring-aop", ?run) :-
-  SpringAop_Advises(?aspect, ?advice, _, _, _),
+  SpringAop_Advises(?aspect, ?advice, _, _, ?jp), !ConcreteTarget(?jp),
   !Method_Modifier("static", ?advice),
   MethodRunOn(?advice, ?aspect, ?run).
 
 EntryPoint("spring-aop", ?advice) :-
-  SpringAop_Advises(_, ?advice, _, _, _),
+  SpringAop_Advises(_, ?advice, _, _, ?jp), !ConcreteTarget(?jp),
   Method_Modifier("static", ?advice).
 
 // The auto-proxy creator wraps each advised bean in a proxy (AbstractAutoProxyCreator

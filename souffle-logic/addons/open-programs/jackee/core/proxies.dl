@@ -17,6 +17,10 @@
 // proxy's InvocationHandler, which the framework module makes with the objects it reads. The
 // engine then does not run calls on the proxy on the target itself. Static (no points-to).
 .decl ConcreteProxyBean(?api:symbol, ?bean:symbol)
+// The intercepted methods of those beans: their interception runs in the framework's code, so the
+// engine's interception summary (argument and result binding, proceed results, advice entry points)
+// does not apply to them. Static.
+.decl ConcreteTarget(?t:Method)
 
 // The class of a JDK proxy of the objects of a concrete application class that implements
 // interfaces: it extends java.lang.reflect.Proxy and implements every interface of the class

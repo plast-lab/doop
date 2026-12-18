@@ -150,10 +150,27 @@ _Px_CallTarget(?invo, ?t) :-
   _Px_ProxyCall(_, ?invo, ?p, _, ?sig), _E_ProxyValue(_, _, ?p, ?v), mainAnalysis.Value_Type(?v, ?vt),
   Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d), basic.MethodLookup(?n, ?d, ?vt, ?t).
 .decl _Px_CallResult(?invo:MethodInvocation, ?value:Value)
-_Px_CallResult(?invo, ?r) :- _Px_CallTarget(?invo, ?t), ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
+// A target with an @Around advice returns to the caller only through the advice: the advice's
+// returns are the result, the target's own only when the advice returns proceed()'s result.
+// proceed() returns what Method.invoke returns, which in a context-insensitive analysis is every
+// proxied target's result: an advice return allocated in another proxied target method is not
+// this call's (static test on the allocation site; values allocated deeper are kept).
+.decl _Px_ResultReplaced(?target:Method)
+_Px_ResultReplaced(?t) :- Intercepts("spring-aop", ?ar, ?t), InterceptorResultReplaces("spring-aop", ?ar).
+.decl _Px_TargetMethod(?method:Method)
+_Px_TargetMethod(?t) :-
+  ProxiedBean("spring-aop", ?b, "jdk"), Spring_TargetOf(?b, ?class),
+  basic.SubtypeOf(?class, ?d), Method_DeclaringType(?t, ?d), !Method_Modifier("static", ?t).
+.decl _Px_TargetAlloc(?heap:HeapAllocation, ?method:Method)
+_Px_TargetAlloc(?h, ?m) :- _Px_TargetMethod(?m), AssignHeapAllocation(?h, _, ?m).
+.decl _Px_TargetAllocAny(?heap:HeapAllocation)
+_Px_TargetAllocAny(?h) :- _Px_TargetAlloc(?h, _).
+_Px_CallResult(?invo, ?r) :-
+  _Px_CallTarget(?invo, ?t), !_Px_ResultReplaced(?t), ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
 _Px_CallResult(?invo, ?r) :-
   _Px_CallTarget(?invo, ?t), Intercepts("spring-aop", ?ar, ?t), InterceptorResultReplaces("spring-aop", ?ar),
-  ReturnVar(?rv, ?ar), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
+  ReturnVar(?rv, ?ar), mainAnalysis.VarPointsTo(_, ?r, _, ?rv),
+  ( !_Px_TargetAllocAny(?r) ; _Px_TargetAlloc(?r, ?t) ).
 mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
   _Px_ProxyCall(?ctx, ?invo, _, _, _), AssignReturnValue(?invo, ?ret),
   ReturnVar(?rv, PX_HANDLER_INVOKE), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
@@ -208,10 +225,35 @@ _Px_PositionedSlot(?t, ?k) :-
 _Px_PositionedSlot(?ar, ?pi) :- InterceptsResult("spring-aop", ?ar, ?pi, _).
 _Px_PositionedSlot(?ar, ?pi) :- InterceptsArgument("spring-aop", ?ar, ?pi, _, _).
 
+// An @Around advice on the target that proceeds only with proceed(Object[]) (no proceed()
+// call in its body) runs the target with its own array, whatever the advice order: the
+// proxy call's arguments reach the target only through that array (getArgs() elements).
+.decl _Px_ProceedCall(?advice:Method, ?proceed:Method)
+_Px_ProceedCall(?ar, ?sig) :-
+  Intercepts("spring-aop", ?ar, _), Instruction_Method(?invo, ?ar), MethodInvocation_Method(?invo, ?sig),
+  ( ?sig = "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed(java.lang.Object[])>" ;
+    ?sig = "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed()>" ).
+.decl _Px_ArgsReplaced(?target:Method)
+_Px_ArgsReplaced(?t) :-
+  Intercepts("spring-aop", ?ar, ?t),
+  _Px_ProceedCall(?ar, "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed(java.lang.Object[])>"),
+  !_Px_ProceedCall(?ar, "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed()>").
+
 .decl _Px_SlotValue(?method:Method, ?index:number, ?value:Value)
 _Px_SlotValue(?t, ?k, ?a) :-
-  _Px_ProxyCall(?ctx, ?invo, _, _, _), _Px_CallTarget(?invo, ?t),
+  _Px_ProxyCall(?ctx, ?invo, _, _, _), _Px_CallTarget(?invo, ?t), !_Px_ArgsReplaced(?t),
   ActualParam(?k, ?invo, ?actual), mainAnalysis.VarPointsTo(_, ?a, ?ctx, ?actual).
+// An @Around advice that calls proceed(Object[]) runs the target with that array instead
+// (ReflectiveMethodInvocation.invocableClone): its elements are the target's arguments. The
+// call is taken wherever the advice's aspect class makes it; Doop's arrays have no indexes,
+// so every element goes to every parameter (the type filter of _Px_Argument still applies).
+_Px_SlotValue(?t, ?k, ?a) :-
+  Intercepts("spring-aop", ?ar, ?t), _Px_PositionedSlot(?t, ?k),
+  Method_DeclaringType(?ar, ?aspect), Method_DeclaringType(?m, ?aspect),
+  mainAnalysis.Reachable(?m), Instruction_Method(?invo, ?m),
+  MethodInvocation_Method(?invo, "<org.aspectj.lang.ProceedingJoinPoint: java.lang.Object proceed(java.lang.Object[])>"),
+  ActualParam(0, ?invo, ?args), mainAnalysis.VarPointsTo(_, ?arr, _, ?args),
+  mainAnalysis.ArrayIndexPointsTo(_, ?a, _, ?arr).
 _Px_SlotValue(?ar, ?pi, ?r) :-
   InterceptsResult("spring-aop", ?ar, ?pi, ?run), ReturnVar(?rv, ?run), mainAnalysis.VarPointsTo(_, ?r, _, ?rv).
 _Px_SlotValue(?ar, ?pi, ?a) :-
@@ -234,3 +276,17 @@ mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
   _Px_ReflectiveCall(?ctx, ?invo, ?t, _, _), AssignReturnValue(?invo, ?ret),
   ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
   mainAnalysis.Value_Type(?r, ?rt), Var_Type(?ret, ?vt), basic.SubtypeOf(?rt, ?vt).
+
+// proceed() in an advice of concrete targets runs Spring's chain (ReflectiveMethodInvocation
+// .proceed), whose result in a context-insensitive analysis is that of every proxied call. Of what
+// it returns, the call keeps the values the advice's own targets, or an inner advice on them that
+// replaces the result, can return (_E_ProceedResult); its own return flow is dropped (static).
+.decl _Px_ProceedSite(?invo:MethodInvocation, ?advice:Method)
+_Px_ProceedSite(?invo, ?i) :-
+  InterceptionProceed("spring-aop", ?pm), MethodInvocation_Method(?invo, ?pm), Instruction_Method(?invo, ?i),
+  Intercepts("spring-aop", ?i, ?t), ConcreteTarget(?t), !_E_SummaryInterceptor(?i).
+mainAnalysis.ModelledReturn(?invo) :- _Px_ProceedSite(?invo, _).
+mainAnalysis.VarPointsTo(?hh, ?v, ?ctx, ?ret) :-
+  _Px_ProceedSite(?invo, ?i), AssignReturnValue(?invo, ?ret),
+  mainAnalysis.CallGraphEdge(?ctx, ?invo, ?cctx, ?m), ReturnVar(?rv, ?m), mainAnalysis.VarPointsTo(?hh, ?v, ?cctx, ?rv),
+  _E_ProceedResult(?i, ?v).
