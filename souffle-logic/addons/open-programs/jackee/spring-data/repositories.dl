@@ -307,6 +307,10 @@ SpringData_QueryMethod(?repo, ?m) :-
   basic.SubtypeOf(?repo, ?decl), isInterfaceType(?decl),
   ( SpringData_RepositoryCandidate(?decl) ; ?decl = ?repo ; !ApplicationClass(?decl) ),
   Method_DeclaringType(?m, ?decl), Method_Modifier("abstract", ?m),
+#ifdef JACKEE_CONCRETE_PROXIES
+  // the base implementation's methods run it (spring-data/data-runtime.dl)
+  !SpringData_BaseImplemented(?repo, ?m),
+#endif
   !_SpringData_FragmentMethod(?repo, ?m).
 
 GeneratedMethodResult("spring-data", ?repo, ?m, ?domain, ?shape) :-

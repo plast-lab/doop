@@ -1,0 +1,124 @@
+// ==========================================================================
+// spring-data/data-runtime.dl: Spring Data JPA's repository proxy code runs (experimental,
+// JACKEE_CONCRETE_PROXIES; uses the proxy machinery of spring-aop/aop-runtime.dl).
+//
+// Spring Data makes each repository with a ProxyFactory (RepositoryFactorySupport.getRepository):
+// a JDK proxy over the repository interface whose JdkDynamicAopProxy has the repository's base
+// implementation (SimpleJpaRepository, or the configured repositoryBaseClass) as target and a chain
+// ending in ImplementationMethodExecutionInterceptor. That interceptor asks the RepositoryComposition
+// for the method implementing the called one (methodCache, filled by reflection at the first call)
+// and RepositoryFragments for the fragment implementing that (fragmentCache), then runs it through
+// RepositoryMethodInvoker: Method.invoke on the fragment's implementation.
+//
+// Here the repository's engine object (the interface's object every injection of the repository
+// receives) is the proxy, and the objects that call path reads are made with their fields:
+//   handler, ProxyFactory, SingletonTargetSource -> the base implementation object (aop-runtime.dl);
+//   chain: ExposeInvocationInterceptor, ImplementationMethodExecutionInterceptor
+//     .composition -> RepositoryComposition
+//        .methodCache -> HashMap: Method of each called interface method -> Method of its implementation
+//        .argumentConverter -> RepositoryComposition.PASSTHRU_ARG_CONVERTER
+//        .fragments -> RepositoryFragments
+//           .fragmentCache -> HashMap: Method of the implementation -> ImplementedRepositoryFragment
+//              .implementation -> the base implementation object;
+//   base implementation: SimpleJpaRepository.entityInformation -> JpaMetamodelEntityInformation
+//     .domainClass -> the domain class's Class object. Its entityManager stays empty: the
+//     persistence model answers EntityManager calls by call site (jakarta-persistence.dl).
+// Not in the chain: the transaction interceptor (no values) and QueryExecutorMethodInterceptor:
+// query methods keep the repository model's results (GeneratedMethodResult at the call), and a
+// query method's call through the chain finds no implementation (no call target).
+// Not modelled yet: custom fragments, repositoryBaseClass other than SimpleJpaRepository.
+// ==========================================================================
+
+// The repositories whose proxy runs Spring Data's code: Spring Data JPA ones (a JPA entity domain
+// type), with SimpleJpaRepository as base implementation and no custom fragment.
+.decl _PxD_Repo(?repo:InterfaceType, ?domain:ClassType, ?proxy:Value, ?base:Value)
+_PxD_Repo(?repo, ?domain, ?p, cat("<<spring-data base ", ?repo, ">>")) :-
+  SpringData_SpringRepository(?repo), SpringData_Domain(?repo, ?domain), JakartaPersistence_Entity(?domain),
+  SpringData_JpaBaseClass("org.springframework.data.jpa.repository.support.SimpleJpaRepository"),
+  !SpringData_FragmentInterface(?repo, _),
+  ?p = cat(?repo, "::MockObject").   // the repository's engine object (named, not joined: MockObject depends on _Px_Object)
+
+#define PXD_BASE "org.springframework.data.jpa.repository.support.SimpleJpaRepository"
+
+ConcreteProxy(?p, cat("<<aop-handler ", ?base, ">>")) :- _PxD_Repo(_, _, ?p, ?base).
+_Px_Target(cat("<<aop-handler ", ?base, ">>"), ?base) :- _PxD_Repo(_, _, _, ?base).
+
+// A call on the repository runs the base implementation's method for it; query methods have none.
+_Px_CallTarget(?invo, ?t) :-
+  _Px_ProxyCall(_, ?invo, ?p, _, ?sig), _PxD_Repo(_, _, ?p, _),
+  Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d), basic.MethodLookup(?n, ?d, PXD_BASE, ?t),
+  !Method_Modifier("abstract", ?t).
+.decl _PxD_BaseMethod(?method:Method)
+_PxD_BaseMethod(?t) :-
+  _PxD_Repo(_, _, _, _), basic.SubtypeOf(PXD_BASE, ?d), Method_DeclaringType(?t, ?d),
+  !Method_Modifier("static", ?t), !Method_Modifier("abstract", ?t).
+_Px_TargetMethod(?t) :- _PxD_BaseMethod(?t).
+_Px_PositionedSlot(?t, ?k) :- _PxD_BaseMethod(?t), FormalParam(?k, ?t, _).
+
+// The base implementation and its entity information.
+_Px_Object(?base, PXD_BASE),
+_Px_Object(?ei, "org.springframework.data.jpa.repository.support.JpaMetamodelEntityInformation"),
+_Px_Field(?base, "<org.springframework.data.jpa.repository.support.SimpleJpaRepository: org.springframework.data.jpa.repository.support.JpaEntityInformation entityInformation>", ?ei),
+_Px_Field(?ei, "<org.springframework.data.repository.core.support.AbstractEntityInformation: java.lang.Class domainClass>", ?cls) :-
+  _PxD_Repo(?repo, ?domain, _, ?base),
+  ?ei = cat("<<spring-data entity-information ", ?repo, ">>"),
+  ClassHeap_InstanceType(?cls, ?domain).
+
+// The chain's second interceptor, its composition and fragments.
+#define PXD_IMEI "org.springframework.data.repository.core.support.RepositoryFactorySupport$ImplementationMethodExecutionInterceptor"
+#define PXD_RC "org.springframework.data.repository.core.support.RepositoryComposition"
+#define PXD_RF "org.springframework.data.repository.core.support.RepositoryComposition$RepositoryFragments"
+_Px_Object(?i, PXD_IMEI),
+_Px_Element(?e, ?i),
+_Px_Object(?rc, PXD_RC),
+_Px_Field(?i, cat("<", PXD_IMEI, ": ", PXD_RC, " composition>"), ?rc),
+_Px_Object(?rf, PXD_RF),
+_Px_Field(?rc, cat("<", PXD_RC, ": ", PXD_RF, " fragments>"), ?rf),
+_Px_Object(?mc, "java.util.HashMap"),
+_Px_Field(?rc, cat("<", PXD_RC, ": java.util.Map methodCache>"), ?mc),
+_Px_Object(?fc, "java.util.HashMap"),
+_Px_Field(?rf, cat("<", PXD_RF, ": java.util.Map fragmentCache>"), ?fc),
+_Px_Object(?frag, "org.springframework.data.repository.core.support.RepositoryFragment$ImplementedRepositoryFragment"),
+_Px_Field(?frag, "<org.springframework.data.repository.core.support.RepositoryFragment$ImplementedRepositoryFragment: java.lang.Object implementation>", ?base) :-
+  _PxD_Repo(?repo, _, _, ?base),
+  ?e = cat("<<aop-chain-array ", ?base, ">>"),
+  ?i = cat("<<spring-data implementation-interceptor ", ?repo, ">>"),
+  ?rc = cat("<<spring-data composition ", ?repo, ">>"), ?rf = cat("<<spring-data fragments ", ?repo, ">>"),
+  ?mc = cat("<<spring-data method-cache ", ?repo, ">>"), ?fc = cat("<<spring-data fragment-cache ", ?repo, ">>"),
+  ?frag = cat("<<spring-data base-fragment ", ?repo, ">>").
+
+// RepositoryComposition's argument converter: the one Spring Data uses for non-reactive repositories.
+_Px_Field(?rc, cat("<", PXD_RC, ": java.util.function.BiFunction argumentConverter>"), ?conv) :-
+  _PxD_Repo(?repo, _, _, _), ?rc = cat("<<spring-data composition ", ?repo, ">>"),
+  mainAnalysis.StaticFieldPointsTo(_, ?conv, cat("<", PXD_RC, ": java.util.function.BiFunction PASSTHRU_ARG_CONVERTER>")).
+mainAnalysis.ReachableContext(?cc, cat("<", PXD_RC, ": void <clinit>()>")) :-
+  _PxD_Repo(_, _, _, _), mainAnalysis.isImmutableContext(?cc).
+
+// The caches, filled: one HashMap node per called interface method and its implementation.
+#define PXD_NODE "java.util.HashMap$Node"
+.decl _PxD_Entry(?map:Value, ?key:Value, ?value:Value)
+_PxD_Entry(cat("<<spring-data method-cache ", ?repo, ">>"), cat("<<method ", ?sig, ">>"), cat("<<method ", ?t, ">>")),
+_PxD_Entry(cat("<<spring-data fragment-cache ", ?repo, ">>"), cat("<<method ", ?t, ">>"), cat("<<spring-data base-fragment ", ?repo, ">>")),
+_Px_MethodObject(cat("<<method ", ?t, ">>"), ?t) :-
+  _Px_CallTarget(?invo, ?t), _Px_ProxyCall(_, ?invo, ?p, _, ?sig), _PxD_Repo(?repo, _, ?p, _).
+_Px_Object(?tab, "java.util.HashMap$Node[]"),
+_Px_Field(?map, "<java.util.HashMap: java.util.HashMap$Node[] table>", ?tab),
+_Px_Object(?node, PXD_NODE),
+_Px_Element(?tab, ?node),
+_Px_Field(?node, "<java.util.HashMap$Node: java.lang.Object key>", ?k),
+_Px_Field(?node, "<java.util.HashMap$Node: java.lang.Object value>", ?v) :-
+  _PxD_Entry(?map, ?k, ?v),
+  ?tab = cat(?map, " table"), ?node = cat(?map, " node ", ?k).
+
+// Query methods stay with the repository model; the methods the base implementation implements
+// are no longer answered by it (their results come from running that implementation).
+.decl SpringData_BaseImplemented(?repo:InterfaceType, ?method:Method)
+SpringData_BaseImplemented(?repo, ?m) :-
+  _PxD_RepoStatic(?repo), basic.SubtypeOf(?repo, ?decl), Method_DeclaringType(?m, ?decl),
+  Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?d), basic.MethodLookup(?n, ?d, PXD_BASE, ?t),
+  !Method_Modifier("abstract", ?t).
+// _PxD_Repo without the engine object (static: repositories.dl negates SpringData_BaseImplemented).
+.decl _PxD_RepoStatic(?repo:InterfaceType)
+_PxD_RepoStatic(?repo) :-
+  SpringData_SpringRepository(?repo), SpringData_Domain(?repo, ?domain), JakartaPersistence_Entity(?domain),
+  SpringData_JpaBaseClass(PXD_BASE), !SpringData_FragmentInterface(?repo, _).

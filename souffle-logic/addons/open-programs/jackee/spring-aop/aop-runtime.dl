@@ -197,12 +197,24 @@ Method_Arity(PX_METHOD_INVOKE, 2) :-
 .decl _Px_MethodObject(?value:Value, ?method:Method)
 _Px_Object(?v, PX_METHOD_CLASS) :- _Px_MethodObject(?v, _).
 
+// The receivers the proxy code passes to Method.invoke with these Method objects: the targets
+// (AopUtils.invokeJoinpointUsingReflection; Spring Data's fragment implementations are targets
+// too) and the aspect instances (AbstractAspectJAdvice.invokeAdviceMethodWithGivenArgs). The
+// receiver argument of Method.invoke merges every object any reflective call passes (in Spring,
+// in Hibernate, ...): a generic method such as toString would otherwise run on all of them.
+// (Not covered: app code that takes such a Method, e.g. from MethodInvocation.getMethod(), and
+// invokes it on another object.)
+.decl _Px_Receiver(?value:Value)
+_Px_Receiver(?v) :- _Px_Target(_, ?v).
+_Px_Receiver(?av) :-
+  _Px_Field(_, "<org.springframework.aop.aspectj.SingletonAspectInstanceFactory: java.lang.Object aspectInstance>", ?av).
+
 .decl _Px_ReflectiveCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?target:Method, ?recvHctx:mainAnalysis.configuration.HContext, ?recv:Value)
 _Px_ReflectiveCall(?ctx, ?invo, ?t, ?rh, ?r) :-
   MethodInvocation_Method(?invo, "<java.lang.reflect.Method: java.lang.Object invoke(java.lang.Object,java.lang.Object[])>"),
   VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?mo, ?ctx, ?base),
   _Px_MethodObject(?mo, ?m), !Method_Modifier("static", ?m),
-  ActualParam(0, ?invo, ?a0), mainAnalysis.VarPointsTo(?rh, ?r, ?ctx, ?a0),
+  ActualParam(0, ?invo, ?a0), mainAnalysis.VarPointsTo(?rh, ?r, ?ctx, ?a0), _Px_Receiver(?r),
   mainAnalysis.Value_Type(?r, ?rt), Method_DeclaringType(?m, ?d), basic.SubtypeOf(?rt, ?d),
   Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?desc), basic.MethodLookup(?n, ?desc, ?rt, ?t).
 
@@ -246,7 +258,7 @@ _Px_SlotValue(?t, ?k, ?a) :-
 // An @Around advice that calls proceed(Object[]) runs the target with that array instead
 // (ReflectiveMethodInvocation.invocableClone): its elements are the target's arguments. The
 // call is taken wherever the advice's aspect class makes it; Doop's arrays have no indexes,
-// so every element goes to every parameter (the type filter of _Px_Argument still applies).
+// so every element goes to every parameter (the type filter on the parameter still applies).
 _Px_SlotValue(?t, ?k, ?a) :-
   Intercepts("spring-aop", ?ar, ?t), _Px_PositionedSlot(?t, ?k),
   Method_DeclaringType(?ar, ?aspect), Method_DeclaringType(?m, ?aspect),
@@ -259,17 +271,25 @@ _Px_SlotValue(?ar, ?pi, ?r) :-
 _Px_SlotValue(?ar, ?pi, ?a) :-
   InterceptsArgument("spring-aop", ?ar, ?pi, ?run, ?k), _Px_SlotValue(?run, ?k, ?a).
 
-.decl _Px_Argument(?target:Method, ?index:number, ?formal:Var, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
-_Px_Argument(?t, ?k, ?formal, ?hh, ?a) :-
-  _Px_ReflectiveCall(?ctx, ?invo, ?t, _, _),
-  ActualParam(1, ?invo, ?args), mainAnalysis.VarPointsTo(_, ?arr, ?ctx, ?args),
+// (Joined from the small side: each call's targets without their receivers, the arrays it is
+// passed, and for a positioned slot its slot values, checked against the arrays' elements; joining
+// every element of every array with every target took 83% of a Spring Data run.)
+.decl _Px_ReflectiveTarget(?invo:MethodInvocation, ?target:Method)
+_Px_ReflectiveTarget(?invo, ?t) :- _Px_ReflectiveCall(_, ?invo, ?t, _, _).
+.decl _Px_InvokeArray(?invo:MethodInvocation, ?array:Value)
+_Px_InvokeArray(?invo, ?arr) :-
+  _Px_ReflectiveCall(?ctx, ?invo, _, _, _),
+  ActualParam(1, ?invo, ?args), mainAnalysis.VarPointsTo(_, ?arr, ?ctx, ?args).
+mainAnalysis.VarPointsTo(?hh, ?a, ?cc, ?formal) :-
+  _Px_ReflectiveTarget(?invo, ?t), FormalParam(?k, ?t, ?formal), !_Px_PositionedSlot(?t, ?k),
+  _Px_InvokeArray(?invo, ?arr), mainAnalysis.ArrayIndexPointsTo(?hh, ?a, _, ?arr),
+  Var_Type(?formal, ?ft), mainAnalysis.Value_Type(?a, ?at), basic.SubtypeOf(?at, ?ft),
+  mainAnalysis.isImmutableContext(?cc).
+mainAnalysis.VarPointsTo(?hh, ?a, ?cc, ?formal) :-
+  _Px_SlotValue(?t, ?k, ?a), _Px_ReflectiveTarget(?invo, ?t), _Px_InvokeArray(?invo, ?arr),
   mainAnalysis.ArrayIndexPointsTo(?hh, ?a, _, ?arr),
-  FormalParam(?k, ?t, ?formal), Var_Type(?formal, ?ft),
-  mainAnalysis.Value_Type(?a, ?at), basic.SubtypeOf(?at, ?ft).
-mainAnalysis.VarPointsTo(?hh, ?a, ?cc, ?formal) :-
-  _Px_Argument(?t, ?k, ?formal, ?hh, ?a), !_Px_PositionedSlot(?t, ?k), mainAnalysis.isImmutableContext(?cc).
-mainAnalysis.VarPointsTo(?hh, ?a, ?cc, ?formal) :-
-  _Px_Argument(?t, ?k, ?formal, ?hh, ?a), _Px_SlotValue(?t, ?k, ?a), mainAnalysis.isImmutableContext(?cc).
+  FormalParam(?k, ?t, ?formal), Var_Type(?formal, ?ft), mainAnalysis.Value_Type(?a, ?at), basic.SubtypeOf(?at, ?ft),
+  mainAnalysis.isImmutableContext(?cc).
 
 // Result.
 mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
