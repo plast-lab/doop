@@ -486,8 +486,7 @@ BOUND_VAR_POINTS_TO(?hctx, ?value, ?toCtx, ?to) :-
   OptReturnAssign(?toCtx, ?to, ?fromCtx, ?from).
   .plan 1:(2,1)
 
-#ifdef CLONE_AT_CALL_SITE
-// Object.clone() at its call sites (experimental). native.dl gives Object.clone the receiver as
+// Object.clone() at its call sites. native.dl gives Object.clone the receiver as
 // its result inside the method (Soot's identity semantics), so every clone() call returns every
 // object cloned anywhere under the same callee context (in a context-insensitive analysis: all
 // of them; Enum.values() and every array copy merge). Here a call that runs Object.clone returns
@@ -506,7 +505,6 @@ BOUND_VAR_POINTS_TO(?hctx, ?value, ?toCtx, ?to) :-
   CallGraphEdge(?toCtx, ?invo, ?fromCtx, ?method), ?method != "<java.lang.Object: java.lang.Object clone()>",
   ReturnVar(?from, ?method), OptRetVarPointsTo(?hctx, ?value, ?fromCtx, ?from),
   AssignReturnValue(?invo, ?to).
-#endif // CLONE_AT_CALL_SITE
 
 #endif // INFORMATION_FLOW
 
