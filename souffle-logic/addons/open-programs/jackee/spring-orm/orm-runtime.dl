@@ -1,0 +1,289 @@
+// ==========================================================================
+// spring-orm/orm-runtime.dl: Spring ORM's JPA proxies run (experimental, JACKEE_CONCRETE_PROXIES;
+// uses the proxy machinery of spring-aop/aop-runtime.dl).
+//
+// What Spring puts into JPA injection points (PersistenceAnnotationBeanPostProcessor), and what
+// those objects do:
+//   - @PersistenceUnit EntityManagerFactory: the factory bean's (an AbstractEntityManagerFactoryBean,
+//     LocalContainerEntityManagerFactoryBean in Spring Boot) JDK proxy, made at startup by
+//     createEntityManagerFactoryProxy(nativeEmf) with a ManagedEntityManagerFactoryInvocationHandler.
+//     Its invoke runs the bean's invokeProxyMethod: EntityManagerFactoryInfo methods on the bean
+//     (Method.invoke), createEntityManager on the provider's factory, the result wrapped by
+//     ExtendedEntityManagerCreator.createApplicationManagedEntityManager (a JDK proxy whose
+//     ExtendedEntityManagerInvocationHandler forwards to the provider's EntityManager with
+//     Method.invoke), every other method on the provider's factory (Method.invoke).
+//   - @PersistenceContext EntityManager (transaction-scoped): a shared EntityManager,
+//     SharedEntityManagerCreator.createSharedEntityManager(emf), a JDK proxy whose
+//     SharedEntityManagerInvocationHandler forwards each call (Method.invoke) to the transaction's
+//     EntityManager (EntityManagerFactoryUtils.doGetTransactionalEntityManager) or a new one
+//     (emf.createEntityManager()); outside a transaction a query it returns is wrapped in another
+//     JDK proxy (DeferredQueryInvocationHandler).
+//
+// Made here: only the factory bean object, with the field those paths read: its
+// nativeEntityManagerFactory is the provider's factory as the rest of the analysis sees it (the
+// mocks of the EntityManagerFactory type, which the transaction manager also uses). Run here, as at
+// startup: createEntityManagerFactoryProxy on it (its result is what @PersistenceUnit slots get) and
+// SharedEntityManagerCreator.createSharedEntityManager(that proxy) (its result is what
+// transaction-scoped @PersistenceContext slots get). Everything else is Spring's code; the proxies are
+// made where Spring makes them (Proxy.newProxyInstance in Spring ORM), as objects of a generated
+// class implementing the interfaces Spring asks for, and their calls run their handler's invoke.
+//
+// A call on one of these proxies returns what its handler's code returns for that method (see
+// _PxO_SigResult): the same method's results on the objects it forwards to, its own answers, the
+// proxies it wraps results in; the lookup model of jakarta-persistence.dl still answers queries at
+// the call. Arguments reach the provider's methods through the merged Object[]
+// (by type).
+// Not covered: an application-defined factory bean (@Bean LocalContainerEntityManagerFactoryBean)
+// is not the made bean object; extended persistence contexts (@PersistenceContext(type = EXTENDED))
+// keep the core's mock; Spring Data's repositories keep their EntityManager empty (data-runtime.dl).
+// ==========================================================================
+
+#define PXO_PKG "org.springframework.orm.jpa."
+#define PXO_EMF_BEAN "org.springframework.orm.jpa.AbstractEntityManagerFactoryBean"
+#define PXO_NEW_PROXY "<java.lang.reflect.Proxy: java.lang.Object newProxyInstance(java.lang.ClassLoader,java.lang.Class[],java.lang.reflect.InvocationHandler)>"
+#define PXO_METHOD_INVOKE "<java.lang.reflect.Method: java.lang.Object invoke(java.lang.Object,java.lang.Object[])>"
+
+// --------------------------------------------------------------------------
+// Slots (static)
+// --------------------------------------------------------------------------
+.decl _PxO_EmfType(?type:InterfaceType)
+_PxO_EmfType(?t) :- JakartaOrJavaxName("persistence.EntityManagerFactory", ?t), isInterfaceType(?t).
+.decl _PxO_EmType(?type:InterfaceType)
+_PxO_EmType(?t) :- JakartaOrJavaxName("persistence.EntityManager", ?t), isInterfaceType(?t).
+
+.decl _PxO_Slot(?slot:Slot, ?kind:symbol)
+_PxO_Slot(?s, "unit") :-
+  InjectionPoint("jakarta-persistence", "spring", ?s), SlotType(?s, ?t), _PxO_EmfType(?t).
+_PxO_Slot(?s, "context") :-
+  InjectionPoint("jakarta-persistence", "spring", ?s), SlotType(?s, ?t), _PxO_EmType(?t),
+  !_PxO_ExtendedSlot(?s).
+.decl _PxO_ExtendedSlot(?slot:Slot)
+_PxO_ExtendedSlot(?f) :-
+  JakartaPersistence_Annotation("persistence-context", ?a), FieldAnnotationValue(?f, ?a, "type", _, "enum", "EXTENDED", _).
+_PxO_ExtendedSlot(?p) :-
+  JakartaPersistence_Annotation("persistence-context", ?a), MethodAnnotationValue(?m, ?a, "type", _, "enum", "EXTENDED", _),
+  FormalParam(0, ?m, ?p).
+.decl _PxO_Used(?kind:symbol)
+_PxO_Used(?k) :- _PxO_Slot(_, ?k).
+_PxO_Used("unit") :- _PxO_Used("context").
+
+// The slots get the values below, not the core's mocks (their types stay mock sites: the
+// provider's factory is one of those mocks).
+PreciselyMockedField(?f) :- _PxO_Slot(?f, _), isField(?f).
+PreciselyMockedVar(?p) :- _PxO_Slot(?p, _), isVar(?p).
+
+// --------------------------------------------------------------------------
+// Startup: the factory bean, its proxy, the shared EntityManager
+// --------------------------------------------------------------------------
+#define PXO_BEAN "<<spring-orm entity-manager-factory-bean>>"
+_Px_Object(PXO_BEAN, "org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean") :-
+  _PxO_Used("unit"), isClassType("org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean").
+.decl _PxO_NativeField(?field:Field, ?type:InterfaceType)
+_PxO_NativeField(?f, ?t) :-
+  _PxO_EmfType(?t), ?f = cat("<", PXO_EMF_BEAN, ": ", ?t, " nativeEntityManagerFactory>"), isField(?f).
+_Px_Field(PXO_BEAN, ?f, ?n) :- _PxO_Used("unit"), _PxO_NativeField(?f, ?t), MockObjectForType(?n, ?t).
+
+.decl _PxO_Startup(?method:Method, ?kind:symbol)
+_PxO_Startup(?m, "unit") :-
+  _PxO_Used("unit"), Method_DeclaringType(?m, PXO_EMF_BEAN), Method_SimpleName(?m, "createEntityManagerFactoryProxy").
+_PxO_Startup(?m, "context") :-
+  _PxO_Used("context"), Method_DeclaringType(?m, "org.springframework.orm.jpa.SharedEntityManagerCreator"),
+  Method_SimpleName(?m, "createSharedEntityManager"), Method_Arity(?m, 1).
+
+mainAnalysis.ReachableContext(?cc, ?m) :- _PxO_Startup(?m, _), mainAnalysis.isImmutableContext(?cc).
+// createEntityManagerFactoryProxy(nativeEmf) on the bean.
+mainAnalysis.VarPointsTo(?hh, PXO_BEAN, ?cc, ?this),
+mainAnalysis.VarPointsTo(?hh, ?n, ?cc, ?f0) :-
+  _PxO_Startup(?m, "unit"), ThisVar(?m, ?this), FormalParam(0, ?m, ?f0),
+  _PxO_NativeField(?f, _), _Px_Field(PXO_BEAN, ?f, ?n),
+  mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
+
+.decl _PxO_SlotValue(?kind:symbol, ?value:Value)
+_PxO_SlotValue(?k, ?v) :- _PxO_Startup(?m, ?k), ReturnVar(?rv, ?m), mainAnalysis.VarPointsTo(_, ?v, _, ?rv).
+// createSharedEntityManager(emf proxy).
+mainAnalysis.VarPointsTo(?hh, ?v, ?cc, ?f0) :-
+  _PxO_Startup(?m, "context"), FormalParam(0, ?m, ?f0), _PxO_SlotValue("unit", ?v),
+  mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
+
+// Into the slots, in the objects of the beans that have them (as engine.dl wires InjectedWith).
+_E_FieldValue(?hh, ?v, ?f, ?hh, ?base) :-
+  _PxO_Slot(?f, ?k), isField(?f), !Field_Modifier("static", ?f), _PxO_SlotValue(?k, ?v),
+  SlotType(?f, ?st), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?st),
+  InjectionTarget("spring", ?t, ?class), FieldOf(?f, ?class), EngineTargetObject("spring", ?t, ?base),
+  mainAnalysis.isImmutableHContext(?hh).
+mainAnalysis.VarPointsTo(?hh, ?v, ?cc, ?p) :-
+  _PxO_Slot(?p, ?k), isVar(?p), _PxO_SlotValue(?k, ?v),
+  SlotType(?p, ?st), mainAnalysis.Value_Type(?v, ?vt), basic.SubtypeOf(?vt, ?st),
+  mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
+
+// --------------------------------------------------------------------------
+// The JDK proxies Spring ORM makes (Proxy.newProxyInstance), one object per call site, of a
+// generated proxy class: a subclass of Proxy implementing the interfaces Spring asks for there
+// (the JPA interface and Spring's marker; the provider's own interfaces, which Spring adds when
+// it finds them on the target's class, are left out). The class is marked abstract so that the
+// mocking core never takes it as an implementation of those interfaces.
+// --------------------------------------------------------------------------
+.decl _PxO_SiteRole(?method:Method, ?role:symbol)
+_PxO_SiteRole(?m, "emf") :- Method_DeclaringType(?m, PXO_EMF_BEAN), Method_SimpleName(?m, "createEntityManagerFactoryProxy").
+_PxO_SiteRole(?m, "em") :- Method_DeclaringType(?m, "org.springframework.orm.jpa.ExtendedEntityManagerCreator"), Method_SimpleName(?m, "createProxy").
+_PxO_SiteRole(?m, "em") :- Method_DeclaringType(?m, "org.springframework.orm.jpa.SharedEntityManagerCreator"), Method_SimpleName(?m, "createSharedEntityManager").
+_PxO_SiteRole(?m, "query") :-
+  Method_DeclaringType(?m, "org.springframework.orm.jpa.SharedEntityManagerCreator$SharedEntityManagerInvocationHandler"),
+  Method_SimpleName(?m, "invoke").
+
+.decl _PxO_RoleInterface(?role:symbol, ?iface:InterfaceType)
+_PxO_RoleInterface("emf", ?t) :- _PxO_EmfType(?t).
+_PxO_RoleInterface("emf", "org.springframework.orm.jpa.EntityManagerFactoryInfo").
+_PxO_RoleInterface("em", ?t) :- _PxO_EmType(?t).
+_PxO_RoleInterface("em", "org.springframework.orm.jpa.EntityManagerProxy").
+_PxO_RoleInterface("query", ?t) :- JakartaOrJavaxName("persistence.TypedQuery", ?t).
+
+.decl _PxO_ProxyClass(?role:symbol, ?class:ClassType)
+_PxO_ProxyClass(?r, cat("$Proxy$jackee$spring-orm$", ?r)) :- _PxO_SiteRole(_, ?r).
+isType(?c), isClassType(?c), isReferenceType(?c), ClassModifier("abstract", ?c),
+DirectSuperclass(?c, "java.lang.reflect.Proxy") :- _PxO_ProxyClass(_, ?c).
+DirectSuperinterface(?c, ?i) :- _PxO_ProxyClass(?r, ?c), _PxO_RoleInterface(?r, ?i), isInterfaceType(?i).
+
+.decl _PxO_Site(?invo:MethodInvocation, ?proxy:Value)
+_PxO_Site(?invo, cat("<<jdk-proxy ", ?invo, ">>")) :-
+  _PxO_SiteRole(?m, _), Instruction_Method(?invo, ?m), MethodInvocation_Method(?invo, PXO_NEW_PROXY).
+_Px_Object(?p, ?c) :-
+  _PxO_Site(?invo, ?p), Instruction_Method(?invo, ?m), _PxO_SiteRole(?m, ?r), _PxO_ProxyClass(?r, ?c).
+.decl _PxO_SiteProxy(?proxy:Value)
+_PxO_SiteProxy(?p) :- _PxO_Site(_, ?p).
+
+mainAnalysis.VarPointsTo(?hh, ?p, ?ctx, ?ret) :-
+  _PxO_Site(?invo, ?p), Instruction_Method(?invo, ?m), mainAnalysis.ReachableContext(?ctx, ?m),
+  AssignReturnValue(?invo, ?ret), mainAnalysis.isImmutableHContext(?hh).
+ConcreteProxy(?p, ?h) :-
+  _PxO_Site(?invo, ?p), Instruction_Method(?invo, ?m), mainAnalysis.ReachableContext(?ctx, ?m),
+  ActualParam(2, ?invo, ?a2), mainAnalysis.VarPointsTo(_, ?h, ?ctx, ?a2).
+
+// --------------------------------------------------------------------------
+// Where each handler forwards a call (Method.invoke): the receivers there are the objects it
+// forwards to.
+// --------------------------------------------------------------------------
+.decl _PxO_ForwardMethod(?handlerClass:ClassType, ?method:Method)
+_PxO_ForwardMethod("org.springframework.orm.jpa.AbstractEntityManagerFactoryBean$ManagedEntityManagerFactoryInvocationHandler", ?m) :-
+  Method_DeclaringType(?m, PXO_EMF_BEAN), Method_SimpleName(?m, "invokeProxyMethod").
+_PxO_ForwardMethod(?hc, ?m) :-
+  ( ?hc = "org.springframework.orm.jpa.ExtendedEntityManagerCreator$ExtendedEntityManagerInvocationHandler"
+  ; ?hc = "org.springframework.orm.jpa.SharedEntityManagerCreator$SharedEntityManagerInvocationHandler"
+  ; ?hc = "org.springframework.orm.jpa.SharedEntityManagerCreator$DeferredQueryInvocationHandler" ),
+  Method_DeclaringType(?m, ?hc), Method_SimpleName(?m, "invoke").
+.decl _PxO_Forward(?handlerClass:ClassType, ?invo:MethodInvocation)
+_PxO_Forward(?hc, ?invo) :-
+  _PxO_ForwardMethod(?hc, ?m), Instruction_Method(?invo, ?m), MethodInvocation_Method(?invo, PXO_METHOD_INVOKE).
+.decl _PxO_ForwardSite(?invo:MethodInvocation)
+_PxO_ForwardSite(?invo) :- _PxO_Forward(_, ?invo).
+
+// Method.invoke there on an object: the method runs on it (aop-runtime.dl's reflective call, here
+// without the receiver whitelist: the receivers of these sites are what the handlers forward to).
+_Px_ReflectiveCall(?ctx, ?invo, ?t, ?rh, ?r) :-
+  _PxO_ForwardSite(?invo),
+  VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?mo, ?ctx, ?base),
+  _Px_MethodObject(?mo, ?m), !Method_Modifier("static", ?m),
+  ActualParam(0, ?invo, ?a0), mainAnalysis.VarPointsTo(?rh, ?r, ?ctx, ?a0),
+  mainAnalysis.Value_Type(?r, ?rt), Method_DeclaringType(?m, ?d), basic.SubtypeOf(?rt, ?d),
+  Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?desc), basic.MethodLookup(?n, ?desc, ?rt, ?t).
+
+// Method.invoke there on one of these proxies (the shared EntityManager's handler forwards to an
+// EntityManager from the factory proxy): the JDK runs the proxy's handler.
+.decl _PxO_ProxyForward(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?proxy:Value, ?handler:Value, ?mo:Value, ?sig:Method)
+_PxO_ProxyForward(?ctx, ?invo, ?p, ?h, ?mo, ?m) :-
+  _PxO_ForwardSite(?invo),
+  VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?mo, ?ctx, ?base), _Px_MethodObject(?mo, ?m),
+  ActualParam(0, ?invo, ?a0), mainAnalysis.VarPointsTo(_, ?p, ?ctx, ?a0), ConcreteProxy(?p, ?h),
+  mainAnalysis.Value_Type(?p, ?pt), Method_DeclaringType(?m, ?d), basic.SubtypeOf(?pt, ?d).
+mainAnalysis.ReachableContext(?cc, ?inv),
+mainAnalysis.VarPointsTo(?hh, ?h, ?cc, ?this),
+mainAnalysis.VarPointsTo(?hh, ?p, ?cc, ?f0),
+mainAnalysis.VarPointsTo(?hh, ?mo, ?cc, ?f1) :-
+  _PxO_ProxyForward(_, _, ?p, ?h, ?mo, _), _Px_HandlerInvoke(?h, ?inv),
+  ThisVar(?inv, ?this), FormalParam(0, ?inv, ?f0), FormalParam(1, ?inv, ?f1),
+  mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
+mainAnalysis.VarPointsTo(?hh, ?arr, ?cc, ?f2) :-
+  _PxO_ProxyForward(?ctx, ?invo, _, ?h, _, _), _Px_HandlerInvoke(?h, ?inv), FormalParam(2, ?inv, ?f2),
+  ActualParam(1, ?invo, ?args), mainAnalysis.VarPointsTo(?hh, ?arr, ?ctx, ?args),
+  mainAnalysis.isImmutableContext(?cc).
+mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
+  _PxO_ProxyForward(?ctx, ?invo, ?p, ?h, _, ?m), _Px_HandlerInvoke(?h, ?inv), AssignReturnValue(?invo, ?ret),
+  ReturnVar(?rv, ?inv), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
+  _PxO_SigResult(?p, ?m, ?r).
+
+// --------------------------------------------------------------------------
+// Results
+// --------------------------------------------------------------------------
+// The methods called on each proxy (directly, or by a handler's Method.invoke).
+.decl _PxO_Sig(?proxy:Value, ?sig:Method)
+_PxO_Sig(?p, ?sig) :- _Px_ProxyCall(_, _, ?p, _, ?sig), _PxO_SiteProxy(?p).
+_PxO_Sig(?p, ?sig) :- _PxO_ProxyForward(_, _, ?p, _, _, ?sig).
+
+// What a call of ?sig on proxy ?p may return, following its handler's code (javap of Spring ORM
+// 3.2 to 7.0; the handlers dispatch on the method name). The handler's invoke return itself merges
+// every method of every such proxy in a context-insensitive analysis, so it is not used.
+//   - Forwarded (Method.invoke on the objects the handler forwards to, its delegates): the results
+//     of ?sig on the delegates (on a proxy delegate: that proxy's). DeferredQueryInvocationHandler
+//     returns the proxy where its target returns itself (fluent setParameter etc.).
+//   - Answered by the handler (_PxO_Own): no delegate result. getEntityManagerFactory /
+//     getTargetEntityManager return a delegate; the shared EntityManager's getTransaction throws;
+//     the factory proxy's createEntityManager returns a new extended EntityManager proxy
+//     (createApplicationManagedEntityManager), never the provider's EntityManager.
+//   - unwrap: the proxy itself, a delegate, or the delegate's unwrap.
+//   - Wrapped (_PxO_Wrap): the proxies made at the handler's own site: the shared EntityManager
+//     wraps a query it returns outside a transaction in a deferred query proxy (inside one it
+//     returns the provider's: both kept).
+// Methods the handlers answer themselves with primitive results (equals, hashCode, isOpen, ...) need
+// no entry. getCriteriaBuilder / getMetamodel of the shared EntityManager go to the factory through
+// EntityManagerFactory.class.getMethod: left forwarded (the provider EntityManager's give the same
+// provider objects).
+#define PXO_MANAGED_H "org.springframework.orm.jpa.AbstractEntityManagerFactoryBean$ManagedEntityManagerFactoryInvocationHandler"
+#define PXO_EXTENDED_H "org.springframework.orm.jpa.ExtendedEntityManagerCreator$ExtendedEntityManagerInvocationHandler"
+#define PXO_SHARED_H "org.springframework.orm.jpa.SharedEntityManagerCreator$SharedEntityManagerInvocationHandler"
+#define PXO_DEFERRED_H "org.springframework.orm.jpa.SharedEntityManagerCreator$DeferredQueryInvocationHandler"
+.decl _PxO_Own(?handlerClass:ClassType, ?name:symbol)
+_PxO_Own(PXO_MANAGED_H, "createEntityManager").
+_PxO_Own(PXO_SHARED_H, "getEntityManagerFactory").
+_PxO_Own(PXO_SHARED_H, "getTargetEntityManager").
+_PxO_Own(PXO_SHARED_H, "getTransaction").
+_PxO_Own(PXO_EXTENDED_H, "getTargetEntityManager").
+.decl _PxO_GivesDelegate(?name:symbol)
+_PxO_GivesDelegate("getEntityManagerFactory").
+_PxO_GivesDelegate("getTargetEntityManager").
+_PxO_GivesDelegate("unwrap").
+// (handler class, method name or "*", class and name of the method holding the wrapping site)
+.decl _PxO_Wrap(?handlerClass:ClassType, ?name:symbol, ?siteClass:ClassType, ?siteMethod:symbol)
+_PxO_Wrap(PXO_MANAGED_H, "createEntityManager", "org.springframework.orm.jpa.ExtendedEntityManagerCreator", "createProxy").
+_PxO_Wrap(PXO_SHARED_H, "*", PXO_SHARED_H, "invoke").
+
+// The objects a proxy's handler forwards to: receivers of the Method.invoke sites of its code.
+.decl _PxO_Delegate(?proxy:Value, ?handlerClass:ClassType, ?delegate:Value)
+_PxO_Delegate(?p, ?hc, ?d) :-
+  ConcreteProxy(?p, ?h), _PxO_SiteProxy(?p), mainAnalysis.Value_Type(?h, ?hc), _PxO_Forward(?hc, ?invo),
+  ActualParam(0, ?invo, ?a0), mainAnalysis.VarPointsTo(_, ?d, _, ?a0).
+
+.decl _PxO_SigResult(?proxy:Value, ?sig:Method, ?result:Value)
+_PxO_SigResult(?p, ?sig, ?r) :-
+  _PxO_Sig(?p, ?sig), _PxO_Delegate(?p, ?hc, ?d), Method_SimpleName(?sig, ?n), !_PxO_Own(?hc, ?n),
+  mainAnalysis.Value_Type(?d, ?dt), Method_Descriptor(?sig, ?desc), basic.MethodLookup(?n, ?desc, ?dt, ?t),
+  ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?r, _, ?rv),
+  ( ?hc != PXO_DEFERRED_H ; ?r != ?d ).
+_PxO_SigResult(?p, ?sig, ?r) :-
+  _PxO_Sig(?p, ?sig), _PxO_Delegate(?p, ?hc, ?d), Method_SimpleName(?sig, ?n), !_PxO_Own(?hc, ?n),
+  _PxO_SigResult(?d, ?sig, ?r),
+  ( ?hc != PXO_DEFERRED_H ; ?r != ?d ).
+_PxO_SigResult(?p, ?sig, ?p) :-
+  _PxO_Sig(?p, ?sig), _PxO_Delegate(?p, PXO_DEFERRED_H, ?d), Method_SimpleName(?sig, ?n),
+  Method_Descriptor(?sig, ?desc), mainAnalysis.Value_Type(?d, ?dt), basic.MethodLookup(?n, ?desc, ?dt, ?t),
+  ReturnVar(?rv, ?t), mainAnalysis.VarPointsTo(_, ?d, _, ?rv).
+_PxO_SigResult(?p, ?sig, ?r) :-
+  _PxO_Sig(?p, ?sig), Method_SimpleName(?sig, ?n), _PxO_GivesDelegate(?n), Method_ReturnType(?sig, ?st),
+  ( _PxO_Delegate(?p, _, ?r) ; ?r = ?p ),
+  mainAnalysis.Value_Type(?r, ?rt), basic.SubtypeOf(?rt, ?st).
+_PxO_SigResult(?p, ?sig, ?q) :-
+  _PxO_Sig(?p, ?sig), ConcreteProxy(?p, ?h), mainAnalysis.Value_Type(?h, ?hc), Method_SimpleName(?sig, ?n),
+  _PxO_Wrap(?hc, ?wn, ?sc, ?sm), ( ?wn = ?n ; ?wn = "*" ),
+  Method_DeclaringType(?m, ?sc), Method_SimpleName(?m, ?sm), _PxO_Site(?invo, ?q), Instruction_Method(?invo, ?m),
+  Method_ReturnType(?sig, ?st), mainAnalysis.Value_Type(?q, ?qt), basic.SubtypeOf(?qt, ?st).
+
+_Px_CallResult(?invo, ?r) :- _Px_ProxyCall(_, ?invo, ?p, _, ?sig), _PxO_SigResult(?p, ?sig, ?r).

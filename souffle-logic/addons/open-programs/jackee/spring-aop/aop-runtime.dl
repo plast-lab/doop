@@ -117,10 +117,11 @@ _Px_Element(?e, ?i) :-
 // method passes its interface Method and its arguments boxed in an Object[]).
 // --------------------------------------------------------------------------
 // The handler's invoke(Object, Method, Object[]): JdkDynamicAopProxy's here, MapperProxy's for
-// MyBatis mappers (mybatis/mybatis-runtime.dl).
+// MyBatis mappers (mybatis/mybatis-runtime.dl), Spring ORM's (spring-orm/orm-runtime.dl, handlers
+// Spring's code allocates).
 .decl _Px_HandlerInvoke(?handler:Value, ?invoke:Method)
 _Px_HandlerInvoke(?h, ?inv) :-
-  ConcreteProxy(_, ?h), _Px_Object(?h, ?cls),
+  ConcreteProxy(_, ?h), mainAnalysis.Value_Type(?h, ?cls),
   basic.MethodLookup("invoke", "java.lang.Object(java.lang.Object,java.lang.reflect.Method,java.lang.Object[])", ?cls, ?inv).
 
 .decl _Px_ProxyCall(?ctx:mainAnalysis.configuration.Context, ?invo:MethodInvocation, ?proxy:Value, ?handler:Value, ?sig:Method)
