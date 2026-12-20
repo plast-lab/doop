@@ -201,14 +201,14 @@ mainAnalysis.VarPointsTo(?hh, ?p, ?cc, ?f0),
 mainAnalysis.VarPointsTo(?hh, ?mo, ?cc, ?f1) :-
   _PxO_ProxyForward(_, _, ?p, ?h, ?mo, _), _Px_HandlerInvoke(?h, ?inv),
   ThisVar(?inv, ?this), FormalParam(0, ?inv, ?f0), FormalParam(1, ?inv, ?f1),
-  mainAnalysis.isImmutableContext(?cc), mainAnalysis.isImmutableHContext(?hh).
+  _Px_HandlerContext(?h, ?cc), mainAnalysis.isImmutableHContext(?hh).
 mainAnalysis.VarPointsTo(?hh, ?arr, ?cc, ?f2) :-
   _PxO_ProxyForward(?ctx, ?invo, _, ?h, _, _), _Px_HandlerInvoke(?h, ?inv), FormalParam(2, ?inv, ?f2),
   ActualParam(1, ?invo, ?args), mainAnalysis.VarPointsTo(?hh, ?arr, ?ctx, ?args),
-  mainAnalysis.isImmutableContext(?cc).
+  _Px_HandlerContext(?h, ?cc).
 mainAnalysis.VarPointsTo(?hh, ?r, ?ctx, ?ret) :-
   _PxO_ProxyForward(?ctx, ?invo, ?p, ?h, _, ?m), _Px_HandlerInvoke(?h, ?inv), AssignReturnValue(?invo, ?ret),
-  ReturnVar(?rv, ?inv), mainAnalysis.VarPointsTo(?hh, ?r, _, ?rv),
+  ReturnVar(?rv, ?inv), _Px_HandlerContext(?h, ?cc), mainAnalysis.VarPointsTo(?hh, ?r, ?cc, ?rv),
   _PxO_SigResult(?p, ?m, ?r).
 
 // --------------------------------------------------------------------------

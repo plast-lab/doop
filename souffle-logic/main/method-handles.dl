@@ -808,7 +808,7 @@ UnhandledInvokedynamic(?invokedynamic, ?bootMethodId) :-
 // Record more information about the call site to model the metafactory result
 // and return the mock lambda object.
 MockValueConsMacro(?lambda, ?dynRetType),
-#ifndef DISABLE_POINTS_TO
+#if !defined(DISABLE_POINTS_TO) && !defined(CI_CONTAINERS)
 VarPointsTo(?hctx, ?lambda, ?callerCtx, ?ret),
 #endif // DISABLE_POINTS_TO
 LambdaObject(?invokedynamic, ?lambda, ?dynName, ?K, ?implMethod, ?callerCtx) :-
@@ -824,6 +824,17 @@ LambdaObject(?invokedynamic, ?lambda, ?dynName, ?K, ?implMethod, ?callerCtx) :-
   // ?lambda = LAMBDA(?invokedynamic, ?dynRetType),
   AssignReturnValue(?invokedynamic, ?ret).
 
+#if !defined(DISABLE_POINTS_TO) && defined(CI_CONTAINERS)
+// -a context-insensitive-containers: a lambda made by code that runs for one container (a JDK
+// container, or the proxy machinery for one proxy) belongs to that container: its heap context is
+// the context it was made in, its code runs in that context, with the values captured there.
+// Lambdas made in the single context are as above.
+VarPointsTo(?lh, ?lambda, ?callerCtx, ?ret) :-
+  LambdaObject(?invokedynamic, ?lambda, _, _, _, ?callerCtx), AssignReturnValue(?invokedynamic, ?ret),
+  ( isImmutableContext(?callerCtx), isImmutableHContext(?lh) ;
+    !isImmutableContext(?callerCtx), ?lh = ?callerCtx ).
+#endif
+
 /** Phase 2: Capture (invoke CallSite, return functional object) **/
 
 // Capture values of the enclosing environment.
@@ -834,6 +845,22 @@ LambdaCaptured(?invokedynamic, ?val, ?idx, ?hctx) :-
   ?K > 0,
   ActualParam(?idx, ?invokedynamic, ?actual),
   VarPointsTo(?hctx, ?val, ?callerCtx, ?actual).
+
+#ifdef CI_CONTAINERS
+// The same, per context the lambda was made in (which is the context its code runs in).
+.decl LambdaCapturedIn(?invokedynamic:DynamicMethodInvocation_Insn, ?ctx:configuration.Context, ?val:Value, ?idx:number, ?hctx:configuration.HContext)
+LambdaCapturedIn(?invokedynamic, ?callerCtx, ?val, ?idx, ?hctx) :-
+  ReachableLambdaMetafactoryInvoke(?invokedynamic, _, _, ?callerCtx),
+  DynamicMethodInvocation_DynArity(?invokedynamic, ?K),
+  ?K > 0,
+  ActualParam(?idx, ?invokedynamic, ?actual),
+  VarPointsTo(?hctx, ?val, ?callerCtx, ?actual).
+#define LAMBDA_CAPTURED(invokedynamic, calleeCtx, val, idx, hctx) LambdaCapturedIn(invokedynamic, calleeCtx, val, idx, hctx)
+#define LAMBDA_ARG_CALLER_CTX(callerCtx) callerCtx
+#else
+#define LAMBDA_CAPTURED(invokedynamic, calleeCtx, val, idx, hctx) LambdaCaptured(invokedynamic, val, idx, hctx)
+#define LAMBDA_ARG_CALLER_CTX(callerCtx) _
+#endif
 
 /** Phase 3: Invocation (call method on the functional object) **/
 
@@ -850,10 +877,18 @@ LambdaCaptured(?invokedynamic, ?val, ?idx, ?hctx) :-
 // contexts with implementing-method static-ness.
 LambdaCallGraphEdge(?callerCtx, ?i, ?calleeCtx, ?implMethod, ?lambda) :-
   LambdaObject(_, ?lambda, ?dynName, _, ?implMethod, _),
+#ifdef CI_CONTAINERS
+  VarPointsTo(?lh, ?lambda, ?callerCtx, ?var),
+  VirtualMethodInvocation_Base(?i, ?var),
+  VirtualMethodInvocation_SimpleName(?i, ?dynName),
+  ( isImmutableHContext(?lh), isImmutableContext(?calleeCtx) ;
+    !isImmutableHContext(?lh), ?calleeCtx = ?lh ).
+#else
   VarPointsTo(_, ?lambda, ?callerCtx, ?var),
   VirtualMethodInvocation_Base(?i, ?var),
   VirtualMethodInvocation_SimpleName(?i, ?dynName),
   isImmutableContext(?calleeCtx).
+#endif
 
 ReachableContext(?calleeCtx, ?callee) :-
   LambdaCallGraphEdge(_, _, ?calleeCtx, ?callee, _).
@@ -893,11 +928,11 @@ Params_ReceiverShiftRight(?lambda, ?implMethod, 1, 0) :-
   LambdaCaptured(?invokedynamic, _, 0, _).
 
 // Invocation argument to be passed to implementing method.
-.decl LambdaArg(?calleeCtx:configuration.Context, ?formal:Var, ?formalType:Type, ?actual:Var, ?invokedynamic:DynamicMethodInvocation_Insn)
+.decl LambdaArg(?callerCtx:configuration.Context, ?calleeCtx:configuration.Context, ?formal:Var, ?formalType:Type, ?actual:Var, ?invokedynamic:DynamicMethodInvocation_Insn)
 
 // Pass invocation arguments to the implementing method.
-LambdaArg(?calleeCtx, ?formal, ?formalType, ?actual, ?invokedynamic) :-
-  LambdaCallGraphEdge(_, ?i, ?calleeCtx, ?implMethod, ?lambda),
+LambdaArg(?callerCtx, ?calleeCtx, ?formal, ?formalType, ?actual, ?invokedynamic) :-
+  LambdaCallGraphEdge(?callerCtx, ?i, ?calleeCtx, ?implMethod, ?lambda),
   Params_ReceiverShiftRight(?lambda, ?implMethod, ?shiftK, ?shiftN),
   LambdaObject(?invokedynamic, ?lambda, _, ?K, ?implMethod, _),
   ActualParam(?idx, ?i, ?actual),
@@ -907,8 +942,8 @@ LambdaArg(?calleeCtx, ?formal, ?formalType, ?actual, ?invokedynamic) :-
 #ifndef DISABLE_POINTS_TO
 // Argument passing case #1: check type compatibility.
 VarPointsTo(?hctx, ?val, ?calleeCtx, ?formal) :-
-  LambdaArg(?calleeCtx, ?formal, ?formalType, ?actual, _),
-  VarPointsTo(?hctx, ?val, _, ?actual),
+  LambdaArg(?callerCtx, ?calleeCtx, ?formal, ?formalType, ?actual, _),
+  VarPointsTo(?hctx, ?val, LAMBDA_ARG_CALLER_CTX(?callerCtx), ?actual),
   Value_Type(?val, ?valType),
   basic.SubtypeOf(?valType, ?formalType).
 #endif // DISABLE_POINTS_TO
@@ -944,7 +979,7 @@ BoxingFunction(?doubleArgLambdaType, "double", "java.lang.Double") :-
   ?doubleArgLambdaType = "java.util.function.ObjDoubleConsumer".
 #ifndef DISABLE_POINTS_TO
 BOUND_VAR_POINTS_TO(?hctx, ?val, ?calleeCtx, ?formal) :-
-  LambdaArg(?calleeCtx, ?formal, ?formalType, ?actual, ?invokedynamic),
+  LambdaArg(_, ?calleeCtx, ?formal, ?formalType, ?actual, ?invokedynamic),
   ReachableLambdaMetafactoryInvoke(?invokedynamic, _, ?dynRetType, _),
   Var_Type(?actual, ?primType),
   BoxingFunction(?dynRetType, ?primType, ?formalType),
@@ -956,7 +991,7 @@ BOUND_VAR_POINTS_TO(?hctx, ?val, ?calleeCtx, ?formal) :-
   LambdaCallGraphEdge(_, _, ?calleeCtx, ?implMethod, ?lambda),
   Params_ReceiverShiftRight(?lambda, ?implMethod, ?shiftK, _),
   LambdaObject(?invokedynamic, ?lambda, _, ?K, ?implMethod, _),
-  LambdaCaptured(?invokedynamic, ?val, ?idx, ?hctx),
+  LAMBDA_CAPTURED(?invokedynamic, ?calleeCtx, ?val, ?idx, ?hctx),
   ?idx + ?shiftK <= ?K,
   FormalParam(?idx - ?shiftK, ?implMethod, ?formal),
   Value_Type(?val, ?valType),
@@ -967,7 +1002,7 @@ BOUND_VAR_POINTS_TO(?hctx, ?val, ?calleeCtx, ?formal) :-
 BOUND_VAR_POINTS_TO(?hctx, ?thisValue, ?calleeCtx, ?this) :-
   Params_ReceiverShiftRight(?lambda, ?implMethod, 1, 0),
   CalledInstanceImplMethod(?invokedynamic, ?implMethod, ?this, ?thisType, ?calleeCtx, ?lambda),
-  LambdaCaptured(?invokedynamic, ?thisValue, 0, ?hctx),
+  LAMBDA_CAPTURED(?invokedynamic, ?calleeCtx, ?thisValue, 0, ?hctx),
   Value_Type(?thisValue, ?thisValueType),
   basic.SubtypeOf(?thisValueType, ?thisType).
 

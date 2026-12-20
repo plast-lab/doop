@@ -1,0 +1,273 @@
+// context-insensitive-containers: context-insensitive, except for the code of two kinds of
+// containers, which runs per container:
+//
+//  - the JDK's containers (collections, maps, iterators, ...): per root container, as in
+//    context-insensitive-collections;
+//  - the framework's proxy machinery (JDK proxy handlers, AOP Alliance method invocations and
+//    interceptors, AspectJ join points, Spring Data's repository composition, MyBatis' mapped
+//    methods; framework-classes.dl): per proxy.
+//
+// In a context-insensitive analysis every ArrayList shares the backing array ArrayList
+// allocates, and every proxy shares the handler code that dispatches its calls: whatever any
+// container holds, every container appears to hold; whatever any proxy's target returns, every
+// proxy call appears to return. Here such code runs in the context of the container it works
+// for, and whatever it allocates (backing arrays, nodes, iterators; method invocations,
+// argument arrays, join points) carries that container as its heap context:
+//
+//   root(object) = its heap context, if it has one (it was allocated inside a container's
+//                  code); else the object itself.
+//
+//  - a JDK container method runs in root(receiver);
+//  - a framework method called from code that already runs for a proxy stays in that proxy's
+//    context (the interceptor bean every proxy shares runs, for this call, for this proxy);
+//    called from elsewhere, it runs in root(receiver);
+//  - the handler's invoke for a call on a proxy starts in the handler's context: the open-
+//    programs layer that makes the proxies asks for it (CI_CONTAINERS, jackee/spring-aop);
+//  - a container's or the proxy machinery's own static methods stay in its context; static
+//    container factories (List.of, Collections.*) called from elsewhere get their call site as
+//    root; every other static runs in the single context;
+//  - java.lang.ref.Reference and its subclasses are one-slot containers.
+//
+// Application code, and every other library method, runs in the single context. Contexts only
+// partition the analysis; any choice is sound. Which methods get them decides precision and
+// cost, nothing else.
+
+#define CI_CONTAINERS 1
+
+#ifdef CHOICE_BOUND
+#define BOUND_VAR_POINTS_TO(hctx, value, ctx, var) VarPointsTo_Bounded(hctx, value, ctx, var, (ord(value)*ord(hctx)) % 37)
+#define CHOICE_CONFIG choice-domain (?ctx, ?var, ?n)
+.decl VarPointsTo_Bounded(?hctx:mainAnalysis.configuration.HContext, ?value:Value, ?ctx:mainAnalysis.configuration.Context, ?var:Var, ?n:number) CHOICE_CONFIG
+#endif
+
+#define CICONT_IMMUTABLE_CONTEXT  "<<immutable-context>>"
+#define CICONT_IMMUTABLE_HCONTEXT "<<immutable-hcontext>>"
+
+.comp ContextInsensitiveContainersConfiguration : AbstractConfiguration {
+
+  .type Context = symbol
+  .type HContext = symbol
+
+  // The JDK's containers (CollectionClass, special-library.dl), plus the library interfaces
+  // they implement, for their default and static methods.
+  .decl ContainerType(?type:symbol)
+  ContainerType(?type) :- CollectionClass(?type).
+  // References are one-slot containers (SoftReference / WeakReference caches, ThreadLocal and
+  // WeakHashMap entries): otherwise every reference holds every referent.
+  ContainerType(?type) :-
+    isClassType(?type),
+    !ApplicationClass(?type),
+    basic.SubtypeOf(?type, "java.lang.ref.Reference").
+  // Optional is a one-slot container too (findById, stream terminal operations, ...): otherwise
+  // every Optional holds every value any Optional holds.
+  ContainerType("java.util.Optional") :- isClassType("java.util.Optional").
+  ContainerType(?type) :-
+    isInterfaceType(?type),
+    !ApplicationClass(?type),
+    basic.SubtypeOf(?type, ?super),
+    ( ?super = "java.util.Collection" ; ?super = "java.util.Map" ; ?super = "java.util.Iterator" ;
+      ?super = "java.util.Map$Entry" ; ?super = "java.util.Comparator" ).
+
+  .decl ContainerMethod(?method:Method)
+  ContainerMethod(?method) :-
+    Method_DeclaringType(?method, ?type),
+    ContainerType(?type).
+
+  .decl StaticFactoryMethod(?method:Method)
+  StaticFactoryMethod(?method) :-
+    ContainerMethod(?method),
+    Method_Modifier("static", ?method)
+#if !defined(CIC_CONTEXT_LIBRARY_CONTAINERS) || defined(CIC_LIBRARY_ROOTS)
+    // Only those that return an object: a static container method that returns nothing or a
+    // primitive (Arrays.sort, Arrays.fill, Collections.reverse) works on containers its caller
+    // passes in, so a context of its own separates nothing (px-data-jpa: ~1M tuples per
+    // Arrays.sort call site in List.sort, Vector.sort, CopyOnWriteArrayList.sortRange, ...).
+    , Method_ReturnType(?method, ?ret), isReferenceType(?ret)
+#endif
+    .
+
+  // The framework's proxy machinery (framework-classes.dl).
+  .decl FrameworkMethod(?method:Method)
+  FrameworkMethod(?method) :-
+    Method_DeclaringType(?method, ?type),
+    CIContainers_FrameworkClass(?type).
+
+  // Containers that library code (not the proxy machinery) allocates outside any container's
+  // or proxy's context. Their contents come from context-insensitive library code, where one
+  // variable holds many containers; copies between containers (putAll, equals, copy
+  // constructors, Properties defaults) then spread the union to every container copied from
+  // such a variable. Profile (px-data-jpa, 2026-12-19): 197 such containers held 132.6M of
+  // 150.7M VarPointsTo tuples, each the same ~2,366-object pool with 4 app objects; shopizer
+  // exceeded 640 GB. They run in the single context, as in context-insensitive analysis.
+  // Define CIC_CONTEXT_LIBRARY_CONTAINERS to give them their own context again.
+  // The same holds for the containers library code makes through a constructor reference
+  // (Collectors.toCollection(ArrayList::new) inside stream code: method-handles.dl names them
+  // "<mock object of type T constructed by constructor reference at I>") and for static
+  // container methods library code calls (Arrays.sort from List.sort, Arrays.asList in
+  // CollectionUtils): after the fix above, px-data-jpa still had ~1.2M tuples in each of them.
+  //
+  // Library code: code of library classes other than the proxy machinery. Facts only (it is
+  // negated below, inside the recursion).
+  .decl LibraryCodeMethod(?method:Method)
+  LibraryCodeMethod(?method) :-
+    Method_DeclaringType(?method, ?class),
+    !ApplicationClass(?class),
+    !CIContainers_FrameworkClass(?class).
+  .decl LibraryInvocation(?invo:MethodInvocation)
+  LibraryInvocation(?invo) :-
+    isMethodInvocation(?invo),
+    Instruction_Method(?invo, ?method),
+    LibraryCodeMethod(?method).
+
+  .decl LibraryCreatedContainer(?value:Value)
+  LibraryCreatedContainer(?value) :-
+    AssignHeapAllocation(?value, _, ?inmethod),
+    LibraryCodeMethod(?inmethod).
+
+  // A constructor-reference value and the invocation that made it (positive: the value and its
+  // type are computed during the analysis; only LibraryInvocation is negated).
+  .decl ConstructorReferenceValue(?value:Value, ?invo:MethodInvocation)
+  ConstructorReferenceValue(?value, ?invo) :-
+    ContextRequest(_, CICONT_IMMUTABLE_HCONTEXT, _, ?value, ?tomethod, _),
+    ContainerMethod(?tomethod),
+    Value_isMock(?value),
+    Value_Type(?value, ?type),
+    ?prefix = cat("<mock object of type ", cat(?type, " constructed by constructor reference at ")),
+    strlen(?value) > strlen(?prefix) + 1,
+    substr(?value, 0, strlen(?prefix)) = ?prefix,
+    ?invo = substr(?value, strlen(?prefix), strlen(?value) - strlen(?prefix) - 1).
+
+  // JDK container methods: the receiver's root container.
+  ContextResponse(?callerCtx, ?hctx, ?invo, ?value, ?tomethod, ?calleeCtx) :-
+    ContextRequest(?callerCtx, ?hctx, ?invo, ?value, ?tomethod, _),
+    ContainerMethod(?tomethod),
+#if defined(CIC_CONTEXT_LIBRARY_CONTAINERS) || defined(CIC_LIBRARY_ROOTS)
+    // CIC_LIBRARY_ROOTS: every container is its own root, library-allocated ones too (as in DS);
+    // keeps the static-factory restriction above. With them in the single context, their internal
+    // objects (elementData arrays, nodes) collapse to one object per allocation site, and
+    // containsAll/addAll/equals and the Collections wrappers copy that set into every other
+    // container (petclinic, 2026-12-20: 578 call sites returning the same 9,318 values).
+    ( ?hctx = CICONT_IMMUTABLE_HCONTEXT, ?calleeCtx = ?value ;
+#else
+#ifndef CIC_CONTEXT_MOCK_CONTAINERS
+    // JackEE's type-level mock objects ("T::MockObject", one per type, filled from every
+    // use of the type) run in the single context too: petclinic 2026-12-20, same metrics, -10% time,
+    // 143 vs 159 GB. Define CIC_CONTEXT_MOCK_CONTAINERS to give them their own context again.
+    ( ?hctx = CICONT_IMMUTABLE_HCONTEXT, match(".*::MockObject", ?value), ?calleeCtx = CICONT_IMMUTABLE_CONTEXT ;
+      ?hctx = CICONT_IMMUTABLE_HCONTEXT, !match(".*::MockObject", ?value), !LibraryCreatedContainer(?value), !contains(" constructed by constructor reference at ", ?value), ?calleeCtx = ?value ;
+#else
+    ( ?hctx = CICONT_IMMUTABLE_HCONTEXT, !LibraryCreatedContainer(?value), !contains(" constructed by constructor reference at ", ?value), ?calleeCtx = ?value ;
+#endif
+      ?hctx = CICONT_IMMUTABLE_HCONTEXT, ConstructorReferenceValue(?value, ?made), !LibraryInvocation(?made), ?calleeCtx = ?value ;
+      ?hctx = CICONT_IMMUTABLE_HCONTEXT, ConstructorReferenceValue(?value, ?made), LibraryInvocation(?made), ?calleeCtx = CICONT_IMMUTABLE_CONTEXT ;
+      ?hctx = CICONT_IMMUTABLE_HCONTEXT, LibraryCreatedContainer(?value), ?calleeCtx = CICONT_IMMUTABLE_CONTEXT ;
+#endif
+      ?hctx != CICONT_IMMUTABLE_HCONTEXT, ?calleeCtx = ?hctx ).
+
+  // Framework methods: the proxy the caller already works for; else the receiver's root, if
+  // the receiver was made for one; else the single context.
+  ContextResponse(?callerCtx, ?hctx, ?invo, ?value, ?tomethod, ?calleeCtx) :-
+    ContextRequest(?callerCtx, ?hctx, ?invo, ?value, ?tomethod, _),
+    FrameworkMethod(?tomethod),
+#ifdef CIC_NO_PROXY_CONTEXTS
+    // Test: no per-proxy contexts (the proxy machinery runs context-insensitive).
+    ?calleeCtx = CICONT_IMMUTABLE_CONTEXT.
+#else
+    ( ?callerCtx != CICONT_IMMUTABLE_CONTEXT, ?calleeCtx = ?callerCtx ;
+      ?callerCtx = CICONT_IMMUTABLE_CONTEXT, ?hctx != CICONT_IMMUTABLE_HCONTEXT, ?calleeCtx = ?hctx ;
+      ?callerCtx = CICONT_IMMUTABLE_CONTEXT, ?hctx = CICONT_IMMUTABLE_HCONTEXT, ?calleeCtx = CICONT_IMMUTABLE_CONTEXT ).
+#endif
+
+  // Everything else: the single context.
+  ContextResponse(?callerCtx, ?hctx, ?invo, ?value, ?tomethod, ?calleeCtx) :-
+    ContextRequest(?callerCtx, ?hctx, ?invo, ?value, ?tomethod, _),
+    !ContainerMethod(?tomethod),
+    !FrameworkMethod(?tomethod),
+    ?calleeCtx = CICONT_IMMUTABLE_CONTEXT.
+
+  // Static calls. A container's or the proxy machinery's own static methods, called from its
+  // code, stay in its context (Arrays.copyOf growing a backing array belongs to that container;
+  // AopUtils.invokeJoinpointUsingReflection to that proxy). A static container factory (List.of,
+  // Collections.*) called from elsewhere gets its call site as root. Every other static runs in
+  // the single context, also when container code calls it (Objects.requireNonNull, String.format,
+  // ...: copying them per container gains nothing).
+  .decl ContextStatic(?method:Method)
+  ContextStatic(?method) :- ContainerMethod(?method).
+  ContextStatic(?method) :- FrameworkMethod(?method).
+
+  StaticContextResponse(?callerCtx, ?invo, ?calleeCtx) :-
+    StaticContextRequest(?callerCtx, ?invo),
+    ?callerCtx != CICONT_IMMUTABLE_CONTEXT,
+    MethodInvocation_Method(?invo, ?tomethod),
+    ContextStatic(?tomethod),
+    ?calleeCtx = ?callerCtx.
+  StaticContextResponse(?callerCtx, ?invo, ?calleeCtx) :-
+    StaticContextRequest(?callerCtx, ?invo),
+    ?callerCtx = CICONT_IMMUTABLE_CONTEXT,
+    MethodInvocation_Method(?invo, ?tomethod),
+    StaticFactoryMethod(?tomethod),
+#ifdef CIC_SHARED_LIBRARY_FACTORIES
+    // A factory call site in library code gets a root only for Optional (findById and friends:
+    // the site's argument is specific, and the app reads it back). Other library sites
+    // (Set.copyOf, ConcurrentHashMap.newKeySet, Collections.unmodifiableMap, Arrays.asList, and
+    // container-internal statics run from the shared library containers) are filled by
+    // context-insensitive code: petclinic 2026-12-20, 244 such sites held 77M of the 108M tuples
+    // outside the single context. But sharing them cost more (petclinic: call graph edges 568K -> 684K, 1,422 -> 1,592 s; their results reach containers that have contexts), so this is opt-in: CIC_SHARED_LIBRARY_FACTORIES.
+    ( !LibraryInvocation(?invo) ; Method_DeclaringType(?tomethod, "java.util.Optional") ),
+#endif
+    ?calleeCtx = ?invo.
+#ifdef CIC_SHARED_LIBRARY_FACTORIES
+  StaticContextResponse(?callerCtx, ?invo, ?calleeCtx) :-
+    StaticContextRequest(?callerCtx, ?invo),
+    ?callerCtx = CICONT_IMMUTABLE_CONTEXT,
+    MethodInvocation_Method(?invo, ?tomethod),
+    StaticFactoryMethod(?tomethod),
+    LibraryInvocation(?invo),
+    !Method_DeclaringType(?tomethod, "java.util.Optional"),
+    ?calleeCtx = CICONT_IMMUTABLE_CONTEXT.
+#endif
+  StaticContextResponse(?callerCtx, ?invo, ?calleeCtx) :-
+    StaticContextRequest(?callerCtx, ?invo),
+    MethodInvocation_Method(?invo, ?tomethod),
+    !ContextStatic(?tomethod),
+    ?calleeCtx = CICONT_IMMUTABLE_CONTEXT.
+  StaticContextResponse(?callerCtx, ?invo, ?calleeCtx) :-
+    StaticContextRequest(?callerCtx, ?invo),
+    ?callerCtx = CICONT_IMMUTABLE_CONTEXT,
+    MethodInvocation_Method(?invo, ?tomethod),
+    ContextStatic(?tomethod),
+    !StaticFactoryMethod(?tomethod),
+    ?calleeCtx = CICONT_IMMUTABLE_CONTEXT.
+
+  // Allocations inside a container's code carry it (only the classes that keep heap contexts:
+  // the collections and the framework classes; other library allocations are merged,
+  // special-library.dl).
+  RecordContextResponse(?ctx, ?value, ?var, ?hctx) :-
+    RecordContextRequest(?ctx, ?value, ?var),
+    ?ctx = CICONT_IMMUTABLE_CONTEXT,
+    ?hctx = CICONT_IMMUTABLE_HCONTEXT.
+  RecordContextResponse(?ctx, ?value, ?var, ?hctx) :-
+    RecordContextRequest(?ctx, ?value, ?var),
+    ?ctx != CICONT_IMMUTABLE_CONTEXT,
+    ?hctx = ?ctx.
+
+  // Every special context (initial, JVM startup, class initialization) is the single context.
+  InitContextResponse(?s, ?ctx) :-
+    InitContextRequest(?s),
+    ?ctx = CICONT_IMMUTABLE_CONTEXT.
+  InitHContextResponse(?s, ?hctx) :-
+    InitHContextRequest(?s),
+    ?hctx = CICONT_IMMUTABLE_HCONTEXT.
+
+#ifdef HEAPDLS
+  DynamicContextToHContext(?hctx, ?dynCtx) :-
+    isDynamicContext(?dynCtx),
+    isImmutableHContext(?hctx).
+  DynamicContextToContext(?ctx, ?dynCtx) :-
+    isDynamicContext(?dynCtx),
+    isImmutableContext(?ctx).
+#endif // HEAPDLS
+}
+
+#include "../../main/single-phase-analysis.dl"
+#include "../../main/configuration.dl"

@@ -14,7 +14,15 @@ SpecialLibraryMethod(?method) :-
 SpecialLibraryClass(?class) :-
   isClassType(?class),
   !ApplicationClass(?class),
-  !CollectionClass(?class).
+  !CollectionClass(?class),
+  !ContextKeepingLibraryClass(?class).
+
+// Library classes, besides the collections, whose allocations keep their heap context. Empty
+// unless an analysis fills it (facts only: negated above).
+.decl ContextKeepingLibraryClass(?class:Type)
+#ifdef CI_CONTAINERS
+#include "../analyses/context-insensitive-containers/framework-classes.dl"
+#endif
 
 .decl CollectionClass(?class:Type)
 /*CollectionLibraryClass(?class) :-

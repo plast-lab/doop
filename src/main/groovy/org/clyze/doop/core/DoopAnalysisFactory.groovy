@@ -41,6 +41,7 @@ class DoopAnalysisFactory implements AnalysisFactory<DoopAnalysis> {
 			"context-insensitive"                : "ContextInsensitiveConfiguration",
 			"context-insensitive-plus"           : "ContextInsensitivePlusConfiguration",
 			"context-insensitive-plusplus"       : "ContextInsensitivePlusPlusConfiguration",
+			"context-insensitive-containers"     : "ContextInsensitiveContainersConfiguration",
 			"1-call-site-sensitive"              : "OneCallSiteSensitiveConfiguration",
 			"1-call-site-sensitive+heap"         : "OneCallSiteSensitivePlusHeapConfiguration",
 			"1-type-sensitive"                   : "OneTypeSensitiveConfiguration",

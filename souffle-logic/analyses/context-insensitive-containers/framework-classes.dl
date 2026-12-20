@@ -1,0 +1,60 @@
+// context-insensitive-containers: the framework code that works on behalf of one proxy.
+// Included from main/special-library.dl (mainAnalysis scope, beside CollectionClass) when the
+// analysis is context-insensitive-containers. Facts only: it is negated there.
+//
+// A container framework serves every bean through the same dispatch code: one JDK proxy
+// handler class, one method-invocation class, one interceptor class per kind of advice. In a
+// context-insensitive analysis that code merges what every proxy passes through it (targets,
+// arguments, results, the objects it creates per call). These are the library classes of that
+// code: their methods run in the context of the proxy they work for, and the objects they
+// allocate keep it as their heap context.
+
+.decl CIContainers_FrameworkInterface(?type:Type)
+// JDK dynamic proxy handlers (Spring AOP's JdkDynamicAopProxy, MyBatis' MapperProxy, Spring
+// ORM's EntityManager / EntityManagerFactory / query handlers, ...).
+CIContainers_FrameworkInterface("java.lang.reflect.InvocationHandler").
+// AOP Alliance: the invocation that walks the interceptor chain, and the interceptors.
+CIContainers_FrameworkInterface("org.aopalliance.intercept.MethodInvocation").
+CIContainers_FrameworkInterface("org.aopalliance.intercept.MethodInterceptor").
+// AspectJ join points Spring hands to advice (MethodInvocationProceedingJoinPoint).
+CIContainers_FrameworkInterface("org.aspectj.lang.JoinPoint").
+
+.decl CIContainers_FrameworkClass(?class:Type)
+CIContainers_FrameworkClass(?class) :-
+  CIContainers_FrameworkInterface(?iface),
+  basic.SubtypeOf(?class, ?iface),
+  isClassType(?class),
+  !ApplicationClass(?class).
+// Their library superclasses (AbstractAspectJAdvice, TransactionAspectSupport, ...).
+CIContainers_FrameworkClass(?super) :-
+  CIContainers_FrameworkClass(?class),
+  DirectSuperclass(?class, ?super),
+  ?super != "java.lang.Object",
+  !ApplicationClass(?super).
+
+// Dispatch code that implements none of those interfaces, per framework.
+.decl CIContainers_FrameworkClassPrefix(?prefix:symbol)
+// Spring AOP: the static helper that ends the chain with Method.invoke on the target.
+CIContainers_FrameworkClassPrefix("org.springframework.aop.support.AopUtils").
+// Spring Data: the repository's composition of fragments, which finds the method to run.
+CIContainers_FrameworkClassPrefix("org.springframework.data.repository.core.support.RepositoryComposition").
+CIContainers_FrameworkClassPrefix("org.springframework.data.repository.core.support.RepositoryFragment").
+// ... the invoker that calls the fragment's method (through a lambda that captures the method and the
+// fragment's implementation object).
+CIContainers_FrameworkClassPrefix("org.springframework.data.repository.core.support.RepositoryMethodInvoker").
+// Spring Data JPA: the base implementation every repository's proxy runs (one object per
+// repository): its methods run for that repository, also when they call each other
+// (saveAndFlush -> save).
+CIContainers_FrameworkClassPrefix("org.springframework.data.jpa.repository.support.SimpleJpaRepository").
+// MyBatis: the mapped method MapperProxy caches and runs per mapper method.
+CIContainers_FrameworkClassPrefix("org.apache.ibatis.binding.MapperMethod").
+CIContainers_FrameworkClass(?class) :-
+  CIContainers_FrameworkClassPrefix(?prefix),
+  isClassType(?class),
+  !ApplicationClass(?class),
+  ( ?class = ?prefix ; substr(?class, 0, strlen(?prefix) + 1) = cat(?prefix, "$") ).
+
+ContextKeepingLibraryClass(?class) :- CIContainers_FrameworkClass(?class).
+// Optional.of / ofNullable / map allocate the Optional they return: it keeps the context of the
+// call (analysis.dl makes Optional a container).
+ContextKeepingLibraryClass("java.util.Optional") :- isClassType("java.util.Optional").
