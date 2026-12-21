@@ -43,11 +43,16 @@ AppMarkable(?value) :-
   ApplicationMethod(?method).
 #endif // MODEL_PRIMITIVES
 
-TaintObjTransfer(?fromCtx, ?from, ?toCtx, ?to),
 TaintedVarTaintedFromVar(?toCtx, ?to, ?value, ?type) :-
   VarIsTaintedFromVar(?type, ?toCtx, ?to, ?fromCtx, ?from),
   TaintedVarPointsTo(?value, ?fromCtx, ?from).
   .plan 1:(2,1)
+
+// The hop of the rule above, recorded for TaintObjTransfer (a separate clause:
+// TaintObjTransfer is not recursive, so it may not share a .plan).
+TaintObjTransfer(?fromCtx, ?from, ?toCtx, ?to) :-
+  VarIsTaintedFromVar(_, ?toCtx, ?to, ?fromCtx, ?from),
+  TaintedVarPointsTo(_, ?fromCtx, ?from).
 
 mainAnalysis_MockValueConsMacro(?value, ?type),
 TaintedValue(?value),
@@ -109,25 +114,51 @@ mainAnalysis.StringFactoryVarPointsTo(?factoryHctx, ?factoryValue, ?ctx, ?var) :
   mainAnalysis.StringFactoryVar(?var),
   mainAnalysis.VarPointsTo(?factoryHctx, ?factoryValue, ?ctx, ?var).
 
+// Where the generic re-mint rules below fire (declarations.dl, "Re-minting").
+PlatformClass(?class) :-
+  _ClassArtifact(?artifact, ?class, _, _),
+  _PlatformArtifact(?artifact).
+
+PlatformMethod(?method) :-
+  Method_DeclaringType(?method, ?class),
+  PlatformClass(?class).
+
+TaintRemintMethod(?method) :-
+  isMethod(?method),
+  !PlatformMethod(?method).
+
+StringFactoryTransferMethod(?method) :-
+  TaintTransferMethod(?method),
+  Method_DeclaringType(?method, ?type),
+  mainAnalysis.StringFactoryType(?type).
+
 .decl AppendInvocation_Base(?invocation:MethodInvocation, ?base:Var)
 
 AppendInvocation_Base(?invocation, ?base) :-
   VirtualMethodInvocation_SimpleName(?invocation, "append"),
   VirtualMethodInvocation_Base(?invocation, ?base).
 
+// The generic re-mint rules: append(), the String-factory receiver->result
+// rule, the array-element load, the casts and the string-concatenation
+// invokedynamic. Each fires at the sites of TaintRemintMethod only (by default,
+// outside the platform; see declarations.dl, "Re-minting").
 VarIsTaintedFromVar(?type, ?ctx, ?ret, ?ctx, ?base),
 VarIsTaintedFromVar(?type, ?ctx, ?ret, ?ctx, ?param) :-
   AppendInvocation_Base(?invocation, ?base),
   mainAnalysis.StringFactoryVarPointsTo(_, _, ?ctx, ?base),
   AssignReturnValue(?invocation, ?ret),
   Var_Type(?ret, ?type),
-  ActualParam(0, ?invocation, ?param).
+  ActualParam(0, ?invocation, ?param),
+  Instruction_Method(?invocation, ?inMethod),
+  TaintRemintMethod(?inMethod).
 
 VarIsTaintedFromVar(?type, ?ctx, ?base, ?ctx, ?param) :-
   AppendInvocation_Base(?invocation, ?base),
   mainAnalysis.StringFactoryVarPointsTo(_, _, ?ctx, ?base),
   Var_Type(?base, ?type),
-  ActualParam(0, ?invocation, ?param).
+  ActualParam(0, ?invocation, ?param),
+  Instruction_Method(?invocation, ?inMethod),
+  TaintRemintMethod(?inMethod).
 
 #endif // DISABLE_POINTS_TO
 
@@ -145,13 +176,20 @@ VarIsTaintedFromVar(?type, ?ctx, ?ret, ?ctx, ?base) :-
   VirtualMethodInvocation_Base(?invocation, ?base),
   StringFactoryReturnInvocation(?invocation),
   AssignReturnValue(?invocation, ?ret),
-  Var_Type(?ret, ?type).
+  Var_Type(?ret, ?type),
+  Instruction_Method(?invocation, ?inMethod),
+  TaintRemintMethod(?inMethod).
 
+// An element loaded from a tainted ARRAY (a stand-in typed T[]) is a stand-in
+// typed T. Loads in TaintRemintMethod only: the load has no call site, the
+// loading variable's method decides.
 VarIsTaintedFromValue(?componentType, ?basevalue, ?ctx, ?to) :-
   TaintedValue(?basevalue),
   mainAnalysis.Value_Type(?basevalue, ?arrayType),
   ComponentType(?arrayType, ?componentType),
-  mainAnalysis.LoadHeapArrayIndex(?ctx, ?to, _, ?basevalue).
+  mainAnalysis.LoadHeapArrayIndex(?ctx, ?to, _, ?basevalue),
+  Var_DeclaringMethod(?to, ?inMethod),
+  TaintRemintMethod(?inMethod).
 
 TypeForReturnValue(?type, ?ret, ?invocation) :-
   mainAnalysis.OptAssignCast(?type, _, ?ret),
@@ -167,7 +205,6 @@ mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)
   mainAnalysis.isImmutableHContext(?hctx).
 
 // Rules for taint propagation through mock taint objects (without a concrete type)
-TaintObjTransfer(?ctx, ?param, ?ctx, ?to),
 TaintedValueTransferred(?declaringType, ?source, ?type, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)),
 mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB), ?ctx, ?to) :-
   TaintedVarPointsTo(?value, ?ctx, ?param),
@@ -181,6 +218,13 @@ mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)
   mainAnalysis.isImmutableHContext(?hctx).
 .plan 1:(7,1,2,3,4,5,6,8,9),2:(8,1,2,3,4,5,6,7,9)
 
+TaintObjTransfer(?ctx, ?param, ?ctx, ?to) :-
+  TaintedVarPointsTo(_, ?ctx, ?param),
+  ActualParam(_, ?invo, ?param),
+  MethodInvocation_Method(?invo, ?meth),
+  TaintTransferActualParamToReturnMock(?meth),
+  AssignReturnValue(?invo, ?to).
+
 // Cast bridge. A cast re-mints a tainted value in the cast's type so that a
 // value up-typed by a transfer (an Object-typed Iterator.next() result, say) can
 // be brought back down. Only a STRICT DOWNCAST of the value's own type does that:
@@ -190,6 +234,8 @@ mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)
 // variable into whatever that variable was ever cast to; in the JDK (HashMap
 // values, Object[] contents) that is every type in the program, and the mocks
 // flooded the type universe (437 types per source in the msgpack run).
+// Casts in TaintRemintMethod only (the cast has no call site: the method of the
+// cast's target variable decides).
 TaintedValueTransferred(?declaringType, ?source, ?type, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)),
 mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB), ?ctx, ?to) :-
   TaintedVarPointsTo(?value, ?ctx, ?from),
@@ -201,8 +247,10 @@ mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)
   mainAnalysis.Value_Type(?value, ?valueType),
   basic.SubtypeOf(?type, ?valueType),
   ?type != ?valueType,
+  Var_DeclaringMethod(?to, ?inMethod),
+  TaintRemintMethod(?inMethod),
   mainAnalysis.isImmutableHContext(?hctx).
-.plan 1:(3,1,2,4,5,6,7,8,9),2:(4,1,2,3,5,6,7,8,9)
+.plan 1:(3,1,2,4,5,6,7,8,9,10,11),2:(4,1,2,3,5,6,7,8,9,10,11)
 
 // A cast to a primitive type is a conversion, not a type test: the result is a
 // fresh primitive value, re-minted in the target type as before.
@@ -214,10 +262,11 @@ mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)
   SourceFromTaintedValue(?value, ?source),
   Var_Type(?to, ?type),
   isPrimitiveType(?type),
+  Var_DeclaringMethod(?to, ?inMethod),
+  TaintRemintMethod(?inMethod),
   mainAnalysis.isImmutableHContext(?hctx).
-.plan 1:(3,1,2,4,5,6,7),2:(4,1,2,3,5,6,7)
+.plan 1:(3,1,2,4,5,6,7,8,9),2:(4,1,2,3,5,6,7,8,9)
 
-TaintObjTransfer(?ctx, ?base, ?ctx, ?to),
 TaintedValueTransferred(?declaringType, ?source, ?type, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)),
 mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB), ?ctx, ?to) :-
   TaintedVarPointsTo(?value, ?ctx, ?base),
@@ -230,6 +279,13 @@ mainAnalysis.VarPointsTo(?hctx, ValueIdMacro(?source, ?type, DEFAULT_BREADCRUMB)
   SourceFromTaintedValue(?value, ?source),
   mainAnalysis.isImmutableHContext(?hctx).
 .plan 1:(7,1,2,3,4,5,6,8,9),2:(8,1,2,3,4,5,6,7,9)
+
+TaintObjTransfer(?ctx, ?base, ?ctx, ?to) :-
+  TaintedVarPointsTo(_, ?ctx, ?base),
+  VirtualMethodInvocation_Base(?invo, ?base),
+  MethodInvocation_Method(?invo, ?meth),
+  TaintTransferBaseToReturnMock(?meth),
+  AssignReturnValue(?invo, ?to).
 
 #ifdef INFORMATION_FLOW_HIGH_SOUNDNESS
 .decl ValueTaintedFromValue(?v1:Value, ?v2:Value)
@@ -377,11 +433,14 @@ MethodInvocationInContext(?ctx, ?invocation, ?tomethod) :-
 #endif // INFORMATION_FLOW_HIGH_SOUNDNESS
 
 // This captures the pattern x = invokedynamic(y) and transfers taint from
-// y to x, when such an instruction is marked with AssignInvokedynamic.
+// y to x, when such an instruction is marked with AssignInvokedynamic
+// (string concatenation on Java 9+). Sites in TaintRemintMethod only.
 VarIsTaintedFromVar(?type, ?ctx, ?ret, ?ctx, ?arg) :-
   mainAnalysis.AssignInvokedynamic(?insn, ?ret, _, ?type),
   ActualParam(_, ?insn, ?arg),
-  TaintedVarPointsTo(_, ?ctx, ?arg).
+  TaintedVarPointsTo(_, ?ctx, ?arg),
+  Instruction_Method(?insn, ?inMethod),
+  TaintRemintMethod(?inMethod).
 
 /**
  * Sinks and leaks (on top of points-to reasoning)
@@ -828,14 +887,69 @@ AppTaintedVarPointsTo(?value, ?var) :-
 .output AppTaintedVar
 AppTaintedVar(?var) :- AppTaintedVarPointsTo(_, ?var).
 
-// Rules for tracking taint object flow (from/to var and context)
+// The taint hops (declarations.dl, TaintObjTransfer): every variable-to-variable
+// step a tainted value makes. The clauses co-headed with the minting rules above
+// record the transfer and re-mint hops; the rules below record the ordinary
+// points-to steps between tainted variables: argument to formal, return to
+// result, receiver to `this`, field and array store to load, static field, cast,
+// local assignment, and the deep-taint loads. TaintObjTransfer is not recursive
+// (nothing depends on it), so none of its clauses may carry a .plan.
+.output TaintObjTransfer
+// TaintObjTransferOfSource is not output by default: under a context-insensitive
+// analysis a shared variable holds the values of many sources, so the per-source
+// form is tens of times larger (1.8 GB against 49 MB on the 198-test benchmark).
+// An --extra-logic file can `.output` it when a per-source route is needed.
+
+// Deep-taint and array-element loads: the base variable to the loaded variable.
+TaintObjTransfer(?ctx, ?base, ?ctx, ?to) :-
+    VarIsTaintedFromValue(_, ?baseValue, ?ctx, ?to),
+    TaintedVarPointsTo(?baseValue, ?ctx, ?base),
+    LoadInstanceField(?base, _, ?to, _).
+
+TaintObjTransfer(?ctx, ?base, ?ctx, ?to) :-
+    VarIsTaintedFromValue(_, ?baseValue, ?ctx, ?to),
+    TaintedVarPointsTo(?baseValue, ?ctx, ?base),
+    LoadArrayIndex(?base, ?to, _).
+
+// Element summaries (TaintTransferActualParamElements{ToBase,ToReturn}): the
+// taint of an ELEMENT of the array actual reaches the base or the result. The
+// element entered the array by a store; record the hop from the storing variable
+// to the target, as the store-to-load rule below does with the summary in the
+// place of the load.
+TaintObjTransfer(?storeCtx, ?from, ?ctx, ?to) :-
+    VarIsTaintedFromVarIndex(?to, ?ctx, ?param),
+    mainAnalysis.VarPointsTo(?hctx, ?array, ?ctx, ?param),
+    mainAnalysis.StoreHeapArrayIndex(?hctx, ?array, ?storeCtx, ?from),
+    TaintedVarPointsTo(_, ?storeCtx, ?from).
+
+// Serialization (TaintedObjectSerialized): writing an object whose non-transient
+// field holds taint taints the stream variable. The hop runs from the variable
+// that stored into the field to the stream variable.
+TaintObjTransfer(?storeCtx, ?from, ?ctx, ?base) :-
+    ObjectSerializedToBase(?ctx, ?base, ?baseobj),
+    mainAnalysis.StoreHeapInstanceField(?field, _, ?baseobj, ?storeCtx, ?from),
+    !Field_Modifier("transient", ?field),
+    TaintedVarPointsTo(_, ?storeCtx, ?from).
+
+// The hops of one source: both ends hold a value of that source (a re-mint
+// changes the value, not the source).
+TaintObjTransferOfSource(?source, ?fromCtx, ?from, ?toCtx, ?to) :-
+    TaintObjTransfer(?fromCtx, ?from, ?toCtx, ?to),
+    TaintedVarPointsTo(?fromValue, ?fromCtx, ?from),
+    SourceFromTaintedValue(?fromValue, ?source),
+    TaintedVarPointsTo(?toValue, ?toCtx, ?to),
+    SourceFromTaintedValue(?toValue, ?source).
+
 TaintObjTransfer(?callerCtx, ?actual, ?calleeCtx, ?formal) :-
     mainAnalysis.OptArgAssign(?calleeCtx, ?formal, ?callerCtx, ?actual, ?allowedType),
     TaintedVarPointsTo(?taintedValue, ?callerCtx, ?actual),
     mainAnalysis.Value_Type(?taintedValue, ?tType),
     basic.SubtypeOf(?tType, ?allowedType).
 
-TaintObjTransfer(?callerCtx, ?return, ?calleeCtx, ?local) :-
+// (The return variable lives in the CALLEE context and the result in the
+// caller's: the old head had the two swapped, which only a context-sensitive
+// analysis notices.)
+TaintObjTransfer(?calleeCtx, ?return, ?callerCtx, ?local) :-
     mainAnalysis.CallGraphEdge(?callerCtx, ?invocation, ?calleeCtx, ?method),
     AssignReturnValue(?invocation, ?local),
     ReturnVar(?return, ?method),
@@ -846,7 +960,6 @@ TaintObjTransfer(?ctx, ?base, ?calleeCtx, ?this) :-
     MethodInvocation_Base(?invo, ?base),
     mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?meth),
     ThisVar(?meth, ?this).
-.plan 1:(3,2,1,4)
 
 TaintObjTransfer(?ctx, ?param, ?ctx, ?base) :-
     ParamTaintTransferredToBase(?param, ?ctx, ?base),
@@ -856,20 +969,17 @@ TaintObjTransfer(?fromCtx, ?from, ?toCtx, ?to) :-
     TaintedVarPointsTo(_, ?fromCtx, ?from),
     mainAnalysis.StoreHeapInstanceField(?sig, ?hctx, ?baseval, ?fromCtx, ?from),
     mainAnalysis.LoadHeapInstanceField(?toCtx, ?to, ?sig, ?hctx, ?baseval).
-.plan 1:(2,1,3),2:(3,2,1)
 
 TaintObjTransfer(?fromCtx, ?from, ?toCtx, ?to) :-
     TaintedVarPointsTo(_, ?fromCtx, ?from),
     mainAnalysis.StoreHeapArrayIndex(?basehctx, ?basevalue, ?fromCtx, ?from),
     mainAnalysis.LoadHeapArrayIndex(?toCtx, ?to, ?basehctx, ?basevalue).
-.plan 1:(2,1,3),2:(3,2,1)
 
 TaintObjTransfer(?fromCtx, ?from, ?toCtx, ?to) :-
     TaintedVarPointsTo(?val, ?toCtx, ?to),
     LoadStaticField(?sig, ?to, _),
     StoreStaticField(?from, ?sig, _),
     TaintedVarPointsTo(?val, ?fromCtx, ?from).
-.plan 1:(4,3,2,1)
 
 TaintObjTransfer(?ctx, ?from, ?ctx, ?to) :-
     TaintedVarPointsTo(_, ?ctx, ?from),
@@ -878,5 +988,73 @@ TaintObjTransfer(?ctx, ?from, ?ctx, ?to) :-
 TaintObjTransfer(?ctx, ?from, ?ctx, ?to) :-
     TaintedVarPointsTo(_, ?ctx, ?from),
     AssignLocal(?from, ?to, _).
+
+// Lambda and method-reference calls (main/method-handles.dl): the interface
+// call's arguments reach the implementing method's formals (LambdaArg), a
+// captured variable reaches the formal that receives it, the actual used as the
+// receiver reaches `this`, and the implementing method's return reaches the
+// interface call's result. These edges are LambdaCallGraphEdge, not
+// CallGraphEdge, so the rules above do not see them.
+TaintObjTransfer(?callerCtx, ?actual, ?calleeCtx, ?formal) :-
+    mainAnalysis.LambdaCallGraphEdge(?callerCtx, ?i, ?calleeCtx, _, _),
+    mainAnalysis.LambdaArg(?calleeCtx, ?formal, _, ?actual, _),
+    ActualParam(_, ?i, ?actual),
+    TaintedVarPointsTo(_, ?callerCtx, ?actual).
+
+TaintObjTransfer(?calleeCtx, ?return, ?callerCtx, ?local) :-
+    mainAnalysis.LambdaCallGraphEdge(?callerCtx, ?i, ?calleeCtx, ?method, _),
+    ReturnVar(?return, ?method),
+    AssignReturnValue(?i, ?local),
+    TaintedVarPointsTo(_, ?calleeCtx, ?return).
+
+TaintObjTransfer(?callerCtx, ?actual, ?calleeCtx, ?this) :-
+    mainAnalysis.LambdaCallGraphEdge(?callerCtx, ?i, ?calleeCtx, ?implMethod, ?lambda),
+    mainAnalysis.Params_ReceiverShiftRight(?lambda, ?implMethod, 0, 1),
+    ActualParam(0, ?i, ?actual),
+    ThisVar(?implMethod, ?this),
+    TaintedVarPointsTo(_, ?callerCtx, ?actual).
+
+// Method-handle calls (invokeExact / invoke, and the invokedynamic sites
+// resolved to a handle, main/method-handles.dl): argument to formal
+// (MethodHandleCGE_Arg), the first actual to `this` of an instance target, and
+// the target's return to the call's result. MethodHandleCallGraphEdge is not a
+// CallGraphEdge either.
+TaintObjTransfer(?callerCtx, ?actual, ?calleeCtx, ?formal) :-
+    mainAnalysis.MethodHandleCGE_Arg(?callerCtx, ?calleeCtx, ?actual, ?formal, _, _, _),
+    TaintedVarPointsTo(_, ?callerCtx, ?actual).
+
+TaintObjTransfer(?callerCtx, ?actual, ?calleeCtx, ?this) :-
+    mainAnalysis.MethodHandleCallGraphEdge(?callerCtx, ?invo, ?calleeCtx, ?method, _, _),
+    !Method_Modifier("static", ?method),
+    ActualParam(0, ?invo, ?actual),
+    ThisVar(?method, ?this),
+    TaintedVarPointsTo(_, ?callerCtx, ?actual).
+
+TaintObjTransfer(?calleeCtx, ?return, ?callerCtx, ?local) :-
+    mainAnalysis.MethodHandleCallGraphEdge(?callerCtx, ?invo, ?calleeCtx, ?method, _, _),
+    ReturnVar(?return, ?method),
+    AssignReturnValue(?invo, ?local),
+    TaintedVarPointsTo(_, ?calleeCtx, ?return).
+
+// A captured variable: the invokedynamic site's actual ?idx becomes the
+// implementing method's formal ?idx - ?shiftK (the first captured value is the
+// receiver when ?shiftK = 1), as in main/method-handles.dl.
+TaintObjTransfer(?ctx, ?captured, ?calleeCtx, ?formal) :-
+    mainAnalysis.LambdaCallGraphEdge(_, _, ?calleeCtx, ?implMethod, ?lambda),
+    mainAnalysis.LambdaObject(?invokedynamic, ?lambda, _, ?K, ?implMethod, _),
+    mainAnalysis.Params_ReceiverShiftRight(?lambda, ?implMethod, ?shiftK, _),
+    ActualParam(?idx, ?invokedynamic, ?captured),
+    ?idx + ?shiftK <= ?K,
+    ?formalIdx = ?idx - ?shiftK,
+    FormalParam(?formalIdx, ?implMethod, ?formal),
+    TaintedVarPointsTo(_, ?ctx, ?captured).
+
+TaintObjTransfer(?ctx, ?captured, ?calleeCtx, ?this) :-
+    mainAnalysis.LambdaCallGraphEdge(_, _, ?calleeCtx, ?implMethod, ?lambda),
+    mainAnalysis.Params_ReceiverShiftRight(?lambda, ?implMethod, 1, 0),
+    mainAnalysis.LambdaObject(?invokedynamic, ?lambda, _, _, ?implMethod, _),
+    ActualParam(0, ?invokedynamic, ?captured),
+    ThisVar(?implMethod, ?this),
+    TaintedVarPointsTo(_, ?ctx, ?captured).
 
 #endif // DISABLE_POINTS_TO

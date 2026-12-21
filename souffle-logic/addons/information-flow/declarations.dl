@@ -317,7 +317,48 @@
 .decl TaintedVarPointsTo(?value:Value, ?ctx:mainAnalysis.configuration.Context, ?var:Var)
 .decl VarIsTaintedFromValueIndex(?ctx:mainAnalysis.configuration.Context, ?base:Var, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
 
+// The taint hops: a tainted value moved from variable ?from (in ?fromCtx) to
+// variable ?to (in ?toCtx) in one step -- an assignment, a cast, an argument
+// into a formal, a return into the caller's result, a receiver into `this`, a
+// field or array store followed by the load that reads it, a static field, a
+// transfer summary, a re-mint, a deep-taint load. Output: the var-to-var graph
+// along which every finding's value travelled from its source to its sink.
+// TaintObjTransferOfSource restricts a hop to the sources whose values sit at
+// both ends, so that a finding's path can be followed for its own source.
 .decl TaintObjTransfer(fromCtx:mainAnalysis.configuration.Context, from:Var, toCtx:mainAnalysis.configuration.Context, to:Var)
+.decl TaintObjTransferOfSource(?source:symbol, ?fromCtx:mainAnalysis.configuration.Context, ?from:Var, ?toCtx:mainAnalysis.configuration.Context, ?to:Var)
+
+// Re-minting. A taint stand-in carries its source id and ONE type; when a
+// tainted value is converted -- the result of a String method on a tainted
+// receiver, an element loaded from a tainted array, a cast, a string
+// concatenation -- the generic rules in rules.dl MINT a fresh stand-in in the
+// result's type with the same source id (ValueIdMacro). Where that happens
+// matters. A variable inside a platform (JDK) method is shared by every caller
+// of the method, so a stand-in re-minted there -- in String.replace's return
+// variable, inside Pattern or Formatter -- comes back out to all of them, and
+// the taint of one caller is reported at the sinks of every other; and every
+// JDK-internal hop mints one more value per type, each spreading on its own.
+// The explicit transfer summaries (common-transfer-methods.dl) have no such
+// problem: they place their stand-ins in the caller's own variables.
+//
+// TaintRemintMethod: the methods at whose sites the generic re-mint rules (and
+// the transfer summaries declared on the String-factory types) fire: every
+// method outside the platform artifacts (the JDK, android.jar: the artifacts in
+// Platform-Artifact.facts), i.e. the application and the libraries it ships
+// with, whose string handling the user cannot summarize any more than the
+// application's own. Taint still CROSSES the platform, as a stand-in carried by
+// ordinary points-to through parameters, returns, fields and collections, and
+// the JDK's own builders are summarized at the call site
+// (common-transfer-methods.dl); it is only not re-created inside the platform.
+// (To measure the old behaviour, widen the relation from --extra-logic:
+// `TaintRemintMethod(?m) :- isMethod(?m).`)
+.decl PlatformClass(?class:ReferenceType)
+.decl PlatformMethod(?method:Method)
+.decl TaintRemintMethod(?method:Method)
+// The transfer summaries declared on a String-factory type (String,
+// StringBuilder, StringBuffer: toCharArray(), intern(), charAt(), ...): their
+// sites follow TaintRemintMethod too (core.dl, TaintTransferSite).
+.decl StringFactoryTransferMethod(?method:Method)
 
 #endif // DISABLE_POINTS_TO
 

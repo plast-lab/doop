@@ -56,10 +56,29 @@ TaintTransferMethod(?m) :- TaintTransferBaseToReturn(?m).
 TaintTransferMethod(?m) :- TaintTransferActualParamToBase(_, ?m).
 TaintTransferMethod(?m) :- TaintTransferActualParamElementsToBase(_, ?m).
 
+#ifdef DISABLE_POINTS_TO
 TaintTransferSite(?ctx, ?invocation, ?method) :-
   TaintTransferMethod(?method),
   !TaintTransferAppOnly(?method),
   MethodInvocationInContext(?ctx, ?invocation, ?method).
+#else
+// An unflagged transfer fires at every reachable call site, except that the
+// summaries declared on the String-factory types (toCharArray(), intern(),
+// charAt(), ...) follow TaintRemintMethod: at a platform-internal site they
+// would re-mint into a variable shared by every caller (declarations.dl,
+// "Re-minting").
+TaintTransferSite(?ctx, ?invocation, ?method) :-
+  TaintTransferMethod(?method),
+  !TaintTransferAppOnly(?method),
+  !StringFactoryTransferMethod(?method),
+  MethodInvocationInContext(?ctx, ?invocation, ?method).
+TaintTransferSite(?ctx, ?invocation, ?method) :-
+  StringFactoryTransferMethod(?method),
+  !TaintTransferAppOnly(?method),
+  MethodInvocationInContext(?ctx, ?invocation, ?method),
+  Instruction_Method(?invocation, ?inMethod),
+  TaintRemintMethod(?inMethod).
+#endif // DISABLE_POINTS_TO
 TaintTransferSite(?ctx, ?invocation, ?method) :-
   TaintTransferMethod(?method),
   TaintTransferAppOnly(?method),

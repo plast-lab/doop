@@ -162,4 +162,117 @@ TaintTransferAppOnly("<java.lang.StringBuilder: void <init>(java.lang.CharSequen
 TaintTransferAppOnly("<java.lang.StringBuffer: void <init>(java.lang.String)>").
 TaintTransferAppOnly("<java.lang.StringBuffer: void <init>(java.lang.CharSequence)>").
 
+// Conversions between primitives, their boxes and strings. Each builds a NEW
+// value inside the platform -- Integer.valueOf stores the int in a fresh Integer,
+// parseInt computes the int by arithmetic the arithmetic mark does not see
+// outside the application, Integer.toString writes digits into a fresh String --
+// so without a summary the taint ends at the call. Argument -> result; these
+// fire at application sites by construction. The primitive-valued ones carry
+// taint under --enable-model-primitives (and for a primitive stand-in minted by
+// a transfer, e.g. charAt). Unboxing and the boxes' toString() are
+// receiver -> result, application sites only like the String entries above.
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String valueOf(boolean)>").
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String valueOf(char)>").
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String valueOf(int)>").
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String valueOf(long)>").
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String valueOf(float)>").
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String valueOf(double)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.String toString(int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.String toString(int,int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.String toHexString(int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.String toOctalString(int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.String toBinaryString(int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.Integer valueOf(int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.Integer valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: java.lang.Integer valueOf(java.lang.String,int)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: int parseInt(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Integer: int parseInt(java.lang.String,int)>").
+TaintTransferActualParamToReturn("<java.lang.Long: java.lang.String toString(long)>").
+TaintTransferActualParamToReturn("<java.lang.Long: java.lang.String toString(long,int)>").
+TaintTransferActualParamToReturn("<java.lang.Long: java.lang.String toHexString(long)>").
+TaintTransferActualParamToReturn("<java.lang.Long: java.lang.Long valueOf(long)>").
+TaintTransferActualParamToReturn("<java.lang.Long: java.lang.Long valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Long: long parseLong(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Short: java.lang.String toString(short)>").
+TaintTransferActualParamToReturn("<java.lang.Short: java.lang.Short valueOf(short)>").
+TaintTransferActualParamToReturn("<java.lang.Short: java.lang.Short valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Short: short parseShort(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Byte: java.lang.String toString(byte)>").
+TaintTransferActualParamToReturn("<java.lang.Byte: java.lang.Byte valueOf(byte)>").
+TaintTransferActualParamToReturn("<java.lang.Byte: java.lang.Byte valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Byte: byte parseByte(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Double: java.lang.String toString(double)>").
+TaintTransferActualParamToReturn("<java.lang.Double: java.lang.Double valueOf(double)>").
+TaintTransferActualParamToReturn("<java.lang.Double: java.lang.Double valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Double: double parseDouble(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Float: java.lang.String toString(float)>").
+TaintTransferActualParamToReturn("<java.lang.Float: java.lang.Float valueOf(float)>").
+TaintTransferActualParamToReturn("<java.lang.Float: java.lang.Float valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Float: float parseFloat(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Boolean: java.lang.String toString(boolean)>").
+TaintTransferActualParamToReturn("<java.lang.Boolean: java.lang.Boolean valueOf(boolean)>").
+TaintTransferActualParamToReturn("<java.lang.Boolean: java.lang.Boolean valueOf(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Boolean: boolean parseBoolean(java.lang.String)>").
+TaintTransferActualParamToReturn("<java.lang.Character: java.lang.String toString(char)>").
+TaintTransferActualParamToReturn("<java.lang.Character: java.lang.Character valueOf(char)>").
+TaintTransferBaseToReturn("<java.lang.Integer: int intValue()>").
+TaintTransferBaseToReturn("<java.lang.Integer: long longValue()>").
+TaintTransferBaseToReturn("<java.lang.Integer: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Long: long longValue()>").
+TaintTransferBaseToReturn("<java.lang.Long: int intValue()>").
+TaintTransferBaseToReturn("<java.lang.Long: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Short: short shortValue()>").
+TaintTransferBaseToReturn("<java.lang.Short: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Byte: byte byteValue()>").
+TaintTransferBaseToReturn("<java.lang.Byte: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Double: double doubleValue()>").
+TaintTransferBaseToReturn("<java.lang.Double: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Float: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Boolean: boolean booleanValue()>").
+TaintTransferBaseToReturn("<java.lang.Boolean: java.lang.String toString()>").
+TaintTransferBaseToReturn("<java.lang.Character: char charValue()>").
+TaintTransferBaseToReturn("<java.lang.Character: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Integer: int intValue()>").
+TaintTransferAppOnly("<java.lang.Integer: long longValue()>").
+TaintTransferAppOnly("<java.lang.Integer: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Long: long longValue()>").
+TaintTransferAppOnly("<java.lang.Long: int intValue()>").
+TaintTransferAppOnly("<java.lang.Long: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Short: short shortValue()>").
+TaintTransferAppOnly("<java.lang.Short: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Byte: byte byteValue()>").
+TaintTransferAppOnly("<java.lang.Byte: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Double: double doubleValue()>").
+TaintTransferAppOnly("<java.lang.Double: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Float: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Boolean: boolean booleanValue()>").
+TaintTransferAppOnly("<java.lang.Boolean: java.lang.String toString()>").
+TaintTransferAppOnly("<java.lang.Character: char charValue()>").
+TaintTransferAppOnly("<java.lang.Character: java.lang.String toString()>").
+
+// The JDK's other string builders: a NEW String (or joiner) whose contents come
+// from the argument, built inside the platform. Arrays.toString(Object[]) and
+// MessageFormat.format(String, Object[]) also take a tainted ELEMENT of the
+// array (the varargs); String.join(CharSequence, Iterable) sees a tainted
+// delimiter or iterable only -- an element inside a collection is not an
+// element of an actual (no ActualParamElements transfer for Iterable), and the
+// JDK body builds the result in a StringJoiner. StringJoiner.add returns the
+// joiner, so a chained add(..).add(..) is argument -> result as well as
+// argument -> receiver; application sites only (String.join itself uses
+// StringJoiner inside the platform).
+TaintTransferActualParamToReturn("<java.util.Arrays: java.lang.String toString(java.lang.Object[])>").
+TaintTransferActualParamElementsToReturn(0, "<java.util.Arrays: java.lang.String toString(java.lang.Object[])>").
+TaintTransferActualParamToReturn("<java.util.Arrays: java.lang.String toString(char[])>").
+TaintTransferActualParamToReturn("<java.util.Arrays: java.lang.String toString(byte[])>").
+TaintTransferActualParamToReturn("<java.util.Arrays: java.lang.String toString(int[])>").
+TaintTransferActualParamToReturn("<java.util.Arrays: java.lang.String toString(long[])>").
+TaintTransferActualParamToReturn("<java.text.MessageFormat: java.lang.String format(java.lang.String,java.lang.Object[])>").
+TaintTransferActualParamElementsToReturn(1, "<java.text.MessageFormat: java.lang.String format(java.lang.String,java.lang.Object[])>").
+TaintTransferActualParamToReturn("<java.lang.String: java.lang.String join(java.lang.CharSequence,java.lang.Iterable)>").
+TaintTransferActualParamToBase(0, "<java.util.StringJoiner: java.util.StringJoiner add(java.lang.CharSequence)>").
+TaintTransferActualParamToReturn("<java.util.StringJoiner: java.util.StringJoiner add(java.lang.CharSequence)>").
+TaintTransferBaseToReturn("<java.util.StringJoiner: java.lang.String toString()>").
+TaintTransferAppOnly("<java.util.StringJoiner: java.util.StringJoiner add(java.lang.CharSequence)>").
+TaintTransferAppOnly("<java.util.StringJoiner: java.lang.String toString()>").
+
 // TODO: System.arrayCopy
