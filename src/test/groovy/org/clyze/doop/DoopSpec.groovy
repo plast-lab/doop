@@ -18,7 +18,7 @@ abstract class DoopSpec extends Specification {
                              "-a", analysisName,
                              "--id", analysisId,
                              "-Ldebug"] + extraArgs
-        if (!extraArgs.contains("stats"))
+        if (!extraArgs.contains("--stats"))
             args.addAll(['--stats', 'default'])
         Main.main2(args as String[])
         return Main.analysis

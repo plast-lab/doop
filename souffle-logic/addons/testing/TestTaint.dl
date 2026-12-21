@@ -1,0 +1,222 @@
+// ============================================================================
+// Checks for the taint test suite, tests/145-taint: the classes
+// taint.bench.tests.T01Basic ... T17Builders, one feature group each, one test
+// per public static no-argument method. The method name ends in the outcome
+// the analysis is expected to have on it:
+//
+//   _leak  a flow it must report                      TP; FN fails the test
+//   _safe  no flow; it must report nothing            TN; FP fails the test
+//   _miss  a flow it is known to miss                 FN; TP is a change
+//   _fp    a report it is known to make, wrongly      FP; TN is a change
+//
+// A finding counts for a test when its sink site lies in the test and its
+// source in the same test or in no test (a fixture such as Src, or a
+// positional source), or when the sink lies in no test (inside a fixture or in
+// library code) and the source in the test. A lambda body lambda$T$N and a
+// helper T__name belong to test T. A finding whose source and sink lie in
+// DIFFERENT tests is heap pollution between tests: it is counted
+// (TaintBench_CrossTest), never a detection. A *_pollution_fp test has no
+// source of its own and is "detected" by any finding at its sink.
+//
+// Loaded via --extra-logic on top of --information-flow minimal, with the spec
+// tests/145-taint/taint-spec.tsv (label "bench") through --taint-spec and the
+// application regex taint.bench.** (taint.lib.Lib is library code). The Groovy
+// spec (TestTaint) asserts the FAIL relations empty and TaintBench_Changed
+// equal to the configuration's list: the imprecisions that 2-object
+// sensitivity removes, the miss that a context-insensitive heap hides.
+// ============================================================================
+
+// ---- the tests ----------------------------------------------------------------
+
+.decl TaintBench_TestClass(?class:ReferenceType)
+TaintBench_TestClass(?class) :-
+  isClassType(?class),
+  match("taint[.]bench[.]tests[.]T[0-9][0-9][A-Za-z0-9_]*", ?class).
+
+.decl TaintBench_TestClassMethod(?method:Method)
+TaintBench_TestClassMethod(?method) :-
+  Method_DeclaringType(?method, ?class),
+  TaintBench_TestClass(?class).
+
+.decl TaintBench_Test(?test:Method)
+TaintBench_Test(?test) :-
+  TaintBench_TestClassMethod(?test),
+  Method_Modifier("public", ?test),
+  Method_Modifier("static", ?test),
+  match(".*[(][)]>", ?test),
+  Method_SimpleName(?test, ?name),
+  ?name != "run".
+
+// leak / miss: the flow exists; safe / fp: it does not.
+.decl TaintBench_Truth(?test:Method, ?suffix:symbol)
+TaintBench_Truth(?test, ?suffix) :-
+  TaintBench_Test(?test),
+  Method_SimpleName(?test, ?name),
+  (?suffix = "leak" ; ?suffix = "miss" ; ?suffix = "safe" ; ?suffix = "fp"),
+  match(cat(".*_", ?suffix), ?name).
+
+.decl TaintBench_FAIL_NoSuffix(?test:Method)
+.output TaintBench_FAIL_NoSuffix
+TaintBench_FAIL_NoSuffix(?test) :-
+  TaintBench_Test(?test),
+  !TaintBench_Truth(?test, _).
+
+// The test a method of a test class belongs to: itself, or for a lambda body
+// lambda$T$N or a helper T__name in the same class, T.
+.decl TaintBench_Owner(?method:Method, ?test:Method)
+TaintBench_Owner(?test, ?test) :-
+  TaintBench_Test(?test).
+TaintBench_Owner(?method, ?test) :-
+  TaintBench_TestClassMethod(?method),
+  Method_DeclaringType(?method, ?class),
+  TaintBench_Test(?test),
+  Method_DeclaringType(?test, ?class),
+  Method_SimpleName(?method, ?name),
+  Method_SimpleName(?test, ?testName),
+  ( match(cat("lambda[$]", ?testName, "[$][0-9]+"), ?name)
+  ; match(cat(?testName, "__[A-Za-z0-9_]+"), ?name) ).
+
+// ---- the findings ---------------------------------------------------------------
+
+.decl TaintBench_Finding(?site:Instruction, ?source:symbol)
+TaintBench_Finding(?site, ?source) :-
+  LeakingTaintedInformation("bench", _, _, ?site, ?source).
+
+// The enclosing method of a source id. The id is the source invocation, an id
+// derived from it (<invocation>/base, <invocation>/actual0) or a variable
+// (<method>/@parameter0): in every form the method signature is its prefix.
+// Only the methods of the test classes matter.
+.decl TaintBench_SourceMethod(?source:symbol, ?method:Method)
+TaintBench_SourceMethod(?source, ?method) :-
+  TaintBench_Finding(_, ?source),
+  TaintBench_TestClassMethod(?method),
+  substr(?source, 0, strlen(?method) + 1) = cat(?method, "/").
+
+.decl TaintBench_SinkTest(?site:Instruction, ?source:symbol, ?test:Method)
+TaintBench_SinkTest(?site, ?source, ?test) :-
+  TaintBench_Finding(?site, ?source),
+  Instruction_Method(?site, ?method),
+  TaintBench_Owner(?method, ?test).
+
+.decl TaintBench_SourceTest(?site:Instruction, ?source:symbol, ?test:Method)
+TaintBench_SourceTest(?site, ?source, ?test) :-
+  TaintBench_Finding(?site, ?source),
+  TaintBench_SourceMethod(?source, ?method),
+  TaintBench_Owner(?method, ?test).
+
+.decl TaintBench_Detected(?test:Method)
+// sink in the test, source in it or in no test
+TaintBench_Detected(?test) :-
+  TaintBench_SinkTest(?site, ?source, ?test),
+  !TaintBench_SourceTest(?site, ?source, _).
+TaintBench_Detected(?test) :-
+  TaintBench_SinkTest(?site, ?source, ?test),
+  TaintBench_SourceTest(?site, ?source, ?test).
+// sink in no test (a fixture, library code), source in the test
+TaintBench_Detected(?test) :-
+  TaintBench_SourceTest(?site, ?source, ?test),
+  !TaintBench_SinkTest(?site, ?source, _).
+// a pollution probe: any finding at its sink
+TaintBench_Detected(?test) :-
+  TaintBench_SinkTest(_, _, ?test),
+  Method_SimpleName(?test, ?name),
+  match(".*_pollution_fp", ?name).
+
+// Heap pollution between tests: the source of one test at the sink of another.
+.decl TaintBench_CrossTest(?sourceTest:Method, ?sinkTest:Method, ?site:Instruction, ?source:symbol)
+.output TaintBench_CrossTest
+TaintBench_CrossTest(?sourceTest, ?sinkTest, ?site, ?source) :-
+  TaintBench_SourceTest(?site, ?source, ?sourceTest),
+  TaintBench_SinkTest(?site, ?source, ?sinkTest),
+  ?sourceTest != ?sinkTest.
+
+.decl TaintBench_PollutedTest(?test:Method)
+TaintBench_PollutedTest(?test) :-
+  TaintBench_CrossTest(_, ?test, _, _).
+
+// Findings of the information-flow profile's own sources (label "default"), at
+// a test's sink: not the benchmark's, listed for the record.
+.decl TaintBench_ProfileFinding(?test:Method, ?source:symbol)
+.output TaintBench_ProfileFinding
+TaintBench_ProfileFinding(?test, ?source) :-
+  LeakingTaintedInformation(?label, _, _, ?site, ?source),
+  ?label != "bench",
+  Instruction_Method(?site, ?method),
+  TaintBench_Owner(?method, ?test).
+
+// ---- outcomes -------------------------------------------------------------------
+
+.decl TaintBench_Outcome(?test:Method, ?outcome:symbol)
+.output TaintBench_Outcome
+TaintBench_Outcome(?test, "TP") :-
+  (TaintBench_Truth(?test, "leak") ; TaintBench_Truth(?test, "miss")),
+  TaintBench_Detected(?test).
+TaintBench_Outcome(?test, "FN") :-
+  (TaintBench_Truth(?test, "leak") ; TaintBench_Truth(?test, "miss")),
+  !TaintBench_Detected(?test).
+TaintBench_Outcome(?test, "FP") :-
+  (TaintBench_Truth(?test, "safe") ; TaintBench_Truth(?test, "fp")),
+  TaintBench_Detected(?test).
+TaintBench_Outcome(?test, "TN") :-
+  (TaintBench_Truth(?test, "safe") ; TaintBench_Truth(?test, "fp")),
+  !TaintBench_Detected(?test).
+
+// A flow the analysis must report, missed.
+.decl TaintBench_FAIL_LeakMissed(?test:Method)
+.output TaintBench_FAIL_LeakMissed
+TaintBench_FAIL_LeakMissed(?test) :-
+  TaintBench_Truth(?test, "leak"),
+  TaintBench_Outcome(?test, "FN").
+
+// A test without a flow, reported.
+.decl TaintBench_FAIL_SafeReported(?test:Method)
+.output TaintBench_FAIL_SafeReported
+TaintBench_FAIL_SafeReported(?test) :-
+  TaintBench_Truth(?test, "safe"),
+  TaintBench_Outcome(?test, "FP").
+
+// A known imprecision the configuration does not have: a _miss detected, a
+// _fp not reported. Not a failure by itself; the Groovy spec checks the set
+// against the configuration's list.
+.decl TaintBench_Changed(?test:Method, ?outcome:symbol)
+.output TaintBench_Changed
+TaintBench_Changed(?test, "TP") :-
+  TaintBench_Truth(?test, "miss"),
+  TaintBench_Outcome(?test, "TP").
+TaintBench_Changed(?test, "TN") :-
+  TaintBench_Truth(?test, "fp"),
+  TaintBench_Outcome(?test, "TN").
+
+// ---- sanity ----------------------------------------------------------------------
+
+// The spec must match this program: an entry the diagnostics report for one of
+// its ids is a typo in the spec.
+.decl TaintBench_FAIL_Spec(?kind:symbol, ?id:symbol)
+.output TaintBench_FAIL_Spec
+TaintBench_FAIL_Spec(?kind, ?id) :-
+  (TaintSpecUnmatched(?kind, ?id) ; TaintSpecInert(?kind, ?id)),
+  match(".*taint[.]bench.*", ?id).
+
+// Tests whose own code holds no reachable sink: dead_code_safe by design, and
+// the tests whose sink is inside a fixture or library code, or matched through
+// no call site at all. Listed, not failed.
+.decl TaintBench_SinkInTest(?test:Method)
+TaintBench_SinkInTest(?test) :-
+  TaintSinkVar("bench", ?site, _, _),
+  Instruction_Method(?site, ?method),
+  TaintBench_Owner(?method, ?test).
+.decl TaintBench_NoSinkInTest(?test:Method)
+.output TaintBench_NoSinkInTest
+TaintBench_NoSinkInTest(?test) :-
+  TaintBench_Test(?test),
+  !TaintBench_SinkInTest(?test).
+
+// The numbers of the run, for the log.
+.decl TaintBench_Count(?what:symbol, ?n:number)
+.output TaintBench_Count
+TaintBench_Count("tests", ?n) :- ?n = count : { TaintBench_Test(_) }.
+TaintBench_Count(?outcome, ?n) :-
+  (?outcome = "TP" ; ?outcome = "FN" ; ?outcome = "FP" ; ?outcome = "TN"),
+  ?n = count : { TaintBench_Outcome(_, ?outcome) }.
+TaintBench_Count("cross-test findings", ?n) :- ?n = count : { TaintBench_CrossTest(_, _, _, _) }.
+TaintBench_Count("polluted tests", ?n) :- ?n = count : { TaintBench_PollutedTest(_) }.

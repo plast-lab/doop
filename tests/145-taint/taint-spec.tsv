@@ -1,0 +1,59 @@
+# Taint specification of the taint test suite (tests/145-taint; --taint-spec). Tab-separated: <kind> <label> [<index>] <id|regex>.
+# Label "bench" keeps the suite apart from the minimal profile's own entries (label "default").
+
+# ---- return sources ----
+TaintSourceReturn	bench	<taint.bench.Src: java.lang.String str()>
+TaintSourceReturn	bench	<taint.bench.Src: int num()>
+TaintSourceReturn	bench	<taint.bench.Src: java.lang.Object obj()>
+TaintSourceReturn	bench	<taint.bench.Src: taint.bench.Secret secret()>
+TaintSourceReturn	bench	<taint.bench.Src: java.lang.String[] strs()>
+TaintSourceReturn	bench	<taint.bench.Src: java.io.ObjectInputStream ois()>
+TaintSourceReturn	bench	<taint.bench.Src: java.lang.String istr()>
+TaintSourceReturn	bench	<taint.bench.Src: java.lang.String libStr()>
+TaintSourceAppOnly	<taint.bench.Src: java.lang.String libStr()>
+# dispatch fixtures (Readers.java): concrete, interface (override expansion), regex, base class
+TaintSourceReturn	bench	<taint.bench.Readers$NetReader: java.lang.String read()>
+TaintSourceReturn	bench	<taint.bench.Readers$Reader2: java.lang.String read()>
+TaintSourceReturn	bench	<taint.bench.Readers\$Reader3: java.lang.String read\(\)>
+TaintSourceReturn	bench	<taint.bench.Readers$Base: java.lang.String read()>
+
+# ---- positional sources (T14SpecKinds) ----
+TaintSourceFormalParam	bench	0	<taint.bench.tests.T14SpecKinds: java.lang.String formal_param_source_leak__entry(java.lang.String)>
+TaintSourceFormalParam	bench	1	<taint.bench.tests.T14SpecKinds: java.lang.String formal_param_source_other_index_safe__entry2(java.lang.String,java.lang.String)>
+TaintSourceFormalParam	bench	0	<taint.bench.tests.T14SpecKinds: int formal_param_source_primitive_miss__entryInt(int)>
+TaintSourceActualParam	bench	0	<taint.bench.Src: void fill(byte[])>
+TaintSourceBase	bench	<taint.bench.Src$Conn: void <init>()>
+TaintSourceBase	bench	<taint.bench.Src$Loader: void load()>
+TaintSourceThis	bench	<taint.bench.Src$Req: taint.bench.Src$Req self()>
+TaintSourceField	bench	<taint.bench.Src$Config: java.lang.String secret>
+TaintSourceField	bench	<taint.bench.Src$Config: java.lang.String name>
+TaintSourceType	bench	taint.bench.Src$Token
+
+# ---- sinks ----
+TaintSinkActualParam	bench	0	<taint.bench.Sink: void sink(java.lang.String)>
+TaintSinkActualParam	bench	0	<taint.bench.Sink: void sinkObj(java.lang.Object)>
+TaintSinkActualParam	bench	0	<taint.bench.Sink: void sinkInt(int)>
+TaintSinkActualParam	bench	0	<taint.bench.Sink: void sinkChars(char[])>
+TaintSinkActualParam	bench	0	<taint.bench.Sink: void sinkBytes(byte[])>
+TaintSinkActualParam	bench	1	<taint.bench.Sink: void sinkArg1(java.lang.String,java.lang.String)>
+TaintSinkActualParam	bench	0	<taint.bench.Sink: void libSink(java.lang.String)>
+TaintSinkAppOnly	<taint.bench.Sink: void libSink(java.lang.String)>
+TaintSinkAnyActualParam	bench	<taint.bench.Sink: void log(java.lang.String,java.lang.String)>
+# receiver sink
+TaintSinkBase	bench	<taint.bench.Secret: void leak()>
+# dispatch fixtures: concrete, abstract (override expansion)
+TaintSinkActualParam	bench	0	<taint.bench.Readers$ConsoleOut: void write(java.lang.String)>
+TaintSinkActualParam	bench	0	<taint.bench.Readers$AbstractOut: void write(java.lang.String)>
+# body-position sinks (T14SpecKinds)
+TaintSinkReturn	bench	<taint.bench.tests.T14SpecKinds: java.lang.String return_sink_leak()>
+TaintSinkReturn	bench	<taint.bench.tests.T14SpecKinds: java.lang.String return_sink_safe()>
+TaintSinkField	bench	<taint.bench.Sink$Sess: java.lang.String last>
+TaintSinkField	bench	<taint.bench.Sink$Sess: java.lang.String lastInst>
+
+# ---- sanitizers (San.fakeClean is deliberately NOT registered) ----
+TaintSanitizer	<taint.bench.San: java.lang.String clean(java.lang.String)>
+TaintSanitizer	<taint.bench.San: java.lang.String identity(java.lang.String)>
+TaintSanitizer	<taint.bench.San: java.lang.String cleanStore(java.lang.String)>
+TaintSanitizer	<taint.bench.San: taint.bench.Box cleanBox(taint.bench.Box)>
+TaintSanitizer	<taint.bench.San: java.lang.String cleanAndLog(java.lang.String)>
+TaintSanitizer	<taint.bench.San: taint.bench.Secret identitySecret(taint.bench.Secret)>
