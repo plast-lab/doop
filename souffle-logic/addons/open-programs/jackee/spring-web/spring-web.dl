@@ -278,6 +278,28 @@ SpringWeb_AdviceMethod(?method, ?run) :-
 
 EntryPoint("spring-web", ?run) :- SpringWeb_AdviceMethod(_, ?run).
 
+// Spring: ExceptionHandlerExceptionResolver hands an @ExceptionHandler method's result to the
+// same return value handlers as a handler method's: with @ResponseBody (on the method, or on its
+// class: @RestController, @RestControllerAdvice) or as a returned HttpEntity (ResponseEntity),
+// the message converter (Jackson) writes it and runs its getters. Without this, shopizer's
+// RestErrorHandler ErrorEntity getters were reached only by context-insensitive merging.
+.decl SpringWeb_ExceptionHandlerBody(?run:Method)
+
+SpringWeb_ExceptionHandlerBody(?run) :-
+  SpringWeb_AdviceMethod(?method, ?run),
+  MethodCarries(?method, "org.springframework.web.bind.annotation.ExceptionHandler"),
+  SpringWeb_Annotation("response-body", ?ann),
+  ( MethodCarries(?run, ?ann)
+  ; MethodCarries(?method, ?ann)
+  ; Method_DeclaringType(?method, ?class), TypeCarries(?class, ?ann)
+  ; Method_ReturnType(?run, ?type), basic.SubtypeOf(?type, "org.springframework.http.HttpEntity") ).
+
+SerializedResult("spring-web", ?run) :- SpringWeb_ExceptionHandlerBody(?run).
+
+BoundDeclaredType("spring-web", ?declared, "write") :-
+  SpringWeb_ExceptionHandlerBody(?run),
+  ( Method_SignatureReturn(?run, ?declared) ; Method_ReturnType(?run, ?declared) ).
+
 
 // Spring: web callbacks on managed targets. An interceptor, argument resolver, return value
 // handler or body advice that a WebMvcConfigurer makes with `new` and registers in code is the

@@ -835,6 +835,34 @@ VarPointsTo(?lh, ?lambda, ?callerCtx, ?ret) :-
     !isImmutableContext(?callerCtx), ?lh = ?callerCtx ).
 #endif
 
+#if !defined(DISABLE_POINTS_TO) && defined(ALT_LAMBDA_CASTS)
+// A lambda made by altMetafactory has more types than its functional interface: Serializable
+// (FLAG_SERIALIZABLE, which is what javac uses altMetafactory for: "(I & Serializable) () -> ...")
+// and the marker interfaces of FLAG_MARKERS, the bootstrap arguments that are class constants.
+// Its mock value's type is the functional interface only, so a cast to one of the others dropped
+// it: Comparator.comparing(f) returns "(Comparator<T> & Serializable) (c1, c2) -> ...", compiled
+// to checkcast Serializable then checkcast Comparator, and no Comparator.comparing* comparator
+// ever reached its caller (the lambdas the key extractors are never ran). Serializable is
+// assumed for every altMetafactory lambda (one made only for markers or bridges is not, and a
+// cast to Serializable would fail at run time: an over-approximation of a failing cast).
+.decl AltLambdaType(?lambda:Lambda, ?type:Type)
+AltLambdaType(?lambda, "java.io.Serializable") :-
+  LambdaObject(?invokedynamic, ?lambda, _, _, _, _),
+  DynamicMethodInvocation_Bootstrap(?invokedynamic, LAMBDA_ALTMETAFACTORY).
+AltLambdaType(?lambda, ?marker) :-
+  LambdaObject(?invokedynamic, ?lambda, _, _, _, ?ctx),
+  DynamicMethodInvocation_Bootstrap(?invokedynamic, LAMBDA_ALTMETAFACTORY),
+  BootstrapParam(_, ?invokedynamic, ?param),
+  VarPointsTo(_, ?classValue, ?ctx, ?param),
+  ClassHeap_InstanceType(?classValue, ?marker).
+
+BOUND_VAR_POINTS_TO(?hctx, ?lambda, ?ctx, ?to) :-
+  OptAssignCast(?type, ?to, ?from),
+  VarPointsTo(?hctx, ?lambda, ?ctx, ?from),
+  AltLambdaType(?lambda, ?lambdaType),
+  basic.SupertypeOf(?type, ?lambdaType).
+#endif
+
 /** Phase 2: Capture (invoke CallSite, return functional object) **/
 
 // Capture values of the enclosing environment.

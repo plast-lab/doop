@@ -85,3 +85,46 @@ BoundDeclaredType("jackson", ?declared, "write") :-
   Jackson_Accessor(_, "write", ?run),
   Method_Arity(?run, 0),
   ( Method_SignatureReturn(?run, ?declared) ; Method_ReturnType(?run, ?declared) ).
+
+// --------------------------------------------------------------------------
+// The program's own ObjectMapper reads: readValue(src, X.class), convertValue(v, X.class),
+// treeToValue(node, X.class) on a stored or computed JSON value (shopizer reads its custom
+// shipping configuration with mapper.readValue(value, CustomShippingQuotesConfiguration.class)).
+// Jackson's BeanDeserializer creates the X and fills it through its setters, as for a body: X is
+// bound for reading, and the call returns the binder's object of X (the mock whose setters the
+// binding runs). Collection-typed properties get the core's collection mock, whose elements are
+// specialised at the program's downcast (mocking-collections.dl).
+// The class is the class literal passed at the call, followed through local assignments in the
+// calling method (not through points-to: entry points cannot depend on points-to here).
+// Known limits: TypeReference and JavaType arguments, ObjectReader (readerFor(X.class)).
+// --------------------------------------------------------------------------
+.decl _Jackson_ClassLiteralVar(?var:Var, ?class:Type)
+_Jackson_ClassLiteralVar(?var, ?class) :-
+  ContainerPresent("jackson"),
+  AssignHeapAllocation(?heap, ?var, ?m), ApplicationMethod(?m),
+  ClassHeap_InstanceType(?heap, ?class).
+_Jackson_ClassLiteralVar(?to, ?class) :-
+  _Jackson_ClassLiteralVar(?from, ?class),
+  ( AssignLocal(?from, ?to, _) ; AssignCast(_, ?from, ?to, _) ).
+
+.decl Jackson_ReadCall(?invo:MethodInvocation, ?caller:Method, ?class:ClassType)
+Jackson_ReadCall(?invo, ?caller, ?class) :-
+  MethodInvocation_Method(?invo, ?sig),
+  Method_DeclaringType(?sig, "com.fasterxml.jackson.databind.ObjectMapper"),
+  Method_SimpleName(?sig, ?name),
+  ( ?name = "readValue" ; ?name = "convertValue" ; ?name = "treeToValue" ),
+  FormalParam(?index, ?sig, ?formal), Var_Type(?formal, "java.lang.Class"),
+  ActualParam(?index, ?invo, ?actual),
+  _Jackson_ClassLiteralVar(?actual, ?type),
+  isClassType(?type), ?class = as(?type, ClassType),
+  Instruction_Method(?invo, ?caller), ApplicationMethod(?caller).
+
+BoundDeclaredType("jackson", ?class, "read") :- Jackson_ReadCall(_, _, ?class).
+
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
+  Jackson_ReadCall(?invo, ?caller, ?class),
+  BoundType("jackson", ?class, "read"),
+  AssignReturnValue(?invo, ?ret),
+  mainAnalysis.ReachableContext(?ctx, ?caller),
+  MockObjectForType(?value, ?class),
+  mainAnalysis.isImmutableHContext(?hctx).
