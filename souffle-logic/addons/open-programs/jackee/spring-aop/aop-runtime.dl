@@ -47,6 +47,10 @@ _E_FieldValue(?h, ?v, ?f, ?h, ?b) :- _Px_Field(?b, ?f, ?v), mainAnalysis.isImmut
 .decl _Px_Element(?array:Value, ?value:Value)
 mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?h, ?a) :- _Px_Element(?a, ?v), mainAnalysis.isImmutableHContext(?h).
 
+// The proxy's own state: its field Proxy.h holds its handler, as Proxy's constructor leaves it
+// (Proxy.getInvocationHandler and Spring's AopProxyUtils read it).
+_Px_Field(?p, "<java.lang.reflect.Proxy: java.lang.reflect.InvocationHandler h>", ?h) :- ConcreteProxy(?p, ?h).
+
 // Handler, advised support, target source.
 _Px_Object(?h, "org.springframework.aop.framework.JdkDynamicAopProxy"),
 _Px_Object(?a, "org.springframework.aop.framework.ProxyFactory"),
@@ -342,3 +346,14 @@ mainAnalysis.VarPointsTo(?hh, ?v, ?ctx, ?ret) :-
   _Px_ProceedSite(?invo, ?i), AssignReturnValue(?invo, ?ret),
   mainAnalysis.CallGraphEdge(?ctx, ?invo, ?cctx, ?m), ReturnVar(?rv, ?m), mainAnalysis.VarPointsTo(?hh, ?v, ?cctx, ?rv),
   _E_ProceedResult(?i, ?v).
+
+// --------------------------------------------------------------------------
+// The calls these rules make, by call site: a call on a proxy enters its handler's invoke
+// (Proxy-Call), a Method.invoke on a Method object made here enters the target method
+// (Method-Invoke). They are not CallGraphEdge (arguments do not bind by position) and are
+// exported so that executed edges of these kinds can be matched by call site.
+// --------------------------------------------------------------------------
+.decl MediatedCallEdge(?invo:MethodInvocation, ?callee:Method, ?kind:symbol)
+MediatedCallEdge(?invo, ?inv, "proxy") :- _Px_ProxyCall(_, ?invo, _, ?h, _), _Px_HandlerInvoke(?h, ?inv).
+MediatedCallEdge(?invo, ?t, "reflective") :- _Px_ReflectiveCall(_, ?invo, ?t, _, _).
+.output MediatedCallEdge
