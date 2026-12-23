@@ -317,16 +317,30 @@
 .decl TaintedVarPointsTo(?value:Value, ?ctx:mainAnalysis.configuration.Context, ?var:Var)
 .decl VarIsTaintedFromValueIndex(?ctx:mainAnalysis.configuration.Context, ?base:Var, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
 
-// The taint hops: a tainted value moved from variable ?from (in ?fromCtx) to
-// variable ?to (in ?toCtx) in one step -- an assignment, a cast, an argument
-// into a formal, a return into the caller's result, a receiver into `this`, a
-// field or array store followed by the load that reads it, a static field, a
-// transfer summary, a re-mint, a deep-taint load. Output: the var-to-var graph
-// along which every finding's value travelled from its source to its sink.
-// TaintObjTransferOfSource restricts a hop to the sources whose values sit at
-// both ends, so that a finding's path can be followed for its own source.
-.decl TaintObjTransfer(fromCtx:mainAnalysis.configuration.Context, from:Var, toCtx:mainAnalysis.configuration.Context, to:Var)
-.decl TaintObjTransferOfSource(?source:symbol, ?fromCtx:mainAnalysis.configuration.Context, ?from:Var, ?toCtx:mainAnalysis.configuration.Context, ?to:Var)
+// The taint hops: one step of one source's taint from variable ?from (in
+// ?fromCtx) to variable ?to (in ?toCtx). Either the same value of ?source sits
+// at both ends (a mirror hop: an assignment, a cast, an argument into a formal,
+// a return into the caller's result, a receiver into `this`, a field or array
+// store followed by the load that reads the same object, a static field) or
+// ?to holds a stand-in minted from the value at ?from (a mint hop: a transfer
+// summary, a re-mint, the cast bridge, a deep-taint load, serialization).
+// TaintHopObject names the heap object a field, array or serialization hop went
+// through; TaintHopRemint names the value a mint hop consumed and the stand-in
+// it produced.
+.decl TaintHop(?source:symbol, ?fromCtx:mainAnalysis.configuration.Context, ?from:Var, ?toCtx:mainAnalysis.configuration.Context, ?to:Var)
+.decl TaintHopObject(?source:symbol, ?fromCtx:mainAnalysis.configuration.Context, ?from:Var, ?toCtx:mainAnalysis.configuration.Context, ?to:Var, ?hctx:mainAnalysis.configuration.HContext, ?object:Value)
+.decl TaintHopRemint(?source:symbol, ?fromCtx:mainAnalysis.configuration.Context, ?from:Var, ?toCtx:mainAnalysis.configuration.Context, ?to:Var, ?fromValue:Value, ?toValue:Value)
+
+// The sink variables each source reached, and the hops of a source that lie on
+// a route to one of its sinks: every finding's path, read backwards from the
+// finding's sink variable within its source's rows.
+//
+// None of these relations is output: Souffle computes a relation only when a
+// rule or an output uses it, so a run that does not ask for the routes pays
+// nothing for them. An --extra-logic file with `.output TaintBreadcrumb` (or
+// `.output TaintHop`, and the two detail relations) writes them.
+.decl TaintLeakEnd(?source:symbol, ?ctx:mainAnalysis.configuration.Context, ?var:Var)
+.decl TaintBreadcrumb(?source:symbol, ?fromCtx:mainAnalysis.configuration.Context, ?from:Var, ?toCtx:mainAnalysis.configuration.Context, ?to:Var)
 
 // Re-minting. A taint stand-in carries its source id and ONE type; when a
 // tainted value is converted -- the result of a String method on a tainted

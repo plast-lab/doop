@@ -13,8 +13,9 @@ import static org.clyze.doop.TestUtils.*
  * versus library scope, JDK builders, precision probes). The method name ends
  * in the expected outcome: _leak must be reported, _safe must not, _miss and
  * _fp are known imprecisions. The checks in addons/testing/TestTaint.dl score
- * the LeakingTaintedInformation findings against the names; the FAIL relations
- * must be empty, and TaintBench_Changed must hold exactly the known
+ * the LeakingTaintedInformation findings against the names and check that
+ * every finding's route (TaintBreadcrumb) starts at its source; the FAIL
+ * relations must be empty, and TaintBench_Changed must hold exactly the known
  * imprecisions that the configuration does not have.
  *
  * Driven with --information-flow minimal, the suite's spec (label "bench")
@@ -84,6 +85,9 @@ class TestTaint extends DoopSpec {
         // Every _leak is reported, no _safe is.
         relationIsEmpty(analysis, "TaintBench_FAIL_LeakMissed")
         relationIsEmpty(analysis, "TaintBench_FAIL_SafeReported")
+        // Every finding's breadcrumb (TaintBreadcrumb) starts where its source
+        // introduces its value: no flow is missing from the hop rules.
+        relationIsEmpty(analysis, "TaintBench_FAIL_RouteOrigin")
     }
 
     // The known imprecisions this configuration does not have: exactly these.

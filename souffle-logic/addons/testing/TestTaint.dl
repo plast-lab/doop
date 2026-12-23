@@ -220,3 +220,58 @@ TaintBench_Count(?outcome, ?n) :-
   ?n = count : { TaintBench_Outcome(_, ?outcome) }.
 TaintBench_Count("cross-test findings", ?n) :- ?n = count : { TaintBench_CrossTest(_, _, _, _) }.
 TaintBench_Count("polluted tests", ?n) :- ?n = count : { TaintBench_PollutedTest(_) }.
+
+// Breadcrumbs. The origins of a source's routes are the variables that hold its
+// value with no hop of the source into them: where a route starts, or a sink
+// variable the source's value is placed in directly. Every origin of a bench
+// source must be where that source introduces its value; an origin anywhere
+// else is a flow the hop rules do not record.
+.decl TaintBench_Origin(?source:symbol, ?ctx:mainAnalysis.configuration.Context, ?var:Var)
+TaintBench_Origin(?source, ?ctx, ?var) :-
+  TaintBench_Finding(_, ?source),
+  TaintBreadcrumb(?source, ?ctx, ?var, _, _),
+  !TaintBreadcrumb(?source, _, _, ?ctx, ?var).
+TaintBench_Origin(?source, ?ctx, ?var) :-
+  TaintBench_Finding(_, ?source),
+  TaintLeakEnd(?source, ?ctx, ?var),
+  !TaintBreadcrumb(?source, _, _, ?ctx, ?var).
+
+// Where a source introduces its value. The source id is an invocation, an id
+// derived from one (<invocation>/base, <invocation>/actual0), a variable
+// (<method>/@parameter0, <method>/@this), a field or a type.
+.decl TaintBench_OriginOk(?source:symbol, ?var:Var)
+// the variable sits in the method the id names ...
+TaintBench_OriginOk(?source, ?var) :-
+  TaintBench_Origin(?source, _, ?var),
+  Var_DeclaringMethod(?var, ?method),
+  substr(?source, 0, strlen(?method) + 1) = cat(?method, "/").
+// ... or in the method a return source invokes (a marked object allocated there) ...
+TaintBench_OriginOk(?source, ?var) :-
+  TaintBench_Origin(?source, _, ?var),
+  Var_DeclaringMethod(?var, ?method),
+  MethodInvocation_Method(?source, ?method).
+// ... or is the base, an actual or the result of a call of the method the id
+// names (the base, this and actual-parameter sources place the value at the caller) ...
+TaintBench_OriginOk(?source, ?var) :-
+  TaintBench_Origin(?source, _, ?var),
+  ( MethodInvocation_Base(?invo, ?var) ; ActualParam(_, ?invo, ?var) ; AssignReturnValue(?invo, ?var) ),
+  MethodInvocation_Method(?invo, ?method),
+  substr(?source, 0, strlen(?method) + 1) = cat(?method, "/").
+// ... or loads the field the id names ...
+TaintBench_OriginOk(?source, ?var) :-
+  TaintBench_Origin(?source, _, ?var),
+  ( LoadInstanceField(_, ?source, ?var, _) ; LoadStaticField(?source, ?var, _) ).
+// ... or has the type the id names.
+TaintBench_OriginOk(?source, ?var) :-
+  TaintBench_Origin(?source, _, ?var),
+  isType(?source),
+  Var_Type(?var, ?type),
+  basic.SubtypeOf(?type, ?source).
+
+.decl TaintBench_FAIL_RouteOrigin(?source:symbol, ?ctx:mainAnalysis.configuration.Context, ?var:Var)
+.output TaintBench_FAIL_RouteOrigin
+TaintBench_FAIL_RouteOrigin(?source, ?ctx, ?var) :-
+  TaintBench_Origin(?source, ?ctx, ?var),
+  !TaintBench_OriginOk(?source, ?var).
+
+TaintBench_Count("breadcrumb hops", ?n) :- ?n = count : { TaintBreadcrumb(_, _, _, _, _) }.

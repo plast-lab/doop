@@ -36,18 +36,25 @@ inside the platform as well, for comparison.
 
 ## Taint hops
 
-Two output relations record the route of every tainted value.
-`TaintObjTransfer(fromCtx, from, toCtx, to)` is one hop: the value moved
-from variable `from` to variable `to` in one step (assignment, cast,
-argument to formal, return to result, receiver to `this`, field or array
-store to the load that reads it, static field, transfer summary, re-mint,
-deep-taint load). `TaintObjTransferOfSource(source, fromCtx, from, toCtx,
-to)` is the same hop restricted to the sources whose values sit at both
-ends, so a finding's path can be followed from its sink back to its own
-source without mixing in other sources that pass through the same
-variables. It is derived but not written out by default (under a
-context-insensitive analysis a shared variable holds many sources, so it
-is tens of times larger than `TaintObjTransfer`); an `--extra-logic`
-file with `.output TaintObjTransferOfSource` enables it.
+`TaintBreadcrumb(source, fromCtx, from, toCtx, to)` records the route of
+every finding: the hops of `source`'s taint that lie on a path to one of
+its sinks. A hop is one step between two context-qualified variables,
+and a finding's path is read from its sink variable backwards within its
+source's rows. The relation is derived from `TaintHop`, one row per hop
+of one source: either the same tainted value sits at both ends (a mirror
+hop, which repeats a flow of the points-to analysis: assignment, cast,
+argument to formal, return to result, receiver to `this`, store to the
+load of the same object, static field) or the target holds a stand-in
+minted from the value at the origin (a mint hop: a transfer summary, a
+re-mint, the cast bridge, a deep-taint load, serialization). Two detail
+relations explain a hop: `TaintHopObject` names the heap object a field,
+array or serialization hop went through, and `TaintHopRemint` names the
+value a mint hop consumed and the stand-in it produced. None of these
+relations is written out by default, and Souffle computes a relation
+only when something uses it, so a run that does not ask for the routes
+does not pay for them. An `--extra-logic` file with
+`.output TaintBreadcrumb` (or `.output TaintHop`, `TaintHopObject`,
+`TaintHopRemint`) writes them; the Test 145 suite derives its route check
+from `TaintBreadcrumb` without writing it.
 
 ## TODO
