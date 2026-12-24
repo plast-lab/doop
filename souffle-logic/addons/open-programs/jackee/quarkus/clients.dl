@@ -36,16 +36,16 @@ _QkC_Method(?t, ?m, "grpc") :-
 // The result class and shape from the declared (generic) return type.
 .decl _QkC_Result(?method:Method, ?result:ClassType, ?shape:symbol)
 _QkC_Result(?m, ?r, "value") :-
-  _QkC_Method(_, ?m, _), Method_ReturnType(?m, ?r), isClassType(?r), !Method_SignatureReturn(?m, _).
+  _QkC_Method(_, ?m, _), Method_ReturnType(?m, ?r), isClassType(?r), !Method_GenericReturnType(?m, _).
 _QkC_Result(?m, ?r, "value") :-
-  _QkC_Method(_, ?m, _), Method_SignatureReturn(?m, ?r), isClassType(?r).
+  _QkC_Method(_, ?m, _), Method_GenericReturnType(?m, ?r), isClassType(?r).
 _QkC_Result(?m, ?r, ?shape) :-
-  _QkC_Method(_, ?m, _), Method_SignatureReturn(?m, ?sr), GenericType(?sr, "io.smallrye.mutiny.Uni"),
+  _QkC_Method(_, ?m, _), Method_GenericReturnType(?m, ?sr), GenericType(?sr, "io.smallrye.mutiny.Uni"),
   GenericType_Argument(?sr, 0, ?a, _),
   ( isClassType(?a), ?r = ?a, ?shape = "uni"
   ; GenericType(?a, "java.util.List"), GenericType_Argument(?a, 0, ?r, _), isClassType(?r), ?shape = "uni-list" ).
 _QkC_Result(?m, ?r, "list") :-
-  _QkC_Method(_, ?m, _), Method_SignatureReturn(?m, ?sr), GenericType(?sr, "java.util.List"),
+  _QkC_Method(_, ?m, _), Method_GenericReturnType(?m, ?sr), GenericType(?sr, "java.util.List"),
   GenericType_Argument(?sr, 0, ?r, _), isClassType(?r).
 
 GeneratedMethodResult("quarkus", ?t, ?m, ?r, ?shape) :-
@@ -55,7 +55,7 @@ GeneratedMethodResult("quarkus", ?t, ?m, ?r, ?shape) :-
 // (the one parameter no JAX-RS annotation binds to another request part) is written.
 BoundDeclaredType("quarkus", ?declared, "read") :-
   _QkC_Method(_, ?m, "rest"),
-  ( Method_SignatureReturn(?m, ?declared) ; Method_ReturnType(?m, ?declared) ).
+  ( Method_GenericReturnType(?m, ?declared) ; Method_ReturnType(?m, ?declared) ).
 
 .decl _QkC_BoundParam(?param:Var)
 _QkC_BoundParam(?p) :-

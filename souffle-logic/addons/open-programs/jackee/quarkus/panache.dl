@@ -51,14 +51,14 @@ _QkP_ApiMethod(?m) :- _QkP_QueryType(?t, _), Method_DeclaringType(?m, ?t).
 
 .decl _QkP_Shape(?method:Method, ?shape:symbol)
 // T findById(id), T firstResult(), T singleResult(): the entity type variable
-_QkP_Shape(?m, "value") :- _QkP_ApiMethod(?m), Method_SignatureReturn(?m, ?sr), TypeVariable(?sr, _, _).
+_QkP_Shape(?m, "value") :- _QkP_ApiMethod(?m), Method_GenericReturnType(?m, ?sr), TypeVariable(?sr, _, _).
 _QkP_Shape(?m, "optional") :- _QkP_ApiMethod(?m), Method_ReturnType(?m, "java.util.Optional").
 _QkP_Shape(?m, "list") :- _QkP_ApiMethod(?m), Method_ReturnType(?m, "java.util.List").
 _QkP_Shape(?m, ?shape) :- _QkP_ApiMethod(?m), Method_ReturnType(?m, ?t), _QkP_QueryType(?t, ?shape).
 // Uni<T>, Uni<List<T>>, and Uni of anything else (Long, Void, Boolean, Integer, Session)
 _QkP_Shape(?m, ?shape) :-
   _QkP_ApiMethod(?m), Method_ReturnType(?m, "io.smallrye.mutiny.Uni"),
-  Method_SignatureReturn(?m, ?sr), GenericType_Argument(?sr, 0, ?a, _),
+  Method_GenericReturnType(?m, ?sr), GenericType_Argument(?sr, 0, ?a, _),
   ( TypeVariable(?a, _, _), ?shape = "uni"
   ; GenericType(?a, "java.util.List"), ?shape = "uni-list"
   ; isType(?a), ?shape = "uni-none" ).
