@@ -292,6 +292,24 @@ mainAnalysis.InitializedClass(?class) :-
 // not run them. Static (from the class hierarchy and annotations only).
 .decl CtorNotRun(?ctor:Method)
 
+// Default selection: an object the environment creates reflectively of a class that has a no-arg
+// constructor is created with that constructor. Every generic creator does so: Class.newInstance /
+// getDeclaredConstructor().newInstance(), Spring BeanUtils.instantiateClass(Class), Jackson's default
+// creator (a @JsonCreator is an entry point, so the mechanism above applies), MyBatis
+// DefaultObjectFactory.create(type) without constructor arguments, JPA's required no-arg constructor
+// (Jakarta Persistence 3.1, 2.1), ServiceLoader. So a mock of such a class runs only its no-arg
+// constructor; the others run only where the program calls them (and are reached there).
+// A non-static inner class has no no-arg constructor (the outer instance is a parameter), so
+// all its constructors still run.
+.decl _MockClassHasNoArgCtor(?class:ReferenceType)
+_MockClassHasNoArgCtor(?class) :-
+  Method_SimpleName(?ctor, "<init>"), Method_DeclaringType(?ctor, ?class),
+  ApplicationClass(?class), !FormalParam(_, ?ctor, _).
+
+CtorNotRun(?ctor) :-
+  Method_SimpleName(?ctor, "<init>"), Method_DeclaringType(?ctor, ?class),
+  _MockClassHasNoArgCtor(?class), FormalParam(_, ?ctor, _).
+
 // The mock sites grow from the seed types by following mocked objects' fields
 // and array elements.
 .decl MockSiteType(?type:ReferenceType)
