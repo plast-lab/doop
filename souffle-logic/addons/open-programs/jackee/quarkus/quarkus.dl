@@ -90,6 +90,11 @@ Quarkus_Annotation("template-extension", "io.quarkus.qute.TemplateExtension").
 Quarkus_Annotation("template-global", "io.quarkus.qute.TemplateGlobal").
 Quarkus_Annotation("messaging", "org.eclipse.microprofile.reactive.messaging.Incoming").
 Quarkus_Annotation("messaging", "org.eclipse.microprofile.reactive.messaging.Outgoing").
+// MicroProfile Health checks (SmallRye Health).
+Quarkus_Annotation("health", "org.eclipse.microprofile.health.Liveness").
+Quarkus_Annotation("health", "org.eclipse.microprofile.health.Readiness").
+Quarkus_Annotation("health", "org.eclipse.microprofile.health.Startup").
+Quarkus_Annotation("health", "io.smallrye.health.api.Wellness").
 
 .decl Quarkus_ApplicationInterface(?iface:ReferenceType)
 Quarkus_ApplicationInterface("io.quarkus.runtime.QuarkusApplication").
@@ -241,6 +246,12 @@ Quarkus_ExtensionBean(?class) :-
 Quarkus_ExtensionBean(?class) :-
   Quarkus_EligibleClass(?class),
   Quarkus_Annotation("grpc-service", ?ann),
+  TypeCarries(?class, ?ann).
+// MicroProfile Health checks: classes carrying @Liveness / @Readiness / @Startup / @Wellness are
+// beans (@Singleton when they declare no scope; Quarkus guide "SmallRye Health").
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Quarkus_Annotation("health", ?ann),
   TypeCarries(?class, ?ann).
 // MicroProfile Reactive Messaging (@Incoming / @Outgoing), gated on Quarkus_Present
 // so Helidon / Open Liberty apps are not claimed by the "quarkus" module.
@@ -608,6 +619,14 @@ EntryPoint("quarkus", ?m) :-
 
 
 
+
+// MicroProfile Health 4.0 ("Health Checks"): the health endpoints call HealthCheck.call() on every
+// check bean of the requested kind.
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  Quarkus_Annotation("health", ?ann),
+  TypeCarries(?cls, ?ann),
+  ApiMethodRunOn("org.eclipse.microprofile.health.HealthCheck", ?cls, ?run).
 
 // Mutiny results: Quarkus subscribes to the Uni or Multi an entry point returns (Quarkus REST
 // resource methods, reactive routes, Reactive Messaging, @Scheduled, @ConsumeEvent, gRPC
