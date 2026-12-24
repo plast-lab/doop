@@ -197,7 +197,24 @@ _MyBatis_XmlStatement(?file, ?node, ?method) :-
   ( ?tag = "select" ; ?tag = "insert" ; ?tag = "update" ; ?tag = "delete" ),
   XMLNodeAttribute(?file, ?node, _, "id", _, ?id),
   MyBatis_Statement(?mapper, ?method),
-  Method_SimpleName(?method, ?id).
+  Method_SimpleName(?method, ?id),
+  _MyBatis_CalledStatement(?mapper, ?method).
+
+// A statement reads its parameter paths only when it runs: MapperProxy.invoke -> MapperMethod.execute
+// -> SqlSession -> Executor, where MappedStatement.getBoundSql (DynamicSqlSource.getBoundSql: <if test>,
+// <foreach>, <bind> OGNL) and DefaultParameterHandler.setParameters (the #{path} reads through MetaObject)
+// evaluate them on the call's parameter object. A statement whose mapper method no code calls never
+// runs, so its paths name no getter that runs. Called: a call site in the facts names the statement's
+// method (name and descriptor) on the mapper, on a supertype the mapper inherits it from, or on a
+// subtype of the mapper. Static (facts only), like the rest of the path model.
+.decl _MyBatis_CalledStatement(?mapper:InterfaceType, ?method:Method)
+_MyBatis_CalledStatement(?mapper, ?method) :-
+  MyBatis_Statement(?mapper, ?method),
+  Method_SimpleName(?method, ?name), Method_Descriptor(?method, ?desc),
+  MethodInvocation_Method(_, ?sig),
+  Method_SimpleName(?sig, ?name), Method_Descriptor(?sig, ?desc),
+  Method_DeclaringType(?sig, ?owner),
+  ( basic.SubtypeOf(?mapper, ?owner) ; basic.SubtypeOf(?owner, ?mapper) ).
 
 .decl _MyBatis_Fragment(?ref:symbol, ?file:symbol, ?node:symbol)
 _MyBatis_Fragment(cat(?file, "#", ?id), ?file, ?node),
