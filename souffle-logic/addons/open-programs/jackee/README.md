@@ -37,6 +37,7 @@
 | `jakarta-inject`, `jakarta-annotation`, `jakarta-interceptors`, `jakarta-cdi` | included |
 | `jakarta-servlet`, `jakarta-rest`, `jakarta-persistence`, `jakarta-validation`, `jakarta-websocket` | included |
 | `jakarta-ejb` (session beans as CDI beans, `@EJB`, message-driven beans, timers, remote views), `jakarta-pages` (JSP pages, tag handlers) | included; no runtime-captured apps yet |
+| `jakarta-faces` (EL over named CDI beans from Facelets pages: public methods as entry points, results walked like serialized bodies; converters, validators, phase listeners) | included |
 | `struts` (Struts 2 actions), `jdk` (Java serialization callbacks) | included; no runtime-captured apps yet |
 | `spring`, `spring-xml`, `spring-data`, `spring-boot`, `spring-aop`, `spring-web`, `spring-security`, `spring-messaging` | included |
 | `jackson`, `jakarta-xml-binding` | included (data binding) |

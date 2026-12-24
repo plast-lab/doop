@@ -1,0 +1,92 @@
+// ==========================================================================
+// Jakarta Faces (JSF; jakarta.faces and javax.faces) views over CDI beans:
+//
+// Facelets pages reach the application through Jakarta Expression Language (EL)
+// expressions such as #{booking.originUnlocode} or action="#{booking.register}".
+// A bean with a name can be referred to by that name in EL (CDI 4.0, section 2.6
+// "Bean names", and "EL name resolution"), and the EL resolver for beans
+// (jakarta.el.BeanELResolver; Jakarta EL 5.0, "Operators [] and .") reads and writes
+// properties through their public getters and setters, while method expressions
+// (Jakarta EL 5.0, "Eval-expressions as method expressions"; the Faces action,
+// actionListener, valueChangeListener and f:viewAction attributes) call any public
+// method of the bean.
+// What a value expression returns is rendered: nested expressions (#{cargo.trackingId}
+// inside ui:repeat / h:dataTable over a bean's list) read the properties of the
+// returned objects, so results are walked like a serialized body (SerializedResult).
+//
+// Converters, validators and phase listeners (Jakarta Faces 4.0 sections 3.3
+// "Conversion Model", 3.5 "Validation Model", 12.3 "PhaseListener"; registered by
+// @FacesConverter / @FacesValidator or faces-config.xml) are created by the Faces
+// Application and called through their interface methods.
+//
+// Known limits: Facelets pages (.xhtml) are not read (they sit outside the class
+// path): every public method of an application class of a named CDI bean counts as
+// used by some page. Producer beans with a name are not walked. Faces is taken to be
+// in use when the application's code calls the Faces API or carries a Faces
+// annotation (e.g. @ViewScoped, @FlowScoped, @FacesConverter).
+// ==========================================================================
+
+Api("jakarta-faces").
+ApiFamily("jakarta-faces", "jakarta").
+
+.decl _JakartaFaces_Type(?type:ReferenceType)
+_JakartaFaces_Type(?t) :-
+  isReferenceType(?t), ( substr(?t, 0, 14) = "jakarta.faces." ; substr(?t, 0, 12) = "javax.faces." ).
+
+// Faces in use: the application's code calls the Faces API or carries a Faces annotation.
+.decl _JakartaFaces_InUse()
+_JakartaFaces_InUse() :-
+  Instruction_Method(?invo, ?in), ApplicationMethod(?in),
+  MethodInvocation_Method(?invo, ?callee), Method_DeclaringType(?callee, ?t), _JakartaFaces_Type(?t).
+_JakartaFaces_InUse() :-
+  ApplicationClass(?c), Type_Annotation(?c, ?ann), _JakartaFaces_Type(?ann).
+
+// --------------------------------------------------------------------------
+// EL over named CDI beans
+// --------------------------------------------------------------------------
+
+.decl JakartaFaces_NamedBeanClass(?class:ClassType)
+JakartaFaces_NamedBeanClass(?class) :-
+  _JakartaFaces_InUse(),
+  RegistryEntryName(_, "jakarta-cdi", ?bean, _), BeanSource(?bean, ?class),
+  isClassType(?class), ApplicationClass(?class).
+
+// Public instance methods of the bean's application classes (getters, setters, actions,
+// listeners): EL calls them on the bean's contextual instance.
+.decl JakartaFaces_ElMethod(?run:Method)
+JakartaFaces_ElMethod(?run) :-
+  JakartaFaces_NamedBeanClass(?class), MethodRunOn(_, ?class, ?run),
+  Method_Modifier("public", ?run), !Method_Modifier("static", ?run),
+  !ConstructorOf(?run, _), Method_SimpleName(?run, ?name), ?name != "<clinit>",
+  Method_DeclaringType(?run, ?decl), ApplicationClass(?decl).
+
+EntryPoint("jakarta-faces", ?run) :- JakartaFaces_ElMethod(?run).
+
+// The page renders what an EL method returns, reading its properties.
+SerializedResult("jakarta-faces", ?run) :-
+  JakartaFaces_ElMethod(?run), !Method_ReturnType(?run, "void").
+
+// --------------------------------------------------------------------------
+// Converters, validators, phase listeners
+// --------------------------------------------------------------------------
+
+.decl JakartaFaces_ArtifactInterface(?type:ReferenceType)
+JakartaFaces_ArtifactInterface(?t) :- JakartaOrJavaxName("faces.convert.Converter", ?t).
+JakartaFaces_ArtifactInterface(?t) :- JakartaOrJavaxName("faces.validator.Validator", ?t).
+JakartaFaces_ArtifactInterface(?t) :- JakartaOrJavaxName("faces.event.PhaseListener", ?t).
+
+.decl JakartaFaces_Artifact(?class:ClassType)
+JakartaFaces_Artifact(?class) :-
+  _JakartaFaces_InUse(),
+  ApplicationClass(?class), ConcreteClassType(?class),
+  JakartaFaces_ArtifactInterface(?i), basic.SubtypeOf(?class, ?i).
+
+EntryPoint("jakarta-faces", ?run) :-
+  JakartaFaces_Artifact(?c), JakartaFaces_ArtifactInterface(?i), ApiMethodRunOn(?i, ?c, ?run).
+
+// The Faces Application creates the artifact itself unless it is a CDI bean
+// (@FacesConverter(managed = true) and the like).
+EnvironmentCreatedType("jakarta-faces", ?c) :-
+  JakartaFaces_Artifact(?c), !RegistryEntry(_, "jakarta-cdi", ?c).
+EntryPoint("jakarta-faces", ?ctor) :-
+  JakartaFaces_Artifact(?c), !RegistryEntry(_, "jakarta-cdi", ?c), NoArgConstructor(?ctor, ?c).
