@@ -1,0 +1,83 @@
+// ==========================================================================
+// Spring MVC at run time: validation of handler arguments.
+//
+// For a handler parameter with @Valid or @Validated, the argument resolver
+// (ModelAttributeMethodProcessor / RequestResponseBodyMethodProcessor.validateIfApplicable) calls
+// WebDataBinder.validate, which calls validate(target, errors) on each Validator of the binder
+// (DataBinder.getValidatorsToApply). The binder's validators are the ones the controller's
+// @InitBinder methods register on it (setValidator, addValidators, replaceValidators), and those of
+// any @ControllerAdvice's @InitBinder methods. The target is the handler's argument, the errors the
+// handler's BindingResult.
+//
+// Modelled value-level: the validators are the objects the @InitBinder method passes to the binder,
+// the targets the objects the handler parameter holds, the errors what the handler's Errors
+// parameters hold. Not modelled: @InitBinder("name") restricting a binder to one model attribute,
+// Validator.supports filtering targets by class (both only remove pairs), @ControllerAdvice
+// selectors (assignableTypes, basePackages), and the global validator from WebMvcConfigurer.
+// ==========================================================================
+
+// Validator objects the @InitBinder methods of ?class register (?class: a controller or an advice).
+.decl _MvcV_RegisterArg(?class:ClassType, ?arg:Var, ?kind:symbol)
+_MvcV_RegisterArg(?class, ?arg, ?kind) :-
+  SpringWeb_AdviceMethod(?method, ?run),
+  MethodCarries(?method, "org.springframework.web.bind.annotation.InitBinder"),
+  MethodRunOn(?method, ?class, ?run), ( SpringWeb_Controller(?class) ; SpringWeb_Advice(?class) ),
+  Instruction_Method(?invo, ?run), MethodInvocation_Method(?invo, ?callee),
+  Method_DeclaringType(?callee, ?ct), basic.SubtypeOf(?ct, "org.springframework.validation.DataBinder"),
+  Method_SimpleName(?callee, ?n),
+  ( ?n = "setValidator", ?kind = "one" ; ( ?n = "addValidators" ; ?n = "replaceValidators" ), ?kind = "array" ),
+  ActualParam(0, ?invo, ?arg).
+
+.decl _MvcV_Validator(?class:ClassType, ?v:Value)
+_MvcV_Validator(?class, ?v) :-
+  _MvcV_RegisterArg(?class, ?arg, "one"), mainAnalysis.VarPointsTo(_, ?v, _, ?arg).
+_MvcV_Validator(?class, ?v) :-
+  _MvcV_RegisterArg(?class, ?arg, "array"), mainAnalysis.VarPointsTo(?ah, ?a, _, ?arg),
+  mainAnalysis.ArrayIndexPointsTo(_, ?v, ?ah, ?a).
+
+// The validators that apply to a controller's handlers: its own and every advice's.
+.decl _MvcV_Applies(?controller:ClassType, ?v:Value)
+_MvcV_Applies(?c, ?v) :- SpringWeb_Controller(?c), _MvcV_Validator(?c, ?v).
+_MvcV_Applies(?c, ?v) :- SpringWeb_Controller(?c), SpringWeb_Advice(?a), _MvcV_Validator(?a, ?v).
+
+// Validated handler parameters, and the handler's Errors parameters.
+.decl _MvcV_ValidAnnotation(?ann:Annotation)
+_MvcV_ValidAnnotation(?a) :- JakartaOrJavaxName("validation.Valid", ?a).
+_MvcV_ValidAnnotation("org.springframework.validation.annotation.Validated").
+
+.decl _MvcV_Target(?controller:ClassType, ?run:Method, ?param:Var)
+_MvcV_Target(?c, ?run, ?p) :-
+  SpringWeb_HandlerMethod(?method, ?run), SpringWeb_Controller(?c), MethodRunOn(?method, ?c, ?run),
+  FormalParam(?i, ?run, ?p), _MvcV_ValidAnnotation(?ann),
+  ( ParamCarries(?p, ?ann) ; FormalParam(?i, ?method, ?mp), ParamCarries(?mp, ?ann) ).
+
+.decl _MvcV_ErrorsParam(?run:Method, ?param:Var)
+_MvcV_ErrorsParam(?run, ?p) :-
+  _MvcV_Target(_, ?run, _), FormalParam(_, ?run, ?p),
+  Var_Type(?p, ?t), basic.SubtypeOf(?t, "org.springframework.validation.Errors").
+
+// validate(target, errors) runs on each applying validator, with each target of the controller.
+.decl _MvcV_Run(?controller:ClassType, ?v:Value, ?m:Method)
+_MvcV_Run(?c, ?v, ?m) :-
+  _MvcV_Applies(?c, ?v), _MvcV_Target(?c, _, _),
+  mainAnalysis.Value_Type(?v, ?t),
+  ApiMethodRunOn("org.springframework.validation.Validator", ?t, ?m),
+  Method_SimpleName(?m, "validate"), Method_Descriptor(?m, "void(java.lang.Object,org.springframework.validation.Errors)").
+
+mainAnalysis.ReachableContext(?ctx, ?m), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  _MvcV_Run(_, ?v, ?m), ThisVar(?m, ?this),
+  mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
+mainAnalysis.VarPointsTo(?h, ?o, ?ctx, ?p0) :-
+  _MvcV_Run(?c, _, ?m), FormalParam(0, ?m, ?p0),
+  _MvcV_Target(?c, ?run, ?tp), mainAnalysis.ReachableContext(_, ?run),
+  mainAnalysis.VarPointsTo(?h, ?o, _, ?tp),
+  mainAnalysis.isImmutableContext(?ctx).
+mainAnalysis.VarPointsTo(?h, ?o, ?ctx, ?p1) :-
+  _MvcV_Run(?c, _, ?m), FormalParam(1, ?m, ?p1),
+  _MvcV_Target(?c, ?run, _), _MvcV_ErrorsParam(?run, ?ep),
+  mainAnalysis.VarPointsTo(?h, ?o, _, ?ep),
+  mainAnalysis.isImmutableContext(?ctx).
+
+.decl SpringWeb_ValidatorRun(?controller:ClassType, ?validator:Value, ?method:Method)
+.output SpringWeb_ValidatorRun
+SpringWeb_ValidatorRun(?c, ?v, ?m) :- _MvcV_Run(?c, ?v, ?m).

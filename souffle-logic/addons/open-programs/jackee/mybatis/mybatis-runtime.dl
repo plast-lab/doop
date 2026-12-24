@@ -1,6 +1,5 @@
 // ==========================================================================
-// mybatis/mybatis-runtime.dl: MyBatis's mapper proxy code runs (experimental,
-// JACKEE_CONCRETE_PROXIES; uses the proxy machinery of spring-aop/aop-runtime.dl).
+// mybatis/mybatis-runtime.dl: MyBatis's mapper proxy code runs (uses the proxy machinery of spring-aop/aop-runtime.dl).
 //
 // A mapper bean's object is a JDK proxy over the mapper interface (MapperProxyFactory
 // .newInstance) whose handler is a MapperProxy: invoke(proxy, method, args) runs Object's methods

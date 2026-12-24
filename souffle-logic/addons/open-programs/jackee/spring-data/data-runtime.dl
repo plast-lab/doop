@@ -1,6 +1,5 @@
 // ==========================================================================
-// spring-data/data-runtime.dl: Spring Data JPA's repository proxy code runs (experimental,
-// JACKEE_CONCRETE_PROXIES; uses the proxy machinery of spring-aop/aop-runtime.dl).
+// spring-data/data-runtime.dl: Spring Data JPA's repository proxy code runs (uses the proxy machinery of spring-aop/aop-runtime.dl).
 //
 // Spring Data makes each repository with a ProxyFactory (RepositoryFactorySupport.getRepository):
 // a JDK proxy over the repository interface whose JdkDynamicAopProxy has the repository's base

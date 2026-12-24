@@ -109,6 +109,14 @@ BoundType(?api, ?type, ?direction) :- BoundRootType(?api, ?type, ?direction).
 // names. A declared Object names none: every class is a subtype, which says nothing.
 .decl SerializedResult(?api:symbol, ?method:Method)
 
+// Objects the application's own code passes as argument ?argIndex to calls of a method named
+// ?calleeName declared in a subtype of ?calleeType are written by a view the framework renders
+// (template expressions such as ${item.name} read their getters reflectively): the engine walks
+// them as it walks a serialized result. Every getter runs, as the templates are not read.
+// Spring MVC: Model.addAttribute, ModelAndView.addObject, request/session setAttribute, with a
+// template engine present.
+.decl RenderedProgramArgument(?api:symbol, ?calleeType:ReferenceType, ?calleeName:symbol, ?argIndex:number)
+
 
 // --------------------------------------------------------------------------
 // Accessors and the closure over properties

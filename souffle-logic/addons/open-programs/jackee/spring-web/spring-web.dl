@@ -320,3 +320,39 @@ EntryPoint("spring-web", ?run) :-
   !Method_Modifier("private", ?baseMethod),
   !Method_Modifier("static", ?baseMethod),
   MethodRunOn(?baseMethod, ?class, ?run).
+
+
+// Spring MVC: a handler that returns a view name (or a ModelAndView) has the view render the model:
+// a template engine (Thymeleaf, FreeMarker, Groovy markup, Mustache, JSP) evaluates expressions such as
+// ${owner.pets} on the model attributes, the request attributes and the session attributes, calling
+// their getters reflectively (Thymeleaf through SpEL, JSP through EL). The templates are not read, so
+// every getter of a rendered object runs, and of what its getters return (engine, serialized objects).
+.decl SpringWeb_TemplateEngine()
+SpringWeb_TemplateEngine() :-
+  ContainerPresent("spring-web"),
+  ( ?c = "org.thymeleaf.TemplateEngine" ; ?c = "freemarker.template.Configuration"
+  ; ?c = "groovy.text.markup.MarkupTemplateEngine" ; ?c = "com.samskivert.mustache.Mustache"
+  ; ?c = "org.apache.jasper.servlet.JspServlet" ),
+  isClassType(?c), ClassPresent(?c).
+
+.decl _SpringWeb_RenderedCall(?type:ReferenceType, ?name:symbol, ?argIndex:number)
+_SpringWeb_RenderedCall("org.springframework.ui.Model", "addAttribute", 1).
+_SpringWeb_RenderedCall("org.springframework.ui.Model", "addAttribute", 0).
+_SpringWeb_RenderedCall("org.springframework.ui.ModelMap", "addAttribute", 1).
+_SpringWeb_RenderedCall("org.springframework.ui.ModelMap", "addAttribute", 0).
+_SpringWeb_RenderedCall("org.springframework.ui.ModelMap", "put", 1).
+_SpringWeb_RenderedCall("org.springframework.web.servlet.ModelAndView", "addObject", 1).
+_SpringWeb_RenderedCall("org.springframework.web.servlet.ModelAndView", "addObject", 0).
+_SpringWeb_RenderedCall(?t, "setAttribute", 1) :- JakartaOrJavaxName("servlet.ServletRequest", ?t).
+_SpringWeb_RenderedCall(?t, "setAttribute", 1) :- JakartaOrJavaxName("servlet.http.HttpSession", ?t).
+
+RenderedProgramArgument("spring-web", ?t, ?n, ?i) :-
+  SpringWeb_TemplateEngine(), _SpringWeb_RenderedCall(?t, ?n, ?i).
+
+// What a @ModelAttribute method returns is added to the model (ModelFactory.invokeModelAttributeMethods),
+// so the view renders it too.
+SerializedResult("spring-web", ?run) :-
+  SpringWeb_TemplateEngine(),
+  SpringWeb_AdviceMethod(?method, ?run),
+  MethodCarries(?method, "org.springframework.web.bind.annotation.ModelAttribute"),
+  !Method_ReturnType(?run, "void").

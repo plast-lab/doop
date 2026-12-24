@@ -1,6 +1,5 @@
 // ==========================================================================
-// spring-orm/orm-runtime.dl: Spring ORM's JPA proxies run (experimental, JACKEE_CONCRETE_PROXIES;
-// uses the proxy machinery of spring-aop/aop-runtime.dl).
+// spring-orm/orm-runtime.dl: Spring ORM's JPA proxies run (uses the proxy machinery of spring-aop/aop-runtime.dl).
 //
 // What Spring puts into JPA injection points (PersistenceAnnotationBeanPostProcessor), and what
 // those objects do:

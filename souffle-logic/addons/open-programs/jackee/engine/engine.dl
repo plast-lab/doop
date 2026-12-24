@@ -1067,6 +1067,17 @@ _E_Serialized(?h, ?v) :-
   _E_Serialized(?bh, ?b), mainAnalysis.ArrayIndexPointsTo(?h, ?v, ?bh, ?b).
 _E_Serialized(?h, ?v) :-
   _E_SerializedGetter(?ctx, ?g), ReturnVar(?r, ?g), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?r).
+// Rendered model attributes (RenderedProgramArgument): what the application's own calls pass.
+// The argument variables come from the facts alone, outside the points-to recursion.
+.decl _E_RenderedArgVar(?arg:Var)
+_E_RenderedArgVar(?arg) :-
+  RenderedProgramArgument(_, ?ct, ?cn, ?ai),
+  MethodInvocation_Method(?invo, ?callee), Method_SimpleName(?callee, ?cn),
+  Method_DeclaringType(?callee, ?decl), basic.SubtypeOf(?decl, ?ct),
+  Instruction_Method(?invo, ?in), Method_DeclaringType(?in, ?inClass), ApplicationClass(?inClass),
+  ActualParam(?ai, ?invo, ?arg).
+_E_Serialized(?h, ?v) :-
+  _E_RenderedArgVar(?arg), mainAnalysis.VarPointsTo(?h, ?v, _, ?arg).
 
 .decl _E_Getter(?method:Method)
 _E_Getter(?method) :-

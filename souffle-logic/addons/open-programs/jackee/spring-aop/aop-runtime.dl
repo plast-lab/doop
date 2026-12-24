@@ -1,5 +1,5 @@
 // ==========================================================================
-// spring-aop/aop-runtime.dl: Spring's own JDK proxy code runs (experimental, JACKEE_CONCRETE_PROXIES).
+// spring-aop/aop-runtime.dl: Spring's own JDK proxy code runs.
 //
 // Without this file a call on the JDK proxy of an advised bean goes straight to the bean's method
 // (engine _E_ProxyCall) and each advice runs as an entry point. Here the proxy is the object Spring
@@ -132,7 +132,17 @@ _Px_HandlerInvoke(?h, ?inv) :-
 _Px_ProxyCall(?ctx, ?invo, ?p, ?h, ?sig) :-
   ConcreteProxy(?p, ?h),
   VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?p, ?ctx, ?base),
-  MethodInvocation_Method(?invo, ?sig), !Method_Modifier("final", ?sig).
+  MethodInvocation_Method(?invo, ?sig), !Method_Modifier("final", ?sig), !_Px_HandlerAnswers(?sig).
+
+// equals and hashCode reach invoke too, but no handler modelled here passes their arguments on:
+// JdkDynamicAopProxy compares or hashes its own configuration, MapperProxy invokes them on itself,
+// Spring ORM's handlers compare proxy identity, SqlSessionTemplate's interceptor runs Object's
+// own on the session. Their results are primitives, so such a call has no other effect on
+// points-to. (Routing them through invoke merged the arguments of every equals call that may see
+// a proxy, e.g. every key HashMap compares, into the mapper's parameters.)
+.decl _Px_HandlerAnswers(?sig:Method)
+_Px_HandlerAnswers(?sig) :- Method_SimpleName(?sig, "equals"), Method_Descriptor(?sig, "boolean(java.lang.Object)").
+_Px_HandlerAnswers(?sig) :- Method_SimpleName(?sig, "hashCode"), Method_Descriptor(?sig, "int()").
 
 _Px_MethodObject(cat("<<method ", ?sig, ">>"), ?sig) :- _Px_ProxyCall(_, _, _, _, ?sig).
 _Px_Object(cat("<<proxy arguments ", ?invo, ">>"), "java.lang.Object[]") :- _Px_ProxyCall(_, ?invo, _, _, _).
