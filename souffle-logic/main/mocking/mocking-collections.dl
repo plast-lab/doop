@@ -188,6 +188,63 @@ SeedLinked(?v, ?hdt, ?hn, ?nt, ?itf, ?nxf) :-
 SeedMapDelegate(?sv, ?mdt, ?mn, ?bv, ?bc) :-
   CollectionContainer(_, ?sc), SetDelegatesToMap(?sc, ?mdt, ?mn, ?bc),
   ?sv = MOCK_OBJECT_OF_TYPE(?sc), ?bv = cat("<collection-fallback backing-map ", cat(?sc, ">")).
+
+// ===========================================================================
+// 3. One container per mock site (parameters and fields of mocks)
+// ===========================================================================
+// Two objects the environment hands over are two containers: what the program puts into the Map one
+// entry point receives is not in the Map another receives, nor in a mocked object's List field.
+// The shared per-class container above merged them all, and, as a "::MockObject" value, its code ran in
+// the single context (context-insensitive-containers: CIC_CONTEXT_MOCK_CONTAINERS off), where the
+// internal arrays and nodes of every container in that context are one object per allocation site
+// (newbee-mall: PageQueryUtil(Map)'s Map yielded ~4,300 objects, TIFF tags and MyBatis type
+// handlers among them). So a collection- or map-typed formal parameter of a root, and such a field
+// of a mocked (or environment) object, gets a container of its own, seeded like the shared one (its
+// contents still end at the single Object mock, specialised at the program's downcast). Its value is
+// not a "::MockObject", so its code runs in its own context, as a container the program allocates.
+.decl SiteContainer(?site:symbol, ?value:Value, ?class:ClassType)
+SiteContainer(?formal, ?v, ?c) :-
+  MockSiteMethod(?method),
+  FormalParam(_, ?method, ?formal),
+  !PreciselyMockedVar(?formal),
+  Var_Type(?formal, ?type),
+  CollectionContainer(?type, ?c),
+  ?v = cat("<collection-fallback ", ?c, " for ", ?formal, ">").
+SiteContainer(?field, ?v, ?c) :-
+  InstanceFieldInClass(?field, ?type, _),
+  !PreciselyMockedField(?field),
+  CollectionContainer(?type, ?c),
+  ?v = cat("<collection-fallback ", ?c, " for ", ?field, ">").
+SiteContainer(?field, ?v, ?c) :-
+  StaticFieldInClass(?field, ?type, _),
+  !PreciselyMockedStaticField(?field),
+  CollectionContainer(?type, ?c),
+  ?v = cat("<collection-fallback ", ?c, " for ", ?field, ">").
+
+mainAnalysis_MockValueConsMacro(?v, ?c) :- SiteContainer(_, ?v, ?c).
+
+mainAnalysis.VarPointsTo(?hctx, ?v, ?ctx, ?formal) :-
+  SiteContainer(?formal, ?v, _), isVar(?formal),
+  MockSiteMethod(?method), FormalParam(_, ?method, ?formal),
+  mainAnalysis.isImmutableContext(?ctx),
+  mainAnalysis.isImmutableHContext(?hctx).
+mainAnalysis.InstanceFieldPointsTo(?hctx, ?v, ?field, ?hctx, ?baseValue) :-
+  ( MockedObject(?baseValue, ?baseClass) ; EnvironmentObject(?baseValue, ?baseClass) ),
+  InstanceFieldInClass(?field, _, ?baseClass),
+  SiteContainer(?field, ?v, _),
+  mainAnalysis.isImmutableHContext(?hctx).
+mainAnalysis.StaticFieldPointsTo(?hctx, ?v, ?field) :-
+  StaticFieldInClass(?field, _, _),
+  SiteContainer(?field, ?v, _),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+SeedArray(?v, ?fdt, ?fn) :- SiteContainer(_, ?v, ?c), ArrayBacked(?c, ?fdt, ?fn).
+SeedNodeTable(?v, ?tdt, ?tn, ?nt, ?kf, ?vf) :- SiteContainer(_, ?v, ?c), NodeTableBacked(?c, ?tdt, ?tn, ?nt, ?kf, ?vf).
+SeedTree(?v, ?rdt, ?rn, ?et, ?kf, ?vf) :- SiteContainer(_, ?v, ?c), TreeBackedMap(?c, ?rdt, ?rn, ?et, ?kf, ?vf).
+SeedLinked(?v, ?hdt, ?hn, ?nt, ?itf, ?nxf) :- SiteContainer(_, ?v, ?c), LinkedBacked(?c, ?hdt, ?hn, ?nt, ?itf, ?nxf).
+SeedMapDelegate(?v, ?mdt, ?mn, ?bv, ?bc) :-
+  SiteContainer(_, ?v, ?sc), SetDelegatesToMap(?sc, ?mdt, ?mn, ?bc),
+  ?bv = cat("<collection-fallback backing-map ", ?v, ">").
 // The backing map is seeded by its own family (element flows as its keys).
 mainAnalysis_MockValueConsMacro(?bv, ?bc),
 SeedNodeTable(?bv, ?tdt, ?tn, ?nt, ?kf, ?vf) :-

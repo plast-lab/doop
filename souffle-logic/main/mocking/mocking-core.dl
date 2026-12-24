@@ -489,12 +489,14 @@ mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?this) :-
   mainAnalysis.isImmutableContext(?ctx),
   mainAnalysis.isImmutableHContext(?hctx).
 
-// Arguments: each reference-typed formal parameter of each root.
+// Arguments: each reference-typed formal parameter of each root (a collection- or map-typed one
+// gets its own container: mocking-collections.dl, section 3).
 mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?formal) :-
   MockSiteMethod(?method),
   FormalParam(_, ?method, ?formal),
   !PreciselyMockedVar(?formal),
   Var_Type(?formal, ?type),
+  !CollectionOrMapType(?type),
   MockObjectForType(?value, ?type),
   mainAnalysis.isImmutableContext(?ctx),
   mainAnalysis.isImmutableHContext(?hctx).
@@ -504,6 +506,7 @@ mainAnalysis.InstanceFieldPointsTo(?hctx, ?value, ?field, ?hctx, ?baseValue) :-
   ( MockedObject(?baseValue, ?baseClass) ; EnvironmentObject(?baseValue, ?baseClass) ),
   InstanceFieldInClass(?field, ?fieldType, ?baseClass),
   !PreciselyMockedField(?field),
+  !CollectionOrMapType(?fieldType),
   MockObjectForType(?value, ?fieldType),
   mainAnalysis.isImmutableHContext(?hctx).
 
@@ -511,6 +514,7 @@ mainAnalysis.InstanceFieldPointsTo(?hctx, ?value, ?field, ?hctx, ?baseValue) :-
 mainAnalysis.StaticFieldPointsTo(?hctx, ?value, ?field) :-
   StaticFieldInClass(?field, ?fieldType, _),
   !PreciselyMockedStaticField(?field),
+  !CollectionOrMapType(?fieldType),
   MockObjectForType(?value, ?fieldType),
   mainAnalysis.isImmutableHContext(?hctx).
 
