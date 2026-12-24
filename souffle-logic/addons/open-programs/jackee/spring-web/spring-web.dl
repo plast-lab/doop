@@ -470,6 +470,25 @@ EntryPoint("spring-web", ?run) :-
   SpringWeb_CallbackInterface(?iface),
   ApiMethodRunOn(?iface, ?class, ?run).
 
+// Spring Boot: filters in the embedded container's chain. Boot registers every Filter that is a
+// Spring bean, and the filter a FilterRegistrationBean holds (Spring Boot reference, "Servlets,
+// Filters, and Listeners": "Any Servlet, Filter, or servlet *Listener instance that is a Spring bean
+// is registered with the embedded container", and ServletContextInitializerBeans adds the
+// registration beans' filters), so the container calls their doFilter/init/destroy. Library filters
+// count too (auto-configured CharacterEncodingFilter, FormContentFilter, RequestContextFilter,
+// Thymeleaf's ResourceUrlEncodingFilter in a FilterRegistrationBean): their wrappers reach the
+// handlers. Not covered: a filter registered by bean name (DelegatingFilterProxyRegistrationBean,
+// e.g. Spring Security's springSecurityFilterChain).
+EntryPoint("spring-web", ?run) :-
+  ContainerPresent("spring-web"),
+  Spring_Target(?class),
+  JakartaOrJavaxName("servlet.Filter", ?filter), isReferenceType(?filter),
+  ApiMethodRunOn(?filter, ?class, ?run).
+CallbackReceiverFromCall("spring-web", ?filter, "org.springframework.boot.web.servlet.FilterRegistrationBean", ?name, 0) :-
+  JakartaOrJavaxName("servlet.Filter", ?filter), isReferenceType(?filter),
+  isReferenceType("org.springframework.boot.web.servlet.FilterRegistrationBean"),
+  ( ?name = "<init>" ; ?name = "setFilter" ).
+
 // Spring: servlet filter template hooks on OncePerRequestFilter / GenericFilterBean subclasses.
 EntryPoint("spring-web", ?run) :-
   ( Spring_Target(?class) ; JakartaServlet_Component(?class) ),
