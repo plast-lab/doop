@@ -426,6 +426,10 @@ _E_RegisteredReceiver(?run, ?v) :-
 _E_RegisteredReceiver(?run, ?v) :-
   CallbackReceiverFromField(_, ?apiType, ?f), mainAnalysis.InstanceFieldPointsTo(_, ?v, ?f, _, _),
   mainAnalysis.Value_Type(?v, ?t), ApiMethodRunOn(?apiType, ?t, ?run).
+_E_RegisteredReceiver(?run, ?v) :-
+  CallbackReceiverFromResult(_, ?rt, ?m), EntryPoint(_, ?e), Method_ReturnType(?e, ?rt),
+  ReturnVar(?r, ?e), mainAnalysis.VarPointsTo(_, ?v, _, ?r),
+  mainAnalysis.Value_Type(?v, ?t), MethodRunOn(?m, ?t, ?run).
 mainAnalysis.ReachableContext(?ctx, ?run), mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
   _E_RegisteredReceiver(?run, ?v), ThisVar(?run, ?this),
   mainAnalysis.isImmutableHContext(?h), mainAnalysis.isImmutableContext(?ctx).
@@ -439,6 +443,8 @@ _E_RegisteredRun(?run) :-
 _E_RegisteredRun(?run) :-
   CallbackReceiverFromField(_, ?apiType, ?f), Field_Type(?f, ?ft),
   ConcreteClassType(?class), basic.SubtypeOf(?class, ?ft), ApiMethodRunOn(?apiType, ?class, ?run).
+_E_RegisteredRun(?run) :-
+  CallbackReceiverFromResult(_, _, ?m), ConcreteClassType(?class), MethodRunOn(?m, ?class, ?run).
 _E_RegisteredRun(?target) :- _E_RegisteredRun(?run), BridgeTarget(?run, ?target).
 PreciselyMockedVar(?this) :- _E_RegisteredRun(?run), ThisVar(?run, ?this).
 NoMockSeedVar(?this) :- _E_RegisteredRun(?run), ThisVar(?run, ?this).

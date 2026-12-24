@@ -609,6 +609,20 @@ EntryPoint("quarkus", ?m) :-
 
 
 
+// Mutiny results: Quarkus subscribes to the Uni or Multi an entry point returns (Quarkus REST
+// resource methods, reactive routes, Reactive Messaging, @Scheduled, @ConsumeEvent, gRPC
+// services; guides "Mutiny - Async for bare mortals" and "Quarkus REST": "a method returning
+// Uni ... Quarkus subscribes to it"), which runs the operators chained on it and so the
+// program's callbacks (map, chain, invoke ...) on the items its sources emit.
+CallbackReceiverFromResult("quarkus", ?rt, ?sub) :-
+  Quarkus_Present(),
+  ( ?rt = "io.smallrye.mutiny.Uni",
+    ?sub = "<io.smallrye.mutiny.operators.AbstractUni: void subscribe(io.smallrye.mutiny.subscription.UniSubscriber)>"
+  ; ?rt = "io.smallrye.mutiny.Multi",
+    ?sub = "<io.smallrye.mutiny.operators.AbstractMulti: void subscribe(io.smallrye.mutiny.subscription.MultiSubscriber)>" ),
+  isMethod(?sub).
+
+
 // --------------------------------------------------------------------------
 // 5. Lookups (ArcContainer)
 // --------------------------------------------------------------------------
