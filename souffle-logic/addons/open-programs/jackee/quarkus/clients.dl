@@ -1,0 +1,68 @@
+// ==========================================================================
+// quarkus/clients.dl: results of the clients Quarkus generates for an interface.
+//
+//   - MicroProfile Rest Client (Quarkus REST Client): an interface carrying @RegisterRestClient
+//     is implemented at build time; its methods send the request and return the response
+//     entity read by the message body reader (MicroProfile Rest Client 4.0, "MicroProfile
+//     Rest Client Definition Examples" and "CDI Support"; Quarkus guide "Using the REST Client").
+//   - Quarkus gRPC clients: a field or parameter carrying @GrpcClient gets a generated stub or
+//     Mutiny service interface whose methods return the response messages (Quarkus guide
+//     "Consuming a gRPC Service").
+// The response objects have no code in the program that makes them: they are modelled as the
+// results of generated methods (GeneratedMethodResult), by the declared generic return type:
+// C, Uni<C>, Uni<List<C>>, List<C>. A REST client's response entities are also bound ("read")
+// and its request entities written, as for a resource method.
+// Not modelled: CompletionStage results, Multi results, the JAX-RS Client API (WebTarget).
+// ==========================================================================
+
+.decl _QkC_Client(?type:ReferenceType, ?kind:symbol)
+_QkC_Client(?i, "rest") :-
+  ApplicationClass(?i), isInterfaceType(?i),
+  TypeCarries(?i, "org.eclipse.microprofile.rest.client.inject.RegisterRestClient").
+_QkC_Client(?t, "grpc") :-
+  FieldCarries(?f, "io.quarkus.grpc.GrpcClient"), Field_Type(?f, ?t).
+_QkC_Client(?t, "grpc") :-
+  ParamCarries(?p, "io.quarkus.grpc.GrpcClient"), Var_Type(?p, ?t).
+
+// Client methods: the interface's own abstract methods (REST), the public non-static methods of
+// the stub or service interface (gRPC).
+.decl _QkC_Method(?type:ReferenceType, ?method:Method, ?kind:symbol)
+_QkC_Method(?i, ?m, "rest") :-
+  _QkC_Client(?i, "rest"), Method_DeclaringType(?m, ?i), Method_Modifier("abstract", ?m).
+_QkC_Method(?t, ?m, "grpc") :-
+  _QkC_Client(?t, "grpc"), Method_DeclaringType(?m, ?t),
+  Method_Modifier("public", ?m), !Method_Modifier("static", ?m), !ConstructorOf(?m, _).
+
+// The result class and shape from the declared (generic) return type.
+.decl _QkC_Result(?method:Method, ?result:ClassType, ?shape:symbol)
+_QkC_Result(?m, ?r, "value") :-
+  _QkC_Method(_, ?m, _), Method_ReturnType(?m, ?r), isClassType(?r), !Method_SignatureReturn(?m, _).
+_QkC_Result(?m, ?r, "value") :-
+  _QkC_Method(_, ?m, _), Method_SignatureReturn(?m, ?r), isClassType(?r).
+_QkC_Result(?m, ?r, ?shape) :-
+  _QkC_Method(_, ?m, _), Method_SignatureReturn(?m, ?sr), GenericType(?sr, "io.smallrye.mutiny.Uni"),
+  GenericType_Argument(?sr, 0, ?a, _),
+  ( isClassType(?a), ?r = ?a, ?shape = "uni"
+  ; GenericType(?a, "java.util.List"), GenericType_Argument(?a, 0, ?r, _), isClassType(?r), ?shape = "uni-list" ).
+_QkC_Result(?m, ?r, "list") :-
+  _QkC_Method(_, ?m, _), Method_SignatureReturn(?m, ?sr), GenericType(?sr, "java.util.List"),
+  GenericType_Argument(?sr, 0, ?r, _), isClassType(?r).
+
+GeneratedMethodResult("quarkus", ?t, ?m, ?r, ?shape) :-
+  _QkC_Method(?t, ?m, _), _QkC_Result(?m, ?r, ?shape).
+
+// REST client entities: the response is read into the declared return type; the request entity
+// (the one parameter no JAX-RS annotation binds to another request part) is written.
+BoundDeclaredType("quarkus", ?declared, "read") :-
+  _QkC_Method(_, ?m, "rest"),
+  ( Method_SignatureReturn(?m, ?declared) ; Method_ReturnType(?m, ?declared) ).
+
+.decl _QkC_BoundParam(?param:Var)
+_QkC_BoundParam(?p) :-
+  ParamCarries(?p, ?ann),
+  ( ?n = "QueryParam" ; ?n = "PathParam" ; ?n = "HeaderParam" ; ?n = "CookieParam" ; ?n = "MatrixParam"
+  ; ?n = "FormParam" ; ?n = "BeanParam" ; ?n = "core.Context" ),
+  JakartaOrJavaxName(cat("ws.rs.", ?n), ?ann).
+BoundDeclaredType("quarkus", ?declared, "write") :-
+  _QkC_Method(_, ?m, "rest"), FormalParam(?i, ?m, ?p), !_QkC_BoundParam(?p),
+  ( Method_SignatureParam(?m, ?i, ?declared) ; Var_Type(?p, ?declared) ).
