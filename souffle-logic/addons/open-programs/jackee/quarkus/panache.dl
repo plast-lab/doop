@@ -1,5 +1,5 @@
 // ==========================================================================
-// Quarkus Hibernate ORM / Hibernate Reactive with Panache (Quarkus 2.x to 3.x):
+// Quarkus Hibernate ORM / Hibernate Reactive / MongoDB with Panache (Quarkus 2.x to 3.x):
 //
 // Panache's operations have no working code in the library: PanacheEntityBase's static methods
 // and PanacheRepositoryBase's default methods only throw (implementationInjectionMissing). At
@@ -8,7 +8,7 @@
 // (PanacheJpaRepositoryEnhancer); both forward to the session with the entity class. Quarkus
 // guide "Simplified Hibernate ORM with Panache" (section "How and why we simplify Hibernate ORM
 // mappings": "we generate the static methods in your entity at build time") and "Simplified
-// Hibernate Reactive with Panache".
+// Hibernate Reactive with Panache", "Simplified MongoDB with Panache" (imperative and reactive).
 //
 // Here the results are modelled as those of other generated query methods (GeneratedMethodResult):
 //   - Entity.findById(id) / list(...) / findByIdOptional(...) at a static call whose bytecode
@@ -26,14 +26,20 @@
 .decl _QkP_EntityBase(?base:ClassType)
 _QkP_EntityBase("io.quarkus.hibernate.orm.panache.PanacheEntityBase").
 _QkP_EntityBase("io.quarkus.hibernate.reactive.panache.PanacheEntityBase").
+_QkP_EntityBase("io.quarkus.mongodb.panache.PanacheMongoEntityBase").
+_QkP_EntityBase("io.quarkus.mongodb.panache.reactive.ReactivePanacheMongoEntityBase").
 
 .decl _QkP_RepositoryBase(?base:InterfaceType)
 _QkP_RepositoryBase("io.quarkus.hibernate.orm.panache.PanacheRepositoryBase").
 _QkP_RepositoryBase("io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.mongodb.panache.PanacheMongoRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.mongodb.panache.reactive.ReactivePanacheMongoRepositoryBase").
 
 .decl _QkP_QueryType(?type:InterfaceType, ?shape:symbol)
 _QkP_QueryType("io.quarkus.hibernate.orm.panache.PanacheQuery", "panache-query").
 _QkP_QueryType("io.quarkus.hibernate.reactive.panache.PanacheQuery", "panache-reactive-query").
+_QkP_QueryType("io.quarkus.mongodb.panache.PanacheQuery", "panache-mongo-query").
+_QkP_QueryType("io.quarkus.mongodb.panache.reactive.ReactivePanacheQuery", "panache-mongo-reactive-query").
 
 GeneratedContainerType("quarkus", ?shape, ?type) :- _QkP_QueryType(?type, ?shape), isReferenceType(?type).
 
