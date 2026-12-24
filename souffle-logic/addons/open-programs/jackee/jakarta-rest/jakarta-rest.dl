@@ -295,6 +295,15 @@ SerializedResult("jakarta-rest", ?run) :-
   JakartaRest_ResourceMethod(?method),
   MethodRunOn(?method, ?class, ?run).
 
+// Jakarta: server-sent events (Jakarta RESTful Web Services 3.1, "Server-Sent Events"):
+// the data object given to OutboundSseEvent.Builder.data(Object) / data(Class, Object) /
+// data(GenericType, Object) is written by the MessageBodyWriter for the event's media type
+// (JSON-B for application/json) when the event is sent or broadcast, so its properties are read
+// as a returned entity's are.
+RenderedProgramArgument("jakarta-rest", ?builder, "data", ?i) :-
+  JakartaOrJavaxName("ws.rs.sse.OutboundSseEvent$Builder", ?builder), isReferenceType(?builder),
+  ( ?i = 0 ; ?i = 1 ).
+
 BoundDeclaredType("jakarta-rest", ?declared, "write") :-
   JakartaRest_Resource(?class),
   JakartaRest_Annotation("http-method", ?ann),
