@@ -278,6 +278,48 @@ SpringWeb_AdviceMethod(?method, ?run) :-
 
 EntryPoint("spring-web", ?run) :- SpringWeb_AdviceMethod(_, ?run).
 
+// Spring: a @RequestParam Map parameter without a name (RequestParamMapMethodArgumentResolver, Spring MVC
+// "Method Arguments" / @RequestParam: "If the method parameter is Map<String, String> ... and a parameter
+// name is not specified, then the map parameter is populated with all request parameter names and
+// values") gets a new LinkedHashMap of the request's parameters: String keys and String values (the
+// first value of each; MultiValueMap and MultipartFile maps are other cases, not handled here). Not the
+// core's generic container mock, whose contents are an Object mock that every downcast specialises.
+.decl SpringWeb_RequestParamMap(?param:Var, ?value:Value)
+SpringWeb_RequestParamMap(?p, cat("<<spring-web request-param map ", ?p, ">>")) :-
+  ( SpringWeb_HandlerMethod(_, ?run) ; SpringWeb_AdviceMethod(_, ?run) ),
+  FormalParam(_, ?run, ?p),
+  Var_Type(?p, "java.util.Map"),
+  SpringWeb_Annotation("request-param", ?ann), ParamCarries(?p, ?ann),
+  !ParamAnnotationValue(?p, ?ann, "value", _, _, _, _),
+  !ParamAnnotationValue(?p, ?ann, "name", _, _, _, _),
+  isClassType("java.util.LinkedHashMap").
+
+PreciselyMockedVar(?p) :- SpringWeb_RequestParamMap(?p, _).
+NoMockSeedVar(?p) :- SpringWeb_RequestParamMap(?p, _).
+MockSiteType("java.lang.String") :- SpringWeb_RequestParamMap(_, _).
+
+mainAnalysis_MockValueConsMacro(?m, "java.util.LinkedHashMap"),
+mainAnalysis_MockValueConsMacro(?tab, "java.util.HashMap$Node[]"),
+mainAnalysis_MockValueConsMacro(?node, "java.util.LinkedHashMap$Entry"),
+mainAnalysis.VarPointsTo(?h, ?m, ?ctx, ?p),
+mainAnalysis.InstanceFieldPointsTo(?h, ?tab, ?tF, ?h, ?m),
+mainAnalysis.ArrayIndexPointsTo(?h, ?node, ?h, ?tab),
+mainAnalysis.InstanceFieldPointsTo(?h, ?node, ?headF, ?h, ?m),
+mainAnalysis.InstanceFieldPointsTo(?h, ?node, ?tailF, ?h, ?m),
+mainAnalysis.InstanceFieldPointsTo(?h, ?str, ?kF, ?h, ?node),
+mainAnalysis.InstanceFieldPointsTo(?h, ?str, ?vF, ?h, ?node) :-
+  SpringWeb_RequestParamMap(?p, ?m),
+  ?tab = cat("<<spring-web request-param map table ", ?p, ">>"),
+  ?node = cat("<<spring-web request-param map entry ", ?p, ">>"),
+  MockObjectForType(?str, "java.lang.String"),
+  Field_DeclaringType(?tF, "java.util.HashMap"), Field_SimpleName(?tF, "table"),
+  Field_DeclaringType(?headF, "java.util.LinkedHashMap"), Field_SimpleName(?headF, "head"),
+  Field_DeclaringType(?tailF, "java.util.LinkedHashMap"), Field_SimpleName(?tailF, "tail"),
+  Field_DeclaringType(?kF, "java.util.HashMap$Node"), Field_SimpleName(?kF, "key"),
+  Field_DeclaringType(?vF, "java.util.HashMap$Node"), Field_SimpleName(?vF, "value"),
+  mainAnalysis.isImmutableContext(?ctx),
+  mainAnalysis.isImmutableHContext(?h).
+
 // Spring: ExceptionHandlerExceptionResolver hands an @ExceptionHandler method's result to the
 // same return value handlers as a handler method's: with @ResponseBody (on the method, or on its
 // class: @RestController, @RestControllerAdvice) or as a returned HttpEntity (ResponseEntity),
