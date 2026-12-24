@@ -8,7 +8,9 @@
 // OUTPUT_STATS_DEFAULT(Stats_Simple_JavaUtilVarPointsTo)
 
 .decl Stats_Simple_InsensVarPointsTo(?value:Value, ?var:Var)
+#ifndef NO_INSENS_VPT_EXPORT
 OUTPUT_STATS_DEFAULT(Stats_Simple_InsensVarPointsTo)
+#endif
 
 .decl Stats_Simple_AssignedVariable(?var:Var)
 OUTPUT_STATS(Stats_Simple_AssignedVariable)
