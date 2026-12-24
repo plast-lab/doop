@@ -103,6 +103,23 @@ JakartaRest_Resource(?class) :-
   JakartaRest_Annotation("path", ?ann),
   TypeCarries(?class, ?ann).
 
+// Root resources declared by an interface: a concrete application class implementing an
+// interface that carries @Path. The spec leaves class/interface annotation inheritance out
+// ("Annotation Inheritance"), but every runtime accepts it: Quarkus REST (RESTEasy Reactive)
+// collects @Path interfaces and registers their implementations as resources
+// (ResteasyReactiveScanner "pathInterfaces"), RESTEasy classic and Jersey look up @Path on the
+// implemented interfaces of a registered class. Contract-first code (OpenAPI Generator
+// "interfaceOnly") puts @Path and the method annotations only on the generated interface; the
+// method annotations are inherited by the implementation (spec "Annotation Inheritance"), which
+// MethodRunOn covers.
+JakartaRest_Resource(?class) :-
+  ApplicationClass(?class),
+  ConcreteClassType(?class),
+  JakartaRest_Annotation("path", ?ann),
+  isInterfaceType(?iface),
+  TypeCarries(?iface, ?ann),
+  basic.SubtypeOf(?class, ?iface).
+
 // Jakarta: concrete provider interface implementations carrying @Provider.
 .decl JakartaRest_Provider(?class:ClassType)
 
