@@ -311,13 +311,37 @@ SpringData_QueryMethod(?repo, ?m) :-
   !SpringData_BaseImplemented(?repo, ?m),
   !_SpringData_FragmentMethod(?repo, ?m).
 
-GeneratedMethodResult("spring-data", ?repo, ?m, ?domain, ?shape) :-
-  SpringData_QueryMethod(?repo, ?m), SpringData_Domain(?repo, ?domain),
-  Method_ReturnType(?m, ?rt),
-  ( basic.SubtypeOf(?domain, ?rt), ?shape = "value"
-  ; ?rt = "java.util.Optional", ?shape = "optional"
+.decl _SpringData_ResultShape(?m:Method, ?shape:symbol)
+_SpringData_ResultShape(?m, ?shape) :-
+  SpringData_QueryMethod(_, ?m), Method_ReturnType(?m, ?rt),
+  ( ?rt = "java.util.Optional", ?shape = "optional"
   ; ( ?rt = "java.util.List" ; ?rt = "java.util.Collection" ; ?rt = "java.lang.Iterable" ; ?rt = "java.util.Set" ), ?shape = "list"
   ; ( ?rt = "org.springframework.data.domain.Page" ; ?rt = "org.springframework.data.domain.Slice" ), ?shape = "page" ).
+
+// Projections: a query method whose declared element type (List<E>, Optional<E>, Page<E>, ...) is a
+// type the domain class is not a subtype of returns no entities. Spring Data JPA reference,
+// "Projections": with an interface-based projection "the query execution engine creates proxy
+// instances of that interface at runtime for each element returned"; with a class-based (DTO)
+// projection the results are instances of that class; and a @Query whose select clause is a single
+// path (select u.userName ...) returns that path's values (Jakarta Persistence 3.1, 4.8.1: the type
+// of the query result is the type of the select expression). So a class element type gives objects
+// of that class; an interface element type gives Spring's proxies (library code, not modelled here):
+// the Page/List/Optional the method returns, with no objects in it, rather than entities the
+// framework never returns.
+.decl _SpringData_Projection(?repo:InterfaceType, ?m:Method, ?element:ReferenceType)
+_SpringData_Projection(?repo, ?m, ?e) :-
+  SpringData_QueryMethod(?repo, ?m), SpringData_Domain(?repo, ?domain),
+  _SpringData_ResultShape(?m, _),
+  Method_SignatureReturn(?m, ?g), ParameterizedType_Argument(?g, 0, ?arg),
+  isReferenceType(?arg), ?e = as(?arg, ReferenceType),
+  !basic.SubtypeOf(?domain, ?e).
+
+GeneratedMethodResult("spring-data", ?repo, ?m, ?domain, ?shape) :-
+  SpringData_QueryMethod(?repo, ?m), SpringData_Domain(?repo, ?domain),
+  ( Method_ReturnType(?m, ?rt), basic.SubtypeOf(?domain, ?rt), ?shape = "value"
+  ; _SpringData_ResultShape(?m, ?shape), !_SpringData_Projection(?repo, ?m, _) ).
+GeneratedMethodResult("spring-data", ?repo, ?m, ?r, ?shape) :-
+  _SpringData_Projection(?repo, ?m, ?r), _SpringData_ResultShape(?m, ?shape).
 
 // Spring Data JPA: the proxy forwards the methods of JpaSpecificationExecutor (findAll, findOne,
 // count, exists, delete, findBy with a Specification) to the repository's base implementation, an

@@ -299,9 +299,11 @@ EntryPoint(?container, ?method) :-
 // ?result and of its concrete application subclasses -- directly or in a container, by ?shape:
 //   "value": the objects; "optional": an Optional holding them; "list": an ArrayList holding them
 //   (a List, Collection, Iterable or Set result); "page": a PageImpl whose content is such a list.
+// A ?result that is not a class (an interface or array type: objects the container makes of a class
+// not modelled here, e.g. Spring Data's projection proxies) gets the container with no objects in it.
 // It applies at the calls of ?method on a receiver declared as ?type or a subtype of it.
 // Spring Data: query methods return the repository's domain type (Zone findByCode, List<Zone> findAll)
-.decl GeneratedMethodResult(?api:symbol, ?type:ReferenceType, ?method:Method, ?result:ClassType, ?shape:symbol)
+.decl GeneratedMethodResult(?api:symbol, ?type:ReferenceType, ?method:Method, ?result:ReferenceType, ?shape:symbol)
 
 // A call of ?method on a receiver declared as ?type (an interface whose object the container
 // makes) is forwarded by the container's proxy to the objects of bean ?bean: the method their

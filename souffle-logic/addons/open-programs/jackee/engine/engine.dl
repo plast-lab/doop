@@ -961,14 +961,14 @@ mainAnalysis.ModelledReturn(?invo) :-
 // Generated methods' results (GeneratedMethodResult): at each reachable call on a receiver declared
 // as the interface, the result objects (the engine's object of ?result and of its concrete
 // application subclasses), directly or in a container minted per API, shape and result class.
-.decl _E_GenResultObject(?result:ClassType, ?class:ClassType, ?value:Value)
+.decl _E_GenResultObject(?result:ReferenceType, ?class:ClassType, ?value:Value)
 _E_GenResultObject(?r, ?class, cat(?class, "::MockObject")) :-
-  GeneratedMethodResult(_, _, _, ?r, _),
+  GeneratedMethodResult(_, _, _, ?r, _), isClassType(?r),
   basic.SubtypeOf(?class, ?r), isClassType(?class), ConcreteClassType(?class),
   ( ApplicationClass(?class) ; ?class = ?r ).
 _E_MintedObject(?v, ?class) :- _E_GenResultObject(_, ?class, ?v).
 
-.decl _E_GenCall(?ctx:mainAnalysis.configuration.Context, ?ret:Var, ?api:symbol, ?result:ClassType, ?shape:symbol)
+.decl _E_GenCall(?ctx:mainAnalysis.configuration.Context, ?ret:Var, ?api:symbol, ?result:ReferenceType, ?shape:symbol)
 _E_GenCall(?ctx, ?ret, ?api, ?r, ?shape) :-
   GeneratedMethodResult(?api, ?type, ?m, ?r, ?shape),
   Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?d),
@@ -981,7 +981,7 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
   _E_GenCall(?ctx, ?ret, _, ?r, "value"), _E_GenResultObject(?r, _, ?v),
   mainAnalysis.isImmutableHContext(?h).
 
-.decl _E_GenContainer(?api:symbol, ?result:ClassType, ?shape:symbol, ?value:Value, ?type:ReferenceType)
+.decl _E_GenContainer(?api:symbol, ?result:ReferenceType, ?shape:symbol, ?value:Value, ?type:ReferenceType)
 _E_GenContainer(?api, ?r, ?shape, cat("<<", ?api, " ", ?shape, " ", ?r, ">>"), ?t) :-
   _E_GenCall(_, _, ?api, ?r, ?shape),
   ( ?shape = "optional", ?t = "java.util.Optional"
