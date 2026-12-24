@@ -494,8 +494,10 @@ SpringBoot_WebApplicationType(?t) :-
   !_SpringBoot_WebTypeSetInCode(),
   PropertyValue("spring.main.web-application-type", ?v), _SpringBoot_WebTypeProperty(?v, ?t).
 .decl _SpringBoot_ServletIndicators()
+// WebApplicationType.SERVLET_INDICATOR_CLASSES: javax.servlet.Servlet in Boot 2.x, jakarta.servlet.Servlet
+// in Boot 3.x, each with ConfigurableWebApplicationContext.
 _SpringBoot_ServletIndicators() :-
-  ClassPresent("jakarta.servlet.Servlet"),
+  JakartaOrJavaxName("servlet.Servlet", ?servlet), ClassPresent(?servlet),
   ClassPresent("org.springframework.web.context.ConfigurableWebApplicationContext").
 .decl _SpringBoot_ReactiveOnly()
 _SpringBoot_ReactiveOnly() :-
