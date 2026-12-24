@@ -1,0 +1,91 @@
+// ==========================================================================
+// Quarkus Hibernate ORM / Hibernate Reactive with Panache (Quarkus 2.x to 3.x):
+//
+// Panache's operations have no working code in the library: PanacheEntityBase's static methods
+// and PanacheRepositoryBase's default methods only throw (implementationInjectionMissing). At
+// build time Quarkus adds to every entity class its own static methods over that class
+// (PanacheJpaEntityOperationsEnhancer) and to every repository the methods over its entity
+// (PanacheJpaRepositoryEnhancer); both forward to the session with the entity class. Quarkus
+// guide "Simplified Hibernate ORM with Panache" (section "How and why we simplify Hibernate ORM
+// mappings": "we generate the static methods in your entity at build time") and "Simplified
+// Hibernate Reactive with Panache".
+//
+// Here the results are modelled as those of other generated query methods (GeneratedMethodResult):
+//   - Entity.findById(id) / list(...) / findByIdOptional(...) at a static call whose bytecode
+//     names the entity class (the class before the method name in the call's id) return the
+//     entity class's objects (GeneratedStaticResult);
+//   - repository calls (HeroRepository.findById ...) return the repository's entity (its type
+//     argument on PanacheRepositoryBase);
+//   - find(...) / findAll() return a query object over the entity whose list() / firstResult() /
+//     page() ... return the entity's objects again (GeneratedContainerType/-Method);
+//   - Hibernate Reactive: Uni results whose item is the objects or a list of them (Uni<Long>,
+//     Uni<Void> ... are a Uni without item); reactive entities' persist() also returns the entity.
+// Not modelled: stream()/streamAll() results; Kotlin Panache (companion objects).
+// ==========================================================================
+
+.decl _QkP_EntityBase(?base:ClassType)
+_QkP_EntityBase("io.quarkus.hibernate.orm.panache.PanacheEntityBase").
+_QkP_EntityBase("io.quarkus.hibernate.reactive.panache.PanacheEntityBase").
+
+.decl _QkP_RepositoryBase(?base:InterfaceType)
+_QkP_RepositoryBase("io.quarkus.hibernate.orm.panache.PanacheRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase").
+
+.decl _QkP_QueryType(?type:InterfaceType, ?shape:symbol)
+_QkP_QueryType("io.quarkus.hibernate.orm.panache.PanacheQuery", "panache-query").
+_QkP_QueryType("io.quarkus.hibernate.reactive.panache.PanacheQuery", "panache-reactive-query").
+
+GeneratedContainerType("quarkus", ?shape, ?type) :- _QkP_QueryType(?type, ?shape), isReferenceType(?type).
+
+// The Panache API methods and the shape of their results (from the declared generic return type).
+.decl _QkP_ApiMethod(?method:Method)
+_QkP_ApiMethod(?m) :- _QkP_EntityBase(?t), Method_DeclaringType(?m, ?t).
+_QkP_ApiMethod(?m) :- _QkP_RepositoryBase(?t), Method_DeclaringType(?m, ?t).
+_QkP_ApiMethod(?m) :- _QkP_QueryType(?t, _), Method_DeclaringType(?m, ?t).
+
+.decl _QkP_Shape(?method:Method, ?shape:symbol)
+// T findById(id), T firstResult(), T singleResult(): the entity type variable
+_QkP_Shape(?m, "value") :- _QkP_ApiMethod(?m), Method_SignatureReturn(?m, ?sr), TypeVariable(?sr, _, _).
+_QkP_Shape(?m, "optional") :- _QkP_ApiMethod(?m), Method_ReturnType(?m, "java.util.Optional").
+_QkP_Shape(?m, "list") :- _QkP_ApiMethod(?m), Method_ReturnType(?m, "java.util.List").
+_QkP_Shape(?m, ?shape) :- _QkP_ApiMethod(?m), Method_ReturnType(?m, ?t), _QkP_QueryType(?t, ?shape).
+// Uni<T>, Uni<List<T>>, and Uni of anything else (Long, Void, Boolean, Integer, Session)
+_QkP_Shape(?m, ?shape) :-
+  _QkP_ApiMethod(?m), Method_ReturnType(?m, "io.smallrye.mutiny.Uni"),
+  Method_SignatureReturn(?m, ?sr), GenericType_Argument(?sr, 0, ?a, _),
+  ( TypeVariable(?a, _, _), ?shape = "uni"
+  ; GenericType(?a, "java.util.List"), ?shape = "uni-list"
+  ; isType(?a), ?shape = "uni-none" ).
+
+// Entities: concrete application classes extending a PanacheEntityBase.
+.decl _QkP_Entity(?entity:ClassType, ?base:ClassType)
+_QkP_Entity(?e, ?base) :-
+  _QkP_EntityBase(?base), ApplicationClass(?e), ConcreteClassType(?e), basic.SubtypeOf(?e, ?base), ?e != ?base.
+
+// Static operations at the call sites that name the entity class (Villain.listAll() compiles to
+// invokestatic Villain.listAll, which resolves to PanacheEntityBase.listAll).
+GeneratedStaticResult("quarkus", ?invo, ?e, ?shape) :-
+  _QkP_Entity(?e, ?base),
+  Method_DeclaringType(?sig, ?base), Method_Modifier("static", ?sig), _QkP_Shape(?sig, ?shape),
+  Method_SimpleName(?sig, ?n),
+  StaticMethodInvocation(?invo, ?sig, _),
+  contains(cat("/", ?e, ".", ?n, "/"), ?invo).
+
+// Instance operations of reactive entities (persist(), persistAndFlush(): Uni of the entity).
+GeneratedMethodResult("quarkus", ?e, ?m, ?e, ?shape) :-
+  _QkP_Entity(?e, ?base),
+  Method_DeclaringType(?m, ?base), !Method_Modifier("static", ?m), _QkP_Shape(?m, ?shape).
+
+// Repositories: application classes implementing PanacheRepositoryBase<Entity, Id>.
+.decl _QkP_Repository(?repo:ReferenceType, ?base:InterfaceType, ?entity:ClassType)
+_QkP_Repository(?r, ?base, ?e) :-
+  _QkP_RepositoryBase(?base), ApplicationClass(?r), basic.SubtypeOf(?r, ?base),
+  TypeSuperArg(?r, ?base, 0, ?e, _), isClassType(?e).
+
+GeneratedMethodResult("quarkus", ?r, ?m, ?e, ?shape) :-
+  _QkP_Repository(?r, ?base, ?e),
+  Method_DeclaringType(?m, ?base), !Method_Modifier("static", ?m), _QkP_Shape(?m, ?shape).
+
+// Query objects: their methods return the entity by shape (page()/range()/withLock() the query).
+GeneratedContainerMethod("quarkus", ?qshape, ?m, ?shape) :-
+  _QkP_QueryType(?t, ?qshape), Method_DeclaringType(?m, ?t), _QkP_Shape(?m, ?shape).

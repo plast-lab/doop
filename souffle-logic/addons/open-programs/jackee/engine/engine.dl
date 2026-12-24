@@ -963,7 +963,7 @@ mainAnalysis.ModelledReturn(?invo) :-
 // application subclasses), directly or in a container minted per API, shape and result class.
 .decl _E_GenResultObject(?result:ReferenceType, ?class:ClassType, ?value:Value)
 _E_GenResultObject(?r, ?class, cat(?class, "::MockObject")) :-
-  GeneratedMethodResult(_, _, _, ?r, _), isClassType(?r),
+  ( GeneratedMethodResult(_, _, _, ?r, _), isClassType(?r) ; GeneratedStaticResult(_, _, ?r, _) ),
   basic.SubtypeOf(?class, ?r), isClassType(?class), ConcreteClassType(?class),
   ( ApplicationClass(?class) ; ?class = ?r ).
 _E_MintedObject(?v, ?class) :- _E_GenResultObject(_, ?class, ?v).
@@ -977,20 +977,51 @@ _E_GenCall(?ctx, ?ret, ?api, ?r, ?shape) :-
   AssignReturnValue(?invo, ?ret),
   Instruction_Method(?invo, ?in), mainAnalysis.ReachableContext(?ctx, ?in).
 
+// Static call sites the container rewrites (GeneratedStaticResult).
+_E_GenCall(?ctx, ?ret, ?api, ?r, ?shape) :-
+  GeneratedStaticResult(?api, ?invo, ?r, ?shape),
+  AssignReturnValue(?invo, ?ret),
+  Instruction_Method(?invo, ?in), mainAnalysis.ReachableContext(?ctx, ?in).
+// Calls on the container's query objects (GeneratedContainerMethod): the receiver holds the query
+// object over ?r.
+_E_GenCall(?ctx, ?ret, ?api, ?r, ?rs) :-
+  GeneratedContainerMethod(?api, ?shape, ?m, ?rs),
+  Method_SimpleName(?m, ?n), Method_Descriptor(?m, ?d),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, ?n), Method_Descriptor(?sig, ?d),
+  VirtualMethodInvocation_Base(?invo, ?base), AssignReturnValue(?invo, ?ret),
+  _E_GenContainer(?api, ?r, ?shape, ?q, _), mainAnalysis.VarPointsTo(_, ?q, ?ctx, ?base).
+
+// The shapes whose containers exist: those of the calls, and the list a Uni of a list holds.
+.decl _E_GenShape(?api:symbol, ?result:ReferenceType, ?shape:symbol)
+_E_GenShape(?api, ?r, ?shape) :- _E_GenCall(_, _, ?api, ?r, ?shape).
+_E_GenShape(?api, ?r, "list") :- _E_GenShape(?api, ?r, "uni-list").
+
 mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?ret) :-
   _E_GenCall(?ctx, ?ret, _, ?r, "value"), _E_GenResultObject(?r, _, ?v),
   mainAnalysis.isImmutableHContext(?h).
 
 .decl _E_GenContainer(?api:symbol, ?result:ReferenceType, ?shape:symbol, ?value:Value, ?type:ReferenceType)
 _E_GenContainer(?api, ?r, ?shape, cat("<<", ?api, " ", ?shape, " ", ?r, ">>"), ?t) :-
-  _E_GenCall(_, _, ?api, ?r, ?shape),
+  _E_GenShape(?api, ?r, ?shape),
   ( ?shape = "optional", ?t = "java.util.Optional"
   ; ?shape = "list", ?t = "java.util.ArrayList"
-  ; ?shape = "page", ?t = "org.springframework.data.domain.PageImpl" ).
+  ; ?shape = "page", ?t = "org.springframework.data.domain.PageImpl"
+  ; ( ?shape = "uni" ; ?shape = "uni-list" ; ?shape = "uni-none" ),
+    ?t = "io.smallrye.mutiny.operators.uni.builders.UniCreateFromKnownItem"
+  ; GeneratedContainerType(?api, ?shape, ?t) ).
 _E_GenContainer(?api, ?r, "list-of-page", cat("<<", ?api, " page list ", ?r, ">>"), "java.util.ArrayList") :-
-  _E_GenCall(_, _, ?api, ?r, "page").
+  _E_GenShape(?api, ?r, "page").
 _E_GenContainer(?api, ?r, "array", cat("<<", ?api, " ", ?shape, " array ", ?r, ">>"), "java.lang.Object[]") :-
-  _E_GenCall(_, _, ?api, ?r, ?shape), ( ?shape = "list" ; ?shape = "page" ).
+  _E_GenShape(?api, ?r, ?shape), ( ?shape = "list" ; ?shape = "page" ).
+// A Uni's item (UniCreateFromKnownItem.item, emitted by its subscribe): the objects, or the list.
+_E_FieldValue(?h, ?v, ?f, ?h, ?uni) :-
+  _E_GenContainer(_, ?r, "uni", ?uni, _), _E_GenResultObject(?r, _, ?v),
+  Field_DeclaringType(?f, "io.smallrye.mutiny.operators.uni.builders.UniCreateFromKnownItem"), Field_SimpleName(?f, "item"),
+  mainAnalysis.isImmutableHContext(?h).
+_E_FieldValue(?h, ?list, ?f, ?h, ?uni) :-
+  _E_GenContainer(?api, ?r, "uni-list", ?uni, _), _E_GenContainer(?api, ?r, "list", ?list, _),
+  Field_DeclaringType(?f, "io.smallrye.mutiny.operators.uni.builders.UniCreateFromKnownItem"), Field_SimpleName(?f, "item"),
+  mainAnalysis.isImmutableHContext(?h).
 MockObject(?v, ?t),
 mainAnalysis_MockValueConsMacro(?v, ?t) :- _E_GenContainer(_, _, _, ?v, ?t).
 
