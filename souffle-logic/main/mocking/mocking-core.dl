@@ -156,11 +156,39 @@ MOCK_OBJECT_FOR_TYPE(?value, ?type, ?type) :-
   ?value = MOCK_OBJECT_OF_TYPE(?type).
 
 // APPLICATION types: every eligible concrete application class, in BOTH modes.
+// Enum classes excepted (below).
 MOCK_OBJECT_FOR_TYPE(?value, ?class, ?type) :-
   MockSiteType(?type),
   EligibleConcreteImpl(?class, ?type),
   !RefinedClass(?class),            // refined classes are represented per-instance (jackee)
+  !MockEnumClass(?class),
   ?value = MOCK_OBJECT_OF_TYPE(?class).
+
+// An enum class has no instances other than those defined by its enum constants (JLS 8.9): the
+// environment cannot create one (Constructor.newInstance refuses enum classes, JLS 8.9.2 / Javadoc;
+// deserialization and Enum.valueOf return the constants). So an enum-typed mock site gets the
+// constants -- the objects the enum's <clinit> allocates of the class (a constant with a body is an
+// object of an anonymous subclass, allocated there too) -- and no fabricated object whose
+// constructors would run.
+.decl MockEnumClass(?class:ClassType)
+MockEnumClass(?class) :-
+  basic.SubtypeOf(?class, "java.lang.Enum"), ?class != "java.lang.Enum",
+  isClassType(?class), ApplicationClass(?class).
+
+.decl MockEnumConstant(?class:ClassType, ?heap:HeapAllocation)
+MockEnumConstant(?class, ?heap) :-
+  MockEnumClass(?class),
+  HeapAllocation_Type(?heap, ?class),
+  AssignHeapAllocation(?heap, _, ?clinit),
+  Method_SimpleName(?clinit, "<clinit>"),
+  Method_DeclaringType(?clinit, ?enum),
+  MockEnumClass(?enum).
+
+MockObjectForType(?heap, ?type) :-
+  MockSiteType(?type),
+  EligibleConcreteImpl(?class, ?type),
+  MockEnumClass(?class),
+  MockEnumConstant(?class, ?heap).
 
 // LIBRARY abstract/interface types with no application implementation: the
 // policy file (mocking-representative-subtypes.dl) decides which library
