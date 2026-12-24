@@ -1,0 +1,75 @@
+// ==========================================================================
+// Jakarta Batch (JSR 352; jakarta.batch and javax.batch):
+//
+// A job (Job Specification Language XML under META-INF/batch-jobs) names its batch
+// artifacts by CDI bean name or class name; the batch runtime loads them (Jakarta Batch
+// 2.1, section 10.5 "Batch Artifact Loading": through CDI when the reference is a bean
+// name, else by instantiating the class) and calls their programming-model methods
+// (section 9 "Batch Programming Model": chunk ItemReader / ItemProcessor / ItemWriter /
+// CheckpointAlgorithm, Batchlet, the job, step, chunk, item, skip and retry listeners,
+// Decider, and the partition mapper, reducer, collector and analyzer).
+// Chunk processing (section 8.2.1 "Chunk"): readItem's result is passed to processItem;
+// checkpointInfo's result is passed back to open on restart.
+//
+// Known limits: job XML is not read, so every application class implementing a batch
+// artifact interface counts as used; items reach writeItems only as the list its
+// caller (outside the program) builds.
+// ==========================================================================
+
+Api("jakarta-batch").
+ApiFamily("jakarta-batch", "jakarta").
+
+.decl JakartaBatch_ArtifactInterface(?type:ReferenceType)
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.ItemReader", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.ItemProcessor", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.ItemWriter", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.CheckpointAlgorithm", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.Batchlet", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.Decider", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.listener.JobListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.listener.StepListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.ChunkListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.ItemReadListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.ItemProcessListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.ItemWriteListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.SkipReadListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.SkipProcessListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.SkipWriteListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.RetryReadListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.RetryProcessListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.chunk.listener.RetryWriteListener", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.partition.PartitionMapper", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.partition.PartitionReducer", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.partition.PartitionCollector", ?t).
+JakartaBatch_ArtifactInterface(?t) :- JakartaOrJavaxName("batch.api.partition.PartitionAnalyzer", ?t).
+
+.decl JakartaBatch_Artifact(?class:ClassType)
+JakartaBatch_Artifact(?class) :-
+  ApplicationClass(?class), ConcreteClassType(?class),
+  JakartaBatch_ArtifactInterface(?i), basic.SubtypeOf(?class, ?i).
+
+EntryPoint("jakarta-batch", ?run) :-
+  JakartaBatch_Artifact(?c), JakartaBatch_ArtifactInterface(?i), ApiMethodRunOn(?i, ?c, ?run).
+
+// Referenced by class name: the runtime instantiates the class (not a CDI bean).
+EnvironmentCreatedType("jakarta-batch", ?c) :-
+  JakartaBatch_Artifact(?c), !RegistryEntry(_, "jakarta-cdi", ?c).
+EntryPoint("jakarta-batch", ?ctor) :-
+  JakartaBatch_Artifact(?c), !RegistryEntry(_, "jakarta-cdi", ?c), NoArgConstructor(?ctor, ?c).
+
+// Chunk data flow: readItem -> processItem(item); checkpointInfo -> open(checkpoint) of the
+// same reader or writer.
+.decl _JakartaBatch_Run(?suffix:symbol, ?name:symbol, ?class:ClassType, ?run:Method)
+_JakartaBatch_Run(?suffix, ?name, ?c, ?run) :-
+  ( ?suffix = "batch.api.chunk.ItemReader" ; ?suffix = "batch.api.chunk.ItemProcessor" ; ?suffix = "batch.api.chunk.ItemWriter" ),
+  JakartaOrJavaxName(?suffix, ?i), JakartaBatch_Artifact(?c), basic.SubtypeOf(?c, ?i),
+  Method_DeclaringType(?apiMethod, ?i), Method_SimpleName(?apiMethod, ?name),
+  MethodRunOn(?apiMethod, ?c, ?run).
+
+CallbackArgumentFromReturn("jakarta-batch", ?process, 0, ?read) :-
+  _JakartaBatch_Run("batch.api.chunk.ItemReader", "readItem", _, ?read),
+  _JakartaBatch_Run("batch.api.chunk.ItemProcessor", "processItem", _, ?process).
+CallbackArgumentFromReturn("jakarta-batch", ?open, 0, ?info) :-
+  ( ?suffix = "batch.api.chunk.ItemReader" ; ?suffix = "batch.api.chunk.ItemWriter" ),
+  _JakartaBatch_Run(?suffix, "checkpointInfo", ?c, ?info),
+  _JakartaBatch_Run(?suffix, "open", ?c, ?open).
