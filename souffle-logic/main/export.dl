@@ -17,10 +17,14 @@
 .output CallGraphEdge(IO="file",filename="CallGraphEdge.csv",delimiter="\t")
 .output AnyCallGraphEdge(IO="file",filename="AnyCallGraphEdge.csv",delimiter="\t")
 #ifndef USER_DEFINED_PARTITIONS
+// NO_POINTS_TO_EXPORTS: skip the context-sensitive points-to tables (hundreds of GB on large programs);
+// the call graph, Reachable and the metrics are still written.
+#ifndef NO_POINTS_TO_EXPORTS
 .output VarPointsTo(IO="file",filename="VarPointsTo.csv",delimiter="\t")
 .output ReachableContext(IO="file",filename="ReachableContext.csv",delimiter="\t")
 .output InstanceFieldPointsTo(IO="file",filename="InstanceFieldPointsTo.csv",delimiter="\t")
 .output StaticFieldPointsTo(IO="file",filename="StaticFieldPointsTo.csv",delimiter="\t")
+#endif // NO_POINTS_TO_EXPORTS
 //.output ArrayIndexPointsTo(IO="file",filename="ArrayIndexPointsTo.csv",delimiter="\t")
 #else
 .output Stats_Simple_InsensVarPointsTo(IO="file",filename="VarPointsTo.csv",delimiter="\t")
