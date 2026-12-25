@@ -292,3 +292,76 @@ mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
   mainAnalysis.VarPointsTo(?hctx, ?value, _, ?cret),
   AssignReturnValue(?invo, ?ret),
   mainAnalysis.ReachableContext(?ctx, ?caller).
+
+// --------------------------------------------------------------------------
+// Builders and custom (de)serializers (jackson-databind 2.x annotation.JsonDeserialize,
+// JsonSerialize, JsonPOJOBuilder):
+//   - @JsonDeserialize(builder = B) on a type Jackson reads: BuilderBasedDeserializer creates B
+//     with its no-arg constructor, fills it through its "with"-prefixed one-argument methods
+//     (JsonPOJOBuilder.withPrefix, default "with"), its @JsonProperty / @JsonSetter methods (or
+//     annotated fields), and calls its build method (JsonPOJOBuilder.buildMethodName, default
+//     "build") for the object;
+//   - using / contentUsing / keyUsing (and nullsUsing) of @JsonDeserialize / @JsonSerialize on
+//     any type, method, field or parameter: Jackson creates that JsonDeserializer /
+//     KeyDeserializer / JsonSerializer with its no-arg constructor (ClassUtil.createInstance)
+//     and calls deserialize / serialize on it.
+// --------------------------------------------------------------------------
+.decl Jackson_Builder(?type:symbol, ?builder:ClassType)
+Jackson_Builder(?type, ?builder) :-
+  _Jackson_ReadMentioned(?type), isReferenceType(?type),
+  TypeAnnotationValue(as(?type, ReferenceType), "com.fasterxml.jackson.databind.annotation.JsonDeserialize", "builder", -1, "class", ?b, _),
+  isClassType(?b), ?builder = as(?b, ClassType).
+Jackson_Builder(?type, ?builder) :-
+  _Jackson_ReadMentioned(?mentioned), isReferenceType(?mentioned),
+  Jackson_ReadsAs(as(?mentioned, ReferenceType), ?t), ?type = as(?t, symbol),
+  TypeAnnotationValue(?t, "com.fasterxml.jackson.databind.annotation.JsonDeserialize", "builder", -1, "class", ?b, _),
+  isClassType(?b), ?builder = as(?b, ClassType).
+
+.decl _Jackson_BuilderNames(?builder:ClassType, ?withPrefix:symbol, ?build:symbol)
+_Jackson_BuilderNames(?b, ?prefix, ?build) :-
+  Jackson_Builder(_, ?b),
+  ( TypeAnnotationValue(?b, "com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder", "withPrefix", -1, _, ?prefix, _)
+  ; !TypeAnnotationValue(?b, "com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder", "withPrefix", -1, _, _, _), ?prefix = "with" ),
+  ( TypeAnnotationValue(?b, "com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder", "buildMethodName", -1, _, ?build, _)
+  ; !TypeAnnotationValue(?b, "com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder", "buildMethodName", -1, _, _, _), ?build = "build" ).
+
+EntryPoint("jackson", ?ctor) :-
+  Jackson_Builder(_, ?b), ConstructorOf(?ctor, ?b), Method_Arity(?ctor, 0).
+.decl _Jackson_BuilderMethod(?builder:ClassType, ?run:Method)
+_Jackson_BuilderMethod(?b, ?run) :-
+  _Jackson_BuilderNames(?b, _, ?build),
+  Method_SimpleName(?m, ?build), Method_Arity(?m, 0), !Method_Modifier("static", ?m),
+  MethodRunOn(?m, ?b, ?run).
+_Jackson_BuilderMethod(?b, ?run) :-
+  _Jackson_BuilderNames(?b, ?prefix, _),
+  Method_SimpleName(?m, ?name), Method_Arity(?m, 1), !Method_Modifier("static", ?m),
+  Method_Modifier("public", ?m), !ConstructorOf(?m, _),
+  strlen(?name) > strlen(?prefix), substr(?name, 0, strlen(?prefix)) = ?prefix,
+  MethodRunOn(?m, ?b, ?run), Method_DeclaringType(?run, ?b).
+_Jackson_BuilderMethod(?b, ?run) :-
+  Jackson_Builder(_, ?b),
+  Jackson_Annotation("read", ?ann), MethodCarries(?m, ?ann), Method_Arity(?m, 1),
+  !Method_Modifier("static", ?m), MethodRunOn(?m, ?b, ?run).
+EntryPoint("jackson", ?run) :- _Jackson_BuilderMethod(_, ?run).
+BoundDeclaredType("jackson", ?declared, "read") :-
+  _Jackson_BuilderMethod(_, ?run), Method_Arity(?run, 1),
+  FormalParam(0, ?run, ?param),
+  ( Method_SignatureParam(?run, 0, ?declared) ; Var_Type(?param, ?declared) ).
+
+.decl Jackson_CustomCodec(?class:ClassType)
+Jackson_CustomCodec(?class) :-
+  ContainerPresent("jackson"),
+  ( ?ann = "com.fasterxml.jackson.databind.annotation.JsonDeserialize"
+  ; ?ann = "com.fasterxml.jackson.databind.annotation.JsonSerialize" ),
+  ( ?e = "using" ; ?e = "contentUsing" ; ?e = "keyUsing" ; ?e = "nullsUsing" ),
+  AnnotationValue(_, _, ?ann, ?e, -1, "class", ?c, _),
+  isClassType(?c), ConcreteClassType(?c), ApplicationClass(?c),
+  ?class = as(?c, ClassType).
+EntryPoint("jackson", ?ctor) :-
+  Jackson_CustomCodec(?class), ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0).
+EntryPoint("jackson", ?run) :-
+  Jackson_CustomCodec(?class),
+  ( ?api = "com.fasterxml.jackson.databind.JsonDeserializer"
+  ; ?api = "com.fasterxml.jackson.databind.JsonSerializer"
+  ; ?api = "com.fasterxml.jackson.databind.KeyDeserializer" ),
+  ApiMethodRunOn(?api, ?class, ?run).
