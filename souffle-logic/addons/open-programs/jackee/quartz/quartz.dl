@@ -1,28 +1,44 @@
 // ==========================================================================
-// Quartz Scheduler (org.quartz)
+// Quartz Scheduler (org.quartz, 1.x and 2.x):
 //
-// Quartz 2.x, "Jobs and JobDetails": a job is a class implementing org.quartz.Job, named by class
-// in its JobDetail (JobBuilder.newJob(MyJob.class)); for each firing the scheduler's JobFactory
-// makes an instance (SimpleJobFactory: the public no-arg constructor) and calls
-// execute(JobExecutionContext). Nothing in the program calls execute.
-// Here: every concrete application class implementing Job is created by the environment and its
-// execute runs. On Quarkus the job instance comes from CDI instead (QuartzSchedulerImpl's
-// InvokerJobFactory selects the job class from the bean container, CdiAwareJob), and quarkus.dl
-// marks job classes as beans, so the environment object is only made elsewhere.
-// Not modelled: JobDataMap property injection (PropertySettingJobFactory), StatefulJob /
-// InterruptableJob callbacks other than execute.
+// A trigger fires a job: JobRunShell asks the scheduler's JobFactory for an instance of the
+// JobDetail's job class (SimpleJobFactory / PropertySettingJobFactory: the class's public
+// no-arg constructor, reflectively; PropertySettingJobFactory then calls the setters named by
+// the JobDataMap) and calls Job.execute(JobExecutionContext) on it; Scheduler.interrupt calls
+// InterruptableJob.interrupt() (Quartz API documentation: Job, JobFactory, SimpleJobFactory,
+// InterruptableJob). The job class is a Class object or a class name from the job store or a
+// configuration file (quartz.properties, XML job definitions), so no code in the program
+// creates the job or calls execute.
+// Every concrete application class implementing org.quartz.Job is a job class: execute and
+// interrupt run on the job object. Spring's QuartzJobBean subclasses are covered (execute calls
+// executeInternal).
+// Outside Quarkus the job factory creates the job with its public no-arg constructor. On Quarkus
+// the job instance comes from CDI instead (QuartzSchedulerImpl's InvokerJobFactory selects the
+// job class from the bean container, CdiAwareJob), and quarkus.dl marks job classes as beans, so
+// no constructor entry point is added there.
+// Gated on the Quartz job runner (JobRunShell) being in the program.
+//
+// Known limits: the jobs the program actually schedules are not distinguished from the others;
+// JobDataMap setters (PropertySettingJobFactory) are not called.
 // ==========================================================================
 
 Api("quartz").
 ApiFamily("quartz", "quartz").
 
-.decl Quartz_Job(?class:ClassType)
-Quartz_Job(?c) :-
-  isInterfaceType("org.quartz.Job"),
-  ApplicationClass(?c), ConcreteClassType(?c), basic.SubtypeOf(?c, "org.quartz.Job").
+ContainerPresent("quartz") :-
+  isClassType("org.quartz.core.JobRunShell"), !PhantomType("org.quartz.core.JobRunShell").
 
-EntryPoint("quartz", ?run) :- Quartz_Job(?c), ApiMethodRunOn("org.quartz.Job", ?c, ?run).
+.decl Quartz_JobClass(?class:ClassType)
+Quartz_JobClass(?class) :-
+  ContainerPresent("quartz"),
+  ApplicationClass(?class), isClassType(?class), ConcreteClassType(?class),
+  basic.SubtypeOf(?class, "org.quartz.Job").
 
-EnvironmentCreatedType("quartz", ?c) :- Quartz_Job(?c), !Quarkus_Present().
 EntryPoint("quartz", ?ctor) :-
-  Quartz_Job(?c), !Quarkus_Present(), ConstructorOf(?ctor, ?c), Method_Arity(?ctor, 0).
+  Quartz_JobClass(?class), !Quarkus_Present(),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0), Method_Modifier("public", ?ctor).
+
+EntryPoint("quartz", ?run) :-
+  Quartz_JobClass(?class),
+  ( ApiMethodRunOn("org.quartz.Job", ?class, ?run)
+  ; ApiMethodRunOn("org.quartz.InterruptableJob", ?class, ?run) ).
