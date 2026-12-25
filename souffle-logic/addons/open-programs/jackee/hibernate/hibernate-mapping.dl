@@ -104,13 +104,25 @@ EntryPoint("hibernate-mapping", ?ctor) :-
   HibernateMapping_Class(_, _, ?class), ConcreteClassType(?class),
   ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0).
 
-EntryPoint("hibernate-mapping", ?run) :-
+// The accessors run on the mapped objects (the constructor entry point's objects). They are not
+// entry points: an entry point gets a mock object for every parameter type, and those mocks'
+// fields mocks in turn; the property values Hibernate passes come from the database.
+.decl _Hbm_Accessor(?class:ClassType, ?run:Method)
+_Hbm_Accessor(?class, ?run) :-
   HibernateMapping_Property(?class, ?p), _Hbm_Capitalized(?p, ?cap),
   ( ?name = cat("get", ?cap), Method_Arity(?method, 0)
   ; ?name = cat("is", ?cap), Method_Arity(?method, 0)
   ; ?name = cat("set", ?cap), Method_Arity(?method, 1) ),
   Method_SimpleName(?method, ?name), !Method_Modifier("static", ?method),
   MethodRunOn(?method, ?class, ?run).
+
+mainAnalysis.ReachableContext(?ctx, ?run),
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  _Hbm_Accessor(?class, ?run), ThisVar(?run, ?this),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0), EntryPoint("hibernate-mapping", ?ctor),
+  ThisVar(?ctor, ?cthis), mainAnalysis.VarPointsTo(?h, ?v, _, ?cthis),
+  mainAnalysis.Value_Type(?v, ?class),
+  mainAnalysis.isImmutableContext(?ctx).
 
 // <generator class="G">: Hibernate creates G and calls the IdentifierGenerator methods.
 .decl HibernateMapping_Generator(?class:ClassType)
