@@ -224,6 +224,33 @@ Jackson_ReadsAs(?type, ?class) :-
   basic.SubtypeOf(?class, ?type), ?class != ?type,
   isClassType(?class), ApplicationClass(?class), ConcreteClassType(?class).
 
+// @JsonTypeInfo(use = NAME) without @JsonSubTypes: the subtypes and their names come from
+// @JsonTypeName or from ObjectMapper.registerSubtypes(Class... / NamedType...) calls
+// (StdSubtypeResolver.collectAndResolveSubtypesByTypeId). Registrations in code are not read
+// (their arguments are computed), so when application code registers subtypes, a NAME-typed base
+// is read as any concrete application subtype; otherwise as its @JsonTypeName subtypes. The
+// @JsonTypeInfo defaultImpl is read as well.
+.decl _Jackson_TypeInfoByName(?type:ReferenceType)
+_Jackson_TypeInfoByName(?type) :-
+  ContainerPresent("jackson"),
+  TypeAnnotationValue(?type, "com.fasterxml.jackson.annotation.JsonTypeInfo", "use", -1, "enum", ?use, _),
+  ( ?use = "NAME" ; ?use = "SIMPLE_NAME" ).
+.decl _Jackson_AppRegistersSubtypes()
+_Jackson_AppRegistersSubtypes() :-
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, "registerSubtypes"),
+  Method_DeclaringType(?sig, "com.fasterxml.jackson.databind.ObjectMapper"),
+  Instruction_Method(?invo, ?caller), ApplicationMethod(?caller).
+Jackson_ReadsAs(?type, ?class) :-
+  _Jackson_TypeInfoByName(?annotated), basic.SubtypeOf(?type, ?annotated),
+  ( isInterfaceType(?type) ; AbstractClassType(?type) ),
+  basic.SubtypeOf(?class, ?type), ?class != ?type,
+  isClassType(?class), ApplicationClass(?class), ConcreteClassType(?class),
+  ( _Jackson_AppRegistersSubtypes() ; TypeCarries(?class, "com.fasterxml.jackson.annotation.JsonTypeName") ).
+Jackson_ReadsAs(?type, ?class) :-
+  ContainerPresent("jackson"),
+  TypeAnnotationValue(?type, "com.fasterxml.jackson.annotation.JsonTypeInfo", "defaultImpl", -1, "class", ?c, _),
+  isClassType(?c), ?class = as(?c, ReferenceType).
+
 // The concrete classes a type is read as, through chains (a listed subtype with its own
 // @JsonDeserialize(as = ...)).
 .decl _Jackson_ReadsAsStar(?type:ReferenceType, ?class:ReferenceType)
