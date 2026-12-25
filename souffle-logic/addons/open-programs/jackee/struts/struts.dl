@@ -9,9 +9,9 @@
 // Convention plugin's @Action / @Result.
 // Present when the Struts dispatcher is in the program.
 //
-// Known limits: struts.xml is not read (its action classes and methods are taken from the
-// Action interface and the annotations); request parameter names are unknown, so all public
-// setters run.
+// struts.xml is read for action classes, action methods and interceptors (below).
+// Known limits: request parameter names are unknown, so all public setters run; wildcard
+// method names ({1}) and regex: allowed-methods patterns are not expanded.
 // ==========================================================================
 
 Api("struts").
@@ -70,3 +70,108 @@ EntryPoint("struts", ?m) :-
   ( match("set[A-Z].*", ?name), FormalParam(0, ?m, _), !FormalParam(1, ?m, _)
   ; match("(get|is)[A-Z].*", ?name), !FormalParam(0, ?m, _) ),
   Method_DeclaringType(?m, ?decl), ApplicationClass(?decl).
+
+// --------------------------------------------------------------------------
+// struts.xml (Struts 2 configuration, https://struts.apache.org/core-developers/struts-xml):
+// <package><action name class method> declares action classes (any class: POJO actions need not
+// implement Action) and the method an action runs; <allowed-methods> and the package's
+// <global-allowed-methods> list the methods Strict Method Invocation lets a request run
+// (action!method, method:name, wildcards; https://struts.apache.org/core-developers/action-configuration,
+// "Strict Method Invocation"). An action method is public with no parameters
+// (https://struts.apache.org/core-developers/action-configuration, "Action Methods").
+// <interceptors><interceptor class> are built by the ObjectFactory (buildInterceptor), init()
+// is called, intercept(ActionInvocation) runs around every action of a stack using them, and
+// destroy() at shutdown (https://struts.apache.org/core-developers/interceptors).
+// --------------------------------------------------------------------------
+
+.decl Struts_XmlFile(?file:symbol)
+Struts_XmlFile(?file) :-
+  ContainerPresent("struts"),
+  XMLNode(?file, _, "-1", _, "struts", _).
+
+.decl _Struts_XmlChild(?file:symbol, ?parent:symbol, ?node:symbol, ?name:symbol)
+_Struts_XmlChild(?file, ?parent, ?node, ?name) :-
+  Struts_XmlFile(?file), XMLNode(?file, ?node, ?parent, _, ?name, _).
+
+// <action class="..."> (package > action); the package node is kept for global-allowed-methods.
+.decl Struts_XmlAction(?file:symbol, ?package:symbol, ?node:symbol, ?class:ClassType)
+Struts_XmlAction(?file, ?package, ?node, ?class) :-
+  _Struts_XmlChild(?file, ?package, ?node, "action"),
+  XMLNodeAttribute(?file, ?node, _, "class", _, ?class),
+  isClassType(?class), ApplicationClass(?class), ConcreteClassType(?class).
+
+Struts_Action(?class) :- Struts_XmlAction(_, _, _, ?class).
+
+// Method names: method="...", <allowed-methods> of the action, <global-allowed-methods> of its package.
+// Element text is a comma/space-separated list (a newline in XMLNodeData is written as \n).
+.decl _Struts_MethodList(?file:symbol, ?action:symbol, ?raw:symbol)
+_Struts_MethodList(?file, ?action, ?raw) :-
+  Struts_XmlAction(?file, _, ?action, _),
+  XMLNodeAttribute(?file, ?action, _, "method", _, ?raw).
+_Struts_MethodList(?file, ?action, ?raw) :-
+  Struts_XmlAction(?file, _, ?action, _),
+  _Struts_XmlChild(?file, ?action, ?list, "allowed-methods"),
+  XMLNodeData(?file, ?list, ?raw).
+_Struts_MethodList(?file, ?action, ?raw) :-
+  Struts_XmlAction(?file, ?package, ?action, _),
+  _Struts_XmlChild(?file, ?package, ?list, "global-allowed-methods"),
+  XMLNodeData(?file, ?list, ?raw).
+
+.decl _Struts_Raw(?raw:symbol)
+_Struts_Raw(?raw) :- _Struts_MethodList(_, _, ?raw).
+.decl _Struts_Pos(?raw:symbol, ?i:number)
+_Struts_Pos(?raw, -1) :- _Struts_Raw(?raw).
+_Struts_Pos(?raw, ?i + 1) :- _Struts_Pos(?raw, ?i), ?i < strlen(?raw).
+.decl _Struts_Sep(?raw:symbol, ?i:number)
+_Struts_Sep(?raw, -1) :- _Struts_Raw(?raw).
+_Struts_Sep(?raw, strlen(?raw)) :- _Struts_Raw(?raw).
+_Struts_Sep(?raw, ?i) :-
+  _Struts_Pos(?raw, ?i), ?i >= 0, ?i < strlen(?raw), ?ch = substr(?raw, ?i, 1),
+  ( ?ch = "," ; ?ch = " " ; ?ch = ";" ; ?ch = "\t" ; ?ch = "\\" ).
+_Struts_Sep(?raw, ?i) :-
+  _Struts_Pos(?raw, ?i), ?i > 0, ?i < strlen(?raw),
+  substr(?raw, ?i, 1) = "n", substr(?raw, ?i - 1, 1) = "\\".
+.decl _Struts_Token(?raw:symbol, ?token:symbol)
+_Struts_Token(?raw, substr(?raw, ?a + 1, ?b - ?a - 1)) :-
+  _Struts_Sep(?raw, ?a), _Struts_Sep(?raw, ?b), ?a + 1 < ?b,
+  !_Struts_SepBetween(?raw, ?a, ?b).
+.decl _Struts_SepBetween(?raw:symbol, ?a:number, ?b:number)
+_Struts_SepBetween(?raw, ?a, ?b) :-
+  _Struts_Sep(?raw, ?a), _Struts_Sep(?raw, ?b), _Struts_Sep(?raw, ?m), ?a < ?m, ?m < ?b.
+
+.decl Struts_ActionMethod(?class:ClassType, ?run:Method)
+Struts_ActionMethod(?class, ?run) :-
+  Struts_XmlAction(?file, _, ?action, ?class),
+  _Struts_MethodList(?file, ?action, ?raw), _Struts_Token(?raw, ?name),
+  MethodRunOn(?m, ?class, ?run), Method_SimpleName(?m, ?name),
+  Method_Arity(?m, 0), Method_Modifier("public", ?m), !Method_Modifier("static", ?m).
+
+EntryPoint("struts", ?run) :- Struts_ActionMethod(_, ?run).
+
+// Interceptors declared in struts.xml.
+.decl Struts_InterceptorInterface(?type:ReferenceType)
+Struts_InterceptorInterface("com.opensymphony.xwork2.interceptor.Interceptor").
+Struts_InterceptorInterface("org.apache.struts2.interceptor.Interceptor").
+
+.decl Struts_XmlInterceptor(?class:ClassType)
+Struts_XmlInterceptor(?class) :-
+  _Struts_XmlChild(?file, ?stack, ?node, "interceptor"),
+  _Struts_XmlChild(?file, _, ?stack, "interceptors"),
+  XMLNodeAttribute(?file, ?node, _, "class", _, ?class),
+  isClassType(?class), ApplicationClass(?class), ConcreteClassType(?class).
+
+EnvironmentCreatedType("struts", ?class) :- Struts_XmlInterceptor(?class).
+EntryPoint("struts", ?ctor) :- Struts_XmlInterceptor(?class), NoArgConstructor(?ctor, ?class).
+EntryPoint("struts", ?run) :-
+  Struts_XmlInterceptor(?class), Struts_InterceptorInterface(?i), ApiMethodRunOn(?i, ?class, ?run).
+
+// --------------------------------------------------------------------------
+// Request parameters into nested properties (ParametersInterceptor: OGNL expressions such as
+// bean.name call getBean() and set name on what it returns; Struts type conversion creates a
+// null nested object with its no-arg constructor, https://struts.apache.org/core-developers/type-conversion
+// "Null Property Handling"); results read nested getters (OGNL value stack in the views).
+// The action is created by Struts (above), so it is a bound root.
+// --------------------------------------------------------------------------
+BoundRootType("struts", ?class, "read") :- Struts_Action(?class).
+BoundRootType("struts", ?class, "write") :- Struts_Action(?class).
+BindsIntoExistingValues("struts").
