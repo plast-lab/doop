@@ -15,7 +15,8 @@
 // attributes, e.g. Spring's per-request objects, are read back by the framework code that has
 // them anyway, and adding them to every read would only blur it). Attribute names are often
 // computed (Class.getName()): a constant name (StringConstantText) only reads values stored under
-// the same constant or under a computed name; a computed name reads every value of the kind.
+// the same constant or under a computed name; a computed name reads the values stored under
+// computed names (reading every value of the kind made plain dotCMS too slow).
 //
 // Known limits: computed names are not resolved; PageContext scopes, removeAttribute and
 // getAttributeNames are not modelled.
@@ -53,11 +54,11 @@ ServletAttribute_Stored(?kind, ?name, ?hctx, ?value) :-
   mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?arg).
 
 // A constant name reads what was stored under that name or under a computed one; a computed
-// name reads everything stored on that holder kind.
+// name reads what was stored under computed names.
 mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
   _ServletAttr_Call(?kind, "getAttribute", ?invo, ?inmethod),
   _ServletAttr_Name(?invo, ?name),
   AssignReturnValue(?invo, ?ret),
   mainAnalysis.ReachableContext(?ctx, ?inmethod),
   ServletAttribute_Stored(?kind, ?stored, ?hctx, ?value),
-  ( ?name = "*" ; ?stored = "*" ; ?stored = ?name ).
+  ( ?stored = "*" ; ?stored = ?name ).
