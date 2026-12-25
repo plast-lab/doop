@@ -17,6 +17,7 @@
 //   3. Constructors
 //   4. Phase 1 (IoC inputs)
 //   5. Phase 2 (IoC outputs)
+//   6. Client API
 // ==========================================================================
 
 
@@ -342,3 +343,60 @@ EntryPoint("jakarta-rest", ?run) :-
   JakartaRest_Application(?class),
   JakartaRest_ApplicationType(?app),
   ApiMethodRunOn(?app, ?class, ?run).
+
+
+// --------------------------------------------------------------------------
+// 6. Client API
+// --------------------------------------------------------------------------
+// Jakarta RESTful Web Services 3.1, chapter "Client API": a request built with ClientBuilder /
+// WebTarget / Invocation.Builder returns the response entity read by the message body reader
+// as the type the call names: SyncInvoker get/post/put/method(..., Class<T>) or
+// (..., GenericType<T>), Response.readEntity(Class<T>) / readEntity(GenericType<T>), and the
+// RxInvoker extensions (RESTEasy Reactive's UniInvoker returns Uni<T>). The response has no code
+// in the program, so it is modelled as a generated call result (GeneratedCallResult) of the
+// named type: a class literal, or the type argument of an anonymous GenericType subclass
+// (new GenericType<List<TransitPath>>() {}); List<C> gives a list of C, and a Uni result a Uni of
+// it. The entity type is bound for reading, as a resource method's entity parameter.
+// The class literal and the GenericType object are followed through local assignments in the
+// calling method only. Not modelled: CompletionStage / Future results, InvocationCallback,
+// new GenericType<>(Type).
+
+.decl _JakartaRest_TypeArgVar(?var:Var, ?type:symbol)
+_JakartaRest_TypeArgVar(?var, ?class) :-
+  AssignHeapAllocation(?heap, ?var, ?m), ApplicationMethod(?m),
+  ClassHeap_InstanceType(?heap, ?class).
+_JakartaRest_TypeArgVar(?var, ?arg) :-
+  AssignHeapAllocation(?heap, ?var, ?m), ApplicationMethod(?m),
+  HeapAllocation_Type(?heap, ?anon), Type_GenericSuperType(?anon, ?gs),
+  GenericType(?gs, ?gt), JakartaOrJavaxName("ws.rs.core.GenericType", ?gt),
+  GenericType_Argument(?gs, 0, ?arg, _).
+_JakartaRest_TypeArgVar(?to, ?t) :-
+  _JakartaRest_TypeArgVar(?from, ?t),
+  ( AssignLocal(?from, ?to, _) ; AssignCast(_, ?from, ?to, _) ).
+
+.decl _JakartaRest_ClientApiType(?type:ReferenceType)
+_JakartaRest_ClientApiType(?t) :-
+  ( ?n = "ws.rs.client.SyncInvoker" ; ?n = "ws.rs.client.RxInvoker" ; ?n = "ws.rs.core.Response" ),
+  JakartaOrJavaxName(?n, ?t), isReferenceType(?t).
+
+// The entity type named at a client call (its index in the call's arguments does not matter).
+.decl JakartaRest_ClientCall(?invo:MethodInvocation, ?type:symbol, ?uni:symbol)
+JakartaRest_ClientCall(?invo, ?t, ?uni) :-
+  _JakartaRest_ClientApiType(?api),
+  MethodInvocation_Method(?invo, ?sig),
+  Method_DeclaringType(?sig, ?decl), basic.SubtypeOf(?decl, ?api),
+  FormalParam(?i, ?sig, ?formal), Var_Type(?formal, ?ft),
+  ( ?ft = "java.lang.Class" ; JakartaOrJavaxName("ws.rs.core.GenericType", ?ft) ),
+  ActualParam(?i, ?invo, ?actual), _JakartaRest_TypeArgVar(?actual, ?t),
+  Method_ReturnType(?sig, ?rt),
+  ( ?rt = "io.smallrye.mutiny.Uni", ?uni = "uni"
+  ; ?rt = "java.lang.Object", ?uni = "" ).
+
+GeneratedCallResult("jakarta-rest", ?invo, ?r, ?shape) :-
+  JakartaRest_ClientCall(?invo, ?t, ?uni),
+  ( isClassType(?t), ?r = ?t, ( ?uni = "", ?shape = "value" ; ?uni = "uni", ?shape = "uni" )
+  ; GenericType(?t, ?coll), ( ?coll = "java.util.List" ; ?coll = "java.util.Collection" ; ?coll = "java.util.Set" ),
+    GenericType_Argument(?t, 0, ?e, _), isClassType(?e), ?r = ?e,
+    ( ?uni = "", ?shape = "list" ; ?uni = "uni", ?shape = "uni-list" ) ).
+
+BoundDeclaredType("jakarta-rest", ?t, "read") :- JakartaRest_ClientCall(_, ?t, _).

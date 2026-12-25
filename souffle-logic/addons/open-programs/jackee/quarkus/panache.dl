@@ -13,7 +13,7 @@
 // Here the results are modelled as those of other generated query methods (GeneratedMethodResult):
 //   - Entity.findById(id) / list(...) / findByIdOptional(...) at a static call whose bytecode
 //     names the entity class (the class before the method name in the call's id) return the
-//     entity class's objects (GeneratedStaticResult);
+//     entity class's objects (GeneratedCallResult);
 //   - repository calls (HeroRepository.findById ...) return the repository's entity (its type
 //     argument on PanacheRepositoryBase);
 //   - find(...) / findAll() return a query object over the entity whose list() / firstResult() /
@@ -70,7 +70,7 @@ _QkP_Entity(?e, ?base) :-
 
 // Static operations at the call sites that name the entity class (Villain.listAll() compiles to
 // invokestatic Villain.listAll, which resolves to PanacheEntityBase.listAll).
-GeneratedStaticResult("quarkus", ?invo, ?e, ?shape) :-
+GeneratedCallResult("quarkus", ?invo, ?e, ?shape) :-
   _QkP_Entity(?e, ?base),
   Method_DeclaringType(?sig, ?base), Method_Modifier("static", ?sig), _QkP_Shape(?sig, ?shape),
   Method_SimpleName(?sig, ?n),

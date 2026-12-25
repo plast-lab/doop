@@ -314,10 +314,11 @@ EntryPoint(?container, ?method) :-
 // Spring Data: query methods return the repository's domain type (Zone findByCode, List<Zone> findAll)
 .decl GeneratedMethodResult(?api:symbol, ?type:ReferenceType, ?method:Method, ?result:ReferenceType, ?shape:symbol)
 
-// The same at one static call site the container rewrites at build time (Quarkus Panache: the
+// The same at one call site whose result is made outside the program (Quarkus Panache: the
 // operations an entity class inherits from PanacheEntityBase are replaced in the entity class by
-// methods over that class, so Villain.findById(id) returns a Villain).
-.decl GeneratedStaticResult(?api:symbol, ?invo:MethodInvocation, ?result:ClassType, ?shape:symbol)
+// methods over that class, so Villain.findById(id) returns a Villain; Jakarta REST Client API:
+// get(Villain.class) returns the response entity read as a Villain).
+.decl GeneratedCallResult(?api:symbol, ?invo:MethodInvocation, ?result:ClassType, ?shape:symbol)
 
 // A query object the container makes for a result class (shape ?shape) has type ?type (an
 // interface: the object has no code of its own; its methods answer by GeneratedContainerMethod).

@@ -969,7 +969,7 @@ mainAnalysis.ModelledReturn(?invo) :-
 // application subclasses), directly or in a container minted per API, shape and result class.
 .decl _E_GenResultObject(?result:ReferenceType, ?class:ClassType, ?value:Value)
 _E_GenResultObject(?r, ?class, cat(?class, "::MockObject")) :-
-  ( GeneratedMethodResult(_, _, _, ?r, _), isClassType(?r) ; GeneratedStaticResult(_, _, ?r, _) ),
+  ( GeneratedMethodResult(_, _, _, ?r, _), isClassType(?r) ; GeneratedCallResult(_, _, ?r, _) ),
   basic.SubtypeOf(?class, ?r), isClassType(?class), ConcreteClassType(?class),
   ( ApplicationClass(?class) ; ?class = ?r ).
 _E_MintedObject(?v, ?class) :- _E_GenResultObject(_, ?class, ?v).
@@ -983,9 +983,9 @@ _E_GenCall(?ctx, ?ret, ?api, ?r, ?shape) :-
   AssignReturnValue(?invo, ?ret),
   Instruction_Method(?invo, ?in), mainAnalysis.ReachableContext(?ctx, ?in).
 
-// Static call sites the container rewrites (GeneratedStaticResult).
+// Call sites whose result is made outside the program (GeneratedCallResult).
 _E_GenCall(?ctx, ?ret, ?api, ?r, ?shape) :-
-  GeneratedStaticResult(?api, ?invo, ?r, ?shape),
+  GeneratedCallResult(?api, ?invo, ?r, ?shape),
   AssignReturnValue(?invo, ?ret),
   Instruction_Method(?invo, ?in), mainAnalysis.ReachableContext(?ctx, ?in).
 // Calls on the container's query objects (GeneratedContainerMethod): the receiver holds the query
