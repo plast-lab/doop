@@ -158,6 +158,43 @@ JakartaPersistence_ExplicitAccess(?class, ?access) :-
   !XMLNodeAttribute(?file, ?node, _, "access", _, _),
   _JakartaPersistence_OrmDefaultAccess(?file, ?access).
 
+// --------------------------------------------------------------------------
+// Hibernate bytecode enhancement (Hibernate ORM User Guide, "Bytecode Enhancement"; the build-time
+// enhancer of hibernate-enhance-maven-plugin / Gradle plugin). An enhanced entity class implements
+// org.hibernate.engine.spi.ManagedEntity (in-line dirty tracking of the persistence context:
+// $$_hibernate_getEntityEntry, set/getPrevious/NextManagedEntity, ...),
+// PersistentAttributeInterceptable ($$_hibernate_get/setInterceptor) and, with dirty tracking,
+// SelfDirtinessTracker / CompositeTracker / CompositeOwner; Hibernate's runtime calls these
+// methods on every managed instance (StatefulPersistenceContext, EntityEntryContext). For field
+// access it reads and writes persistent attributes through the generated $$_hibernate_read_<f> /
+// $$_hibernate_write_<f> methods (EnhancedGetterImpl / EnhancedSetterImpl). The methods are in the
+// class files, so they are program code: they run on the entity objects.
+// --------------------------------------------------------------------------
+.decl JakartaPersistence_HibernateEnhancedInterface(?type:ReferenceType)
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.ManagedEntity").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.ManagedComposite").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.ManagedMappedSuperclass").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.PersistentAttributeInterceptable").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.SelfDirtinessTracker").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.ExtendedSelfDirtinessTracker").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.CompositeTracker").
+JakartaPersistence_HibernateEnhancedInterface("org.hibernate.engine.spi.CompositeOwner").
+
+.decl JakartaPersistence_HibernateEnhanced(?class:ClassType)
+JakartaPersistence_HibernateEnhanced(?class) :-
+  JakartaPersistence_EntityOrEmbeddable(?class),
+  JakartaPersistence_HibernateEnhancedInterface(?i), isInterfaceType(?i), basic.SubtypeOf(?class, ?i).
+
+EntryPoint("jakarta-persistence", ?run) :-
+  JakartaPersistence_HibernateEnhanced(?class),
+  JakartaPersistence_HibernateEnhancedInterface(?i), basic.SubtypeOf(?class, ?i),
+  ApiMethodRunOn(?i, ?class, ?run).
+EntryPoint("jakarta-persistence", ?run) :-
+  JakartaPersistence_HibernateEnhanced(?class),
+  MethodRunOn(?m, ?class, ?run), Method_SimpleName(?m, ?n),
+  ( substr(?n, 0, 18) = "$$_hibernate_read_" ; substr(?n, 0, 19) = "$$_hibernate_write_" ),
+  !Method_Modifier("static", ?m).
+
 // Jakarta: entity lifecycle callbacks declared on an entity or mapped superclass.
 // They are non-static, take no parameters and may have any visibility.
 .decl JakartaPersistence_EntityCallback(?method:Method)
