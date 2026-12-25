@@ -10,7 +10,9 @@
 // setters, nested properties), processValidate calls F.validate(mapping, request); the JSP
 // tags read F's properties (getters). <plug-in className="P"> objects are created and get
 // init(ActionServlet, ModuleConfig) / destroy(); <controller processorClass="X"> replaces the
-// RequestProcessor (init, process(request, response)).
+// RequestProcessor (init, process(request, response)); <message-resources factory="M">
+// names the MessageResourcesFactory whose createResources(config) makes the module's
+// message resources (MessageResourcesFactory.createFactory).
 // Action subclasses that dispatch on a request parameter (DispatchAction, LookupDispatchAction,
 // MappingDispatchAction) and portal frameworks built on Struts actions (Liferay's
 // PortletAction: processAction / render(ActionMapping, ActionForm, PortletConfig, request,
@@ -67,7 +69,8 @@ Struts1_ConfiguredClass(?role, ?class) :-
   ( ?element = "action", ?attr = "type", ?role = "action"
   ; ?element = "form-bean", ?attr = "type", ?role = "form"
   ; ?element = "plug-in", ?attr = "className", ?role = "plugin"
-  ; ?element = "controller", ?attr = "processorClass", ?role = "processor" ),
+  ; ?element = "controller", ?attr = "processorClass", ?role = "processor"
+  ; ?element = "message-resources", ?attr = "factory", ?role = "resources-factory" ),
   XMLNodeAttribute(?file, ?node, _, ?attr, _, ?name),
   isClassType(?name), ApplicationClass(?name), ConcreteClassType(?name),
   ?class = as(?name, ClassType).
@@ -101,9 +104,11 @@ BoundDeclaredType("struts1", ?class, "read") :- Struts1_ConfiguredClass("form", 
 BoundDeclaredType("struts1", ?class, "write") :- Struts1_ConfiguredClass("form", ?class).
 
 // Plug-ins: init(ActionServlet, ModuleConfig), destroy(). Request processors: init, process.
+// Message resources factories: createResources.
 EntryPoint("struts1", ?run) :-
   ( Struts1_ConfiguredClass("plugin", ?class), ( ?name = "init" ; ?name = "destroy" )
-  ; Struts1_ConfiguredClass("processor", ?class), ( ?name = "init" ; ?name = "process" ; ?name = "destroy" ) ),
+  ; Struts1_ConfiguredClass("processor", ?class), ( ?name = "init" ; ?name = "process" ; ?name = "destroy" )
+  ; Struts1_ConfiguredClass("resources-factory", ?class), ?name = "createResources" ),
   Method_SimpleName(?method, ?name),
   Method_Modifier("public", ?method), !Method_Modifier("static", ?method),
   MethodRunOn(?method, ?class, ?run).
