@@ -112,6 +112,52 @@ JakartaPersistence_Embeddable(?class) :-
 JakartaPersistence_EntityOrEmbeddable(?class) :- JakartaPersistence_Entity(?class).
 JakartaPersistence_EntityOrEmbeddable(?class) :- JakartaPersistence_Embeddable(?class).
 
+// --------------------------------------------------------------------------
+// 2b. XML mapping descriptors (orm.xml)
+// --------------------------------------------------------------------------
+// Jakarta Persistence 3.1, chapter 12 ("XML Object/Relational Mapping Descriptor"): an
+// <entity-mappings> file (META-INF/orm.xml, or a <mapping-file> named in persistence.xml, section
+// 8.2.1.6.2) declares managed classes with <entity class>, <mapped-superclass class> and
+// <embeddable class>; a class name that is not fully qualified is relative to the file's
+// <package> (12.2.1.4); access="PROPERTY|FIELD" on the element sets the access type (12.2.3.x),
+// as does the file's <access> default (12.2.1.3). metadata-complete classes carry no annotations
+// at all, so without this they were not entities. Files in application archives are read whether
+// or not persistence.xml lists them.
+
+.decl _JakartaPersistence_OrmFile(?file:symbol)
+_JakartaPersistence_OrmFile(?file) :- XMLNode(?file, _, "-1", _, "entity-mappings", _).
+
+.decl _JakartaPersistence_OrmPackage(?file:symbol, ?package:symbol)
+_JakartaPersistence_OrmPackage(?file, ?pkg) :-
+  _JakartaPersistence_OrmFile(?file), XMLNode(?file, ?root, "-1", _, "entity-mappings", _),
+  XMLNode(?file, ?p, ?root, _, "package", _), XMLNodeData(?file, ?p, ?pkg).
+
+.decl _JakartaPersistence_OrmDefaultAccess(?file:symbol, ?access:symbol)
+_JakartaPersistence_OrmDefaultAccess(?file, ?access) :-
+  _JakartaPersistence_OrmFile(?file), XMLNode(?file, ?root, "-1", _, "entity-mappings", _),
+  XMLNode(?file, ?a, ?root, _, "access", _), XMLNodeData(?file, ?a, ?access).
+
+.decl JakartaPersistence_XmlManaged(?class:ClassType, ?kind:symbol, ?file:symbol, ?node:symbol)
+JakartaPersistence_XmlManaged(?class, ?kind, ?file, ?node) :-
+  _JakartaPersistence_OrmFile(?file), XMLNode(?file, ?node, _, _, ?kind, _),
+  ( ?kind = "entity" ; ?kind = "mapped-superclass" ; ?kind = "embeddable" ),
+  XMLNodeAttribute(?file, ?node, _, "class", _, ?name),
+  ( ?class = ?name ; _JakartaPersistence_OrmPackage(?file, ?pkg), ?class = cat(?pkg, ".", ?name) ),
+  isClassType(?class), ApplicationClass(?class).
+
+JakartaPersistence_EntityOrMappedSuperclass(?class) :-
+  ( JakartaPersistence_XmlManaged(?class, "entity", _, _) ; JakartaPersistence_XmlManaged(?class, "mapped-superclass", _, _) ).
+JakartaPersistence_Entity(?class) :- JakartaPersistence_XmlManaged(?class, "entity", _, _), ConcreteClassType(?class).
+JakartaPersistence_Embeddable(?class) :- JakartaPersistence_XmlManaged(?class, "embeddable", _, _), ConcreteClassType(?class).
+
+JakartaPersistence_ExplicitAccess(?class, ?access) :-
+  JakartaPersistence_XmlManaged(?class, _, ?file, ?node),
+  XMLNodeAttribute(?file, ?node, _, "access", _, ?access).
+JakartaPersistence_ExplicitAccess(?class, ?access) :-
+  JakartaPersistence_XmlManaged(?class, _, ?file, ?node),
+  !XMLNodeAttribute(?file, ?node, _, "access", _, _),
+  _JakartaPersistence_OrmDefaultAccess(?file, ?access).
+
 // Jakarta: entity lifecycle callbacks declared on an entity or mapped superclass.
 // They are non-static, take no parameters and may have any visibility.
 .decl JakartaPersistence_EntityCallback(?method:Method)
