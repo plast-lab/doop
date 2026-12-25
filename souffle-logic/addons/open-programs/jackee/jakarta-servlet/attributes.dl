@@ -14,9 +14,10 @@
 // value of setAttribute on that kind in reachable application code (the framework's own
 // attributes, e.g. Spring's per-request objects, are read back by the framework code that has
 // them anyway, and adding them to every read would only blur it). Attribute names are often
-// computed (Class.getName()), so names are not matched.
+// computed (Class.getName()): a constant name (StringConstantText) only reads values stored under
+// the same constant or under a computed name; a computed name reads every value of the kind.
 //
-// Known limits: names are not distinguished; PageContext scopes, removeAttribute and
+// Known limits: computed names are not resolved; PageContext scopes, removeAttribute and
 // getAttributeNames are not modelled.
 // ==========================================================================
 
@@ -35,16 +36,28 @@ _ServletAttr_Call(?kind, ?name, ?invo, ?inmethod) :-
   _ServletAttr_Holder(?kind, ?holder), basic.SubtypeOf(?decl, ?holder),
   Instruction_Method(?invo, ?inmethod).
 
-.decl ServletAttribute_Stored(?kind:symbol, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
-ServletAttribute_Stored(?kind, ?hctx, ?value) :-
+// Attribute name of a call: the constant text of the name argument, or "*" when it is computed.
+.decl _ServletAttr_Name(?invo:MethodInvocation, ?name:symbol)
+_ServletAttr_Name(?invo, ?name) :-
+  _ServletAttr_Call(_, _, ?invo, _), ActualParam(0, ?invo, ?arg),
+  ( mainAnalysis.StringConstantText(?arg, ?name)
+  ; !mainAnalysis.StringConstantText(?arg, _), ?name = "*" ).
+
+.decl ServletAttribute_Stored(?kind:symbol, ?name:symbol, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
+ServletAttribute_Stored(?kind, ?name, ?hctx, ?value) :-
   _ServletAttr_Call(?kind, "setAttribute", ?invo, ?inmethod),
   ApplicationMethod(?inmethod),
+  _ServletAttr_Name(?invo, ?name),
   ActualParam(1, ?invo, ?arg),
   mainAnalysis.ReachableContext(?ctx, ?inmethod),
   mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?arg).
 
+// A constant name reads what was stored under that name or under a computed one; a computed
+// name reads everything stored on that holder kind.
 mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
   _ServletAttr_Call(?kind, "getAttribute", ?invo, ?inmethod),
+  _ServletAttr_Name(?invo, ?name),
   AssignReturnValue(?invo, ?ret),
   mainAnalysis.ReachableContext(?ctx, ?inmethod),
-  ServletAttribute_Stored(?kind, ?hctx, ?value).
+  ServletAttribute_Stored(?kind, ?stored, ?hctx, ?value),
+  ( ?name = "*" ; ?stored = "*" ; ?stored = ?name ).
