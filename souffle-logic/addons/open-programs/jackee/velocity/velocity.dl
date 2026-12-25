@@ -1,0 +1,30 @@
+// ==========================================================================
+// Apache Velocity (template engine, https://velocity.apache.org/engine/2.4/developer-guide.html):
+//
+// The application puts its objects into a Context (VelocityContext(Map), Context.put) and merges a
+// template with it (Template.merge(Context, Writer), VelocityEngine.mergeTemplate/evaluate). The
+// template's references ($entry.title, $model.weblog) read the objects' properties through the
+// Uberspector (PropertyExecutor: getTitle()/isTitle(); "Velocity Template Language", Property
+// Lookup Rules), reflectively. The templates are not read, so every getter of what reaches the
+// context runs (RenderedProgramArgument, walked like a serialized result).
+// Present when the engine is in the program.
+//
+// Known limits: methods with arguments called from templates ($utils.format(x)) are not modelled;
+// a Map passed to VelocityContext is walked through its contents.
+// ==========================================================================
+
+Api("velocity").
+
+ContainerPresent("velocity") :-
+  ( ?c = "org.apache.velocity.Template" ; ?c = "org.apache.velocity.app.VelocityEngine" ),
+  isClassType(?c), !PhantomType(?c).
+
+.decl _Velocity_RenderedCall(?type:ReferenceType, ?name:symbol, ?argIndex:number)
+_Velocity_RenderedCall("org.apache.velocity.VelocityContext", "<init>", 0).
+_Velocity_RenderedCall("org.apache.velocity.context.Context", "put", 1).
+_Velocity_RenderedCall("org.apache.velocity.Template", "merge", 0).
+_Velocity_RenderedCall("org.apache.velocity.app.VelocityEngine", "mergeTemplate", 2).
+_Velocity_RenderedCall("org.apache.velocity.app.VelocityEngine", "evaluate", 0).
+
+RenderedProgramArgument("velocity", ?t, ?n, ?i) :-
+  ContainerPresent("velocity"), _Velocity_RenderedCall(?t, ?n, ?i).

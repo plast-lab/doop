@@ -58,6 +58,7 @@
 #include "jackee/jakarta-faces/jakarta-faces.dl"
 #include "jackee/jakarta-batch/jakarta-batch.dl"
 #include "jackee/struts/struts.dl"
+#include "jackee/velocity/velocity.dl"
 #include "jackee/jdk/serialization.dl"
 #include "jackee/jdbc/jdbc.dl"
 
