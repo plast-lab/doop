@@ -1097,6 +1097,24 @@ mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?alt) :-
   mainAnalysis.CallGraphEdge(?ctx, ?invo, _, ?m),
   mainAnalysis.isImmutableContext(?calleeCtx).
 
+// Generated implementations (GeneratedImplementation): a reachable call through the interface to
+// one of its default methods runs it (no receiver object stands for the generated class, so the
+// edge is made by the call's signature; `this` stays empty, calls on it are answered by
+// GeneratedMethodResult by declared type). An alternative target of an abstract method of such an
+// interface (a @Fallback method) is reached the same way.
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?m) :-
+  GeneratedImplementation(_, ?i), Method_DeclaringType(?m, ?i),
+  !Method_Modifier("abstract", ?m), !Method_Modifier("static", ?m),
+  MethodInvocation_Method(?invo, ?m), VirtualMethodInvocation_Base(?invo, _),
+  Instruction_Method(?invo, ?caller), mainAnalysis.ReachableContext(?ctx, ?caller),
+  mainAnalysis.isImmutableContext(?calleeCtx).
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?alt) :-
+  GeneratedImplementation(_, ?i), Method_DeclaringType(?m, ?i), Method_Modifier("abstract", ?m),
+  AlternativeCallTarget(_, ?m, ?alt),
+  MethodInvocation_Method(?invo, ?m),
+  Instruction_Method(?invo, ?caller), mainAnalysis.ReachableContext(?ctx, ?caller),
+  mainAnalysis.isImmutableContext(?calleeCtx).
+
 // Calls delegated to the container's own object of a class (DelegatedCallToObject): one object per
 // API and class, minted like the engine's other objects (its fields environment-supplied), and the
 // same forwarding edge as for a bean.

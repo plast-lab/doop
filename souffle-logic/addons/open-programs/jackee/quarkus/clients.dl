@@ -21,6 +21,15 @@ _QkC_Client(?i, "rest") :-
   TypeCarries(?i, "org.eclipse.microprofile.rest.client.inject.RegisterRestClient").
 _QkC_Client(?t, "grpc") :-
   FieldCarries(?f, "io.quarkus.grpc.GrpcClient"), Field_Type(?f, ?t).
+// Quarkus LangChain4j AI services (Quarkiverse guide "AI Services"): an interface annotated
+// @RegisterAiService is a CDI bean whose implementation is generated at build time; each abstract
+// method renders its @SystemMessage / @UserMessage prompt templates (Qute, reading the parameters'
+// properties), sends them to the model and returns the answer converted to the declared return
+// type (a String as is, a POJO or record parsed from the model's JSON, an Image / Response /
+// Uni / Multi built by LangChain4j).
+_QkC_Client(?i, "ai") :-
+  ApplicationClass(?i), isInterfaceType(?i),
+  TypeCarries(?i, "io.quarkiverse.langchain4j.RegisterAiService").
 _QkC_Client(?t, "grpc") :-
   ParamCarries(?p, "io.quarkus.grpc.GrpcClient"), Var_Type(?p, ?t).
 
@@ -29,6 +38,8 @@ _QkC_Client(?t, "grpc") :-
 .decl _QkC_Method(?type:ReferenceType, ?method:Method, ?kind:symbol)
 _QkC_Method(?i, ?m, "rest") :-
   _QkC_Client(?i, "rest"), Method_DeclaringType(?m, ?i), Method_Modifier("abstract", ?m).
+_QkC_Method(?i, ?m, "ai") :-
+  _QkC_Client(?i, "ai"), Method_DeclaringType(?m, ?i), Method_Modifier("abstract", ?m).
 _QkC_Method(?t, ?m, "grpc") :-
   _QkC_Client(?t, "grpc"), Method_DeclaringType(?m, ?t),
   Method_Modifier("public", ?m), !Method_Modifier("static", ?m), !ConstructorOf(?m, _).
@@ -54,7 +65,7 @@ GeneratedMethodResult("quarkus", ?t, ?m, ?r, ?shape) :-
 // REST client entities: the response is read into the declared return type; the request entity
 // (the one parameter no JAX-RS annotation binds to another request part) is written.
 BoundDeclaredType("quarkus", ?declared, "read") :-
-  _QkC_Method(_, ?m, "rest"),
+  _QkC_Method(_, ?m, ?kind), ( ?kind = "rest" ; ?kind = "ai" ),
   ( Method_GenericReturnType(?m, ?declared) ; Method_ReturnType(?m, ?declared) ).
 
 .decl _QkC_BoundParam(?param:Var)
@@ -66,3 +77,14 @@ _QkC_BoundParam(?p) :-
 BoundDeclaredType("quarkus", ?declared, "write") :-
   _QkC_Method(_, ?m, "rest"), FormalParam(?i, ?m, ?p), !_QkC_BoundParam(?p),
   ( Method_SignatureParam(?m, ?i, ?declared) ; Var_Type(?p, ?declared) ).
+
+// AI services: the prompt templates read the parameters' properties (Qute value resolvers call
+// getters and record accessors), so every parameter type is written.
+BoundDeclaredType("quarkus", ?declared, "write") :-
+  _QkC_Method(_, ?m, "ai"), FormalParam(?i, ?m, ?p),
+  ( Method_SignatureParam(?m, ?i, ?declared) ; Var_Type(?p, ?declared) ).
+
+// REST client and AI service interfaces are implemented by generated classes: their default
+// methods run when called through the interface.
+GeneratedImplementation("quarkus", ?i) :-
+  _QkC_Client(?i, ?kind), ( ?kind = "rest" ; ?kind = "ai" ), isInterfaceType(?i).
