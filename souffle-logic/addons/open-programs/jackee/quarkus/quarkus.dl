@@ -644,6 +644,13 @@ Quarkus_ExtensionBean(?class) :-
   Quarkus_EligibleClass(?class),
   TypeCarries(?class, "org.eclipse.microprofile.graphql.GraphQLApi").
 
+// Quartz (Quarkus guide "Scheduling Periodic Tasks with Quartz"): a job class runs as a CDI bean,
+// with injection (QuartzSchedulerImpl$InvokerJobFactory looks the job class up in the bean
+// container and wraps the instance in CdiAwareJob); job classes are beans.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  isInterfaceType("org.quartz.Job"), basic.SubtypeOf(?class, "org.quartz.Job").
+
 // WebSockets Next (Quarkus guide "WebSockets Next reference"): a class carrying @WebSocket (server
 // endpoint) or @WebSocketClient is a bean (@Singleton when it declares no scope), and the runtime
 // calls its callback methods, @OnOpen, @OnClose, @OnTextMessage, @OnBinaryMessage, @OnPingMessage,
