@@ -1,0 +1,50 @@
+// ==========================================================================
+// MicroProfile Fault Tolerance (org.eclipse.microprofile.faulttolerance; SmallRye Fault
+// Tolerance in Quarkus, Open Liberty, Payara, Helidon):
+//
+// MicroProfile Fault Tolerance 4.0, chapter "Fallback": when a method carrying @Fallback fails
+// (after @Retry / @Timeout / @CircuitBreaker / @Bulkhead, which do not change what runs), the
+// interceptor runs instead
+//   - fallbackMethod = "m": the method m of the same class (or a superclass / interface) with the
+//     same parameter types and return type, on the same bean, with the guarded call's arguments;
+//     its result is the guarded call's result;
+//   - value = H.class: H.handle(ExecutionContext) on an instance of the FallbackHandler H, whose
+//     result is the guarded call's result (H is a CDI bean when it is one, else created).
+// Here a fallback method is an alternative target of every call of the guarded method
+// (AlternativeCallTarget: same receiver, arguments and result), and a handler's handle() an entry
+// point on an object the environment creates.
+// Not modelled: handle()'s result to the guarded call (its ExecutionContext parameter is mocked).
+// ==========================================================================
+
+Api("microprofile-fault-tolerance").
+ApiFamily("microprofile-fault-tolerance", "microprofile").
+
+#define MPFT_FALLBACK "org.eclipse.microprofile.faulttolerance.Fallback"
+
+// fallbackMethod = "name": same name, same descriptor (parameter and return types), declared in
+// the guarded method's class or a supertype of it.
+.decl MpFt_FallbackMethod(?guarded:Method, ?fallback:Method)
+MpFt_FallbackMethod(?g, ?f) :-
+  MethodAnnotationValue(?g, MPFT_FALLBACK, "fallbackMethod", _, "string", ?name, _), ?name != "",
+  Method_DeclaringType(?g, ?class), Method_Descriptor(?g, ?d),
+  basic.SubtypeOf(?class, ?t), Method_DeclaringType(?f, ?t),
+  Method_SimpleName(?f, ?name), Method_Descriptor(?f, ?d).
+
+AlternativeCallTarget("microprofile-fault-tolerance", ?g, ?f) :- MpFt_FallbackMethod(?g, ?f).
+
+// value = H.class (the default, Fallback.DEFAULT, is no handler).
+.decl MpFt_Handler(?handler:ClassType)
+MpFt_Handler(?h) :-
+  MethodAnnotationValue(_, MPFT_FALLBACK, "value", _, "class", ?h, _),
+  isClassType(?h), ConcreteClassType(?h),
+  basic.SubtypeOf(?h, "org.eclipse.microprofile.faulttolerance.FallbackHandler").
+MpFt_Handler(?h) :-
+  TypeAnnotationValue(_, MPFT_FALLBACK, "value", _, "class", ?h, _),
+  isClassType(?h), ConcreteClassType(?h),
+  basic.SubtypeOf(?h, "org.eclipse.microprofile.faulttolerance.FallbackHandler").
+
+EnvironmentCreatedType("microprofile-fault-tolerance", ?h) :- MpFt_Handler(?h).
+EntryPoint("microprofile-fault-tolerance", ?ctor) :-
+  MpFt_Handler(?h), ConstructorOf(?ctor, ?h), Method_Arity(?ctor, 0).
+EntryPoint("microprofile-fault-tolerance", ?run) :-
+  MpFt_Handler(?h), ApiMethodRunOn("org.eclipse.microprofile.faulttolerance.FallbackHandler", ?h, ?run).

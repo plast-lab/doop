@@ -333,6 +333,11 @@ EntryPoint(?container, ?method) :-
 // Spring Data: a repository's fragment methods run on the fragment's implementation bean
 .decl DelegatedCall(?api:symbol, ?type:ReferenceType, ?method:Method, ?bean:symbol)
 
+// A call that runs ?method may run ?alternative instead, on the same receiver objects, with the
+// call's arguments and its result returned (MicroProfile Fault Tolerance: the fallbackMethod of
+// a @Fallback method).
+.decl AlternativeCallTarget(?api:symbol, ?method:Method, ?alternative:Method)
+
 // The same, forwarded to the container's own object of class ?class, which is not a bean (no
 // lookup or injection finds it): the method the class runs for that signature runs on it, with the
 // call's arguments and its result returned; the fields the container sets are environment-supplied.

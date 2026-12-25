@@ -1069,6 +1069,21 @@ mainAnalysis.VarPointsTo(?h, ?v, ?calleeCtx, ?this) :-
   basic.MethodLookup(?n, ?d, ?vt, ?target), ThisVar(?target, ?this),
   mainAnalysis.isImmutableContext(?calleeCtx), mainAnalysis.isImmutableHContext(?h).
 
+// Alternative targets (AlternativeCallTarget): every call edge to the method also goes to the
+// alternative, with `this` bound to the receiver objects of the call (a static alternative has
+// none); arguments and result pass through the edge as for any call.
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?alt),
+mainAnalysis.VarPointsTo(?h, ?v, ?calleeCtx, ?this) :-
+  AlternativeCallTarget(_, ?m, ?alt),
+  mainAnalysis.CallGraphEdge(?ctx, ?invo, _, ?m),
+  VirtualMethodInvocation_Base(?invo, ?base), mainAnalysis.VarPointsTo(_, ?v, ?ctx, ?base),
+  ThisVar(?alt, ?this),
+  mainAnalysis.isImmutableContext(?calleeCtx), mainAnalysis.isImmutableHContext(?h).
+mainAnalysis.CallGraphEdge(?ctx, ?invo, ?calleeCtx, ?alt) :-
+  AlternativeCallTarget(_, ?m, ?alt), Method_Modifier("static", ?alt),
+  mainAnalysis.CallGraphEdge(?ctx, ?invo, _, ?m),
+  mainAnalysis.isImmutableContext(?calleeCtx).
+
 // Calls delegated to the container's own object of a class (DelegatedCallToObject): one object per
 // API and class, minted like the engine's other objects (its fields environment-supplied), and the
 // same forwarding edge as for a bean.
