@@ -28,18 +28,41 @@ _QkP_EntityBase("io.quarkus.hibernate.orm.panache.PanacheEntityBase").
 _QkP_EntityBase("io.quarkus.hibernate.reactive.panache.PanacheEntityBase").
 _QkP_EntityBase("io.quarkus.mongodb.panache.PanacheMongoEntityBase").
 _QkP_EntityBase("io.quarkus.mongodb.panache.reactive.ReactivePanacheMongoEntityBase").
+// Kotlin (guides "Simplified Hibernate ORM with Panache and Kotlin", "... MongoDB with Panache and
+// Kotlin"): entities keep only instance operations (persist, delete); the class operations live on
+// the entity's companion object, a PanacheCompanion (below, as a repository of the entity).
+_QkP_EntityBase("io.quarkus.hibernate.orm.panache.kotlin.PanacheEntityBase").
+_QkP_EntityBase("io.quarkus.hibernate.reactive.panache.kotlin.PanacheEntityBase").
+_QkP_EntityBase("io.quarkus.mongodb.panache.kotlin.PanacheMongoEntityBase").
+_QkP_EntityBase("io.quarkus.mongodb.panache.kotlin.reactive.ReactivePanacheMongoEntityBase").
 
 .decl _QkP_RepositoryBase(?base:InterfaceType)
 _QkP_RepositoryBase("io.quarkus.hibernate.orm.panache.PanacheRepositoryBase").
 _QkP_RepositoryBase("io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase").
 _QkP_RepositoryBase("io.quarkus.mongodb.panache.PanacheMongoRepositoryBase").
 _QkP_RepositoryBase("io.quarkus.mongodb.panache.reactive.ReactivePanacheMongoRepositoryBase").
+// Kotlin repositories, and companion objects (PanacheCompanion<Entity>: instance methods of the
+// companion, findById/find/list/... over its entity, same type arguments as a repository).
+// Kotlin's nullable single results (findById(id): Entity?, firstResult(): Entity?) erase to the
+// type variable, so the "value" shape covers them.
+_QkP_RepositoryBase("io.quarkus.hibernate.orm.panache.kotlin.PanacheRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.hibernate.orm.panache.kotlin.PanacheCompanionBase").
+_QkP_RepositoryBase("io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.hibernate.reactive.panache.kotlin.PanacheCompanionBase").
+_QkP_RepositoryBase("io.quarkus.mongodb.panache.kotlin.PanacheMongoRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.mongodb.panache.kotlin.PanacheMongoCompanionBase").
+_QkP_RepositoryBase("io.quarkus.mongodb.panache.kotlin.reactive.ReactivePanacheMongoRepositoryBase").
+_QkP_RepositoryBase("io.quarkus.mongodb.panache.kotlin.reactive.ReactivePanacheMongoCompanionBase").
 
 .decl _QkP_QueryType(?type:InterfaceType, ?shape:symbol)
 _QkP_QueryType("io.quarkus.hibernate.orm.panache.PanacheQuery", "panache-query").
 _QkP_QueryType("io.quarkus.hibernate.reactive.panache.PanacheQuery", "panache-reactive-query").
 _QkP_QueryType("io.quarkus.mongodb.panache.PanacheQuery", "panache-mongo-query").
 _QkP_QueryType("io.quarkus.mongodb.panache.reactive.ReactivePanacheQuery", "panache-mongo-reactive-query").
+_QkP_QueryType("io.quarkus.hibernate.orm.panache.kotlin.PanacheQuery", "panache-kotlin-query").
+_QkP_QueryType("io.quarkus.hibernate.reactive.panache.kotlin.PanacheQuery", "panache-kotlin-reactive-query").
+_QkP_QueryType("io.quarkus.mongodb.panache.kotlin.PanacheQuery", "panache-kotlin-mongo-query").
+_QkP_QueryType("io.quarkus.mongodb.panache.kotlin.reactive.ReactivePanacheQuery", "panache-kotlin-mongo-reactive-query").
 
 GeneratedContainerType("quarkus", ?shape, ?type) :- _QkP_QueryType(?type, ?shape), isReferenceType(?type).
 
