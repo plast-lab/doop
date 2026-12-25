@@ -188,7 +188,12 @@ JakartaPersistence_HibernateEnhanced(?class) :-
 EntryPoint("jakarta-persistence", ?run) :-
   JakartaPersistence_HibernateEnhanced(?class),
   JakartaPersistence_HibernateEnhancedInterface(?i), basic.SubtypeOf(?class, ?i),
-  ApiMethodRunOn(?i, ?class, ?run).
+  ApiMethodRunOn(?i, ?class, ?run),
+  // Not the interceptor setter: its argument would be an unconstrained mock interceptor whose
+  // readObject/readInt/... results reach every cast in the $$_hibernate_read_<f> methods. Without
+  // it the generated readers fall back to the entity field, which is what they return when no
+  // lazy-loading interceptor is attached (and the value the interceptor is given as oldValue).
+  Method_SimpleName(?run, ?rn), ?rn != "$$_hibernate_setInterceptor".
 EntryPoint("jakarta-persistence", ?run) :-
   JakartaPersistence_HibernateEnhanced(?class),
   MethodRunOn(?m, ?class, ?run), Method_SimpleName(?m, ?n),
