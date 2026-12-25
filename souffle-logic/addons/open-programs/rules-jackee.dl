@@ -54,6 +54,7 @@
 #include "jackee/jakarta-xml-binding/jakarta-xml-binding.dl"
 #include "jackee/mybatis/mybatis.dl"
 #include "jackee/jakarta-persistence/jakarta-persistence.dl"
+#include "jackee/hibernate/hibernate-mapping.dl"
 #include "jackee/jakarta-validation/jakarta-validation.dl"
 #include "jackee/jakarta-websocket/jakarta-websocket.dl"
 #include "jackee/jakarta-pages/jakarta-pages.dl"

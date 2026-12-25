@@ -1,0 +1,128 @@
+// ==========================================================================
+// Hibernate XML mappings (hbm.xml; Hibernate 2.x net.sf.hibernate and 3.x+ org.hibernate,
+// hibernate-mapping DTD; Hibernate reference, "Basic O/R Mapping"):
+//
+// Hibernate instantiates each mapped class (<class>, <subclass>, <joined-subclass>,
+// <union-subclass>, <component class=...>) with its no-arg constructor, reflectively, and
+// with the default access="property" reads and writes each mapped property through its
+// JavaBeans accessors (BasicPropertyAccessor: get<P>/is<P> and set<P>, P the property name
+// with its first letter upper-cased); <generator class=...> names the IdentifierGenerator
+// whose generate() makes new ids. The class and property names are mapping strings, so none
+// of these calls exist in the program.
+// Mapped classes and properties come from the XML facts of files whose root element is
+// <hibernate-mapping> (unqualified class names get its package attribute). Hibernate's own
+// types are matched by name as a suffix, so a relocated copy inside an application jar counts.
+// Gated on a Hibernate Session type being in the program.
+//
+// Known limits: access="field" and custom property accessors, properties nested in a
+// <component> without a class attribute, <dynamic-component> and Map-mode entities.
+// ==========================================================================
+
+Api("hibernate-mapping").
+ApiFamily("hibernate-mapping", "hibernate").
+
+// A type named T or <prefix>.T (relocated) for a Hibernate type name T.
+.decl _Hbm_Type(?suffix:symbol, ?type:ReferenceType)
+_Hbm_Type(?suffix, ?type) :-
+  ( ?suffix = "net.sf.hibernate.Session" ; ?suffix = "org.hibernate.Session"
+  ; ?suffix = "net.sf.hibernate.id.IdentifierGenerator" ; ?suffix = "org.hibernate.id.IdentifierGenerator" ),
+  isReferenceType(?type), !PhantomType(?type),
+  ( ?type = ?suffix
+  ; strlen(?type) > strlen(?suffix) + 1,
+    substr(?type, strlen(?type) - strlen(?suffix) - 1, strlen(?suffix) + 1) = cat(".", ?suffix) ).
+
+ContainerPresent("hibernate-mapping") :-
+  ( _Hbm_Type("net.sf.hibernate.Session", _) ; _Hbm_Type("org.hibernate.Session", _) ).
+
+.decl _Hbm_Root(?file:symbol, ?root:symbol, ?package:symbol)
+_Hbm_Root(?file, ?root, ?package) :-
+  ContainerPresent("hibernate-mapping"),
+  XMLNode(?file, ?root, "-1", _, "hibernate-mapping", _),
+  ( XMLNodeAttribute(?file, ?root, _, "package", _, ?package)
+  ; !XMLNodeAttribute(?file, ?root, _, "package", _, _), ?package = "" ).
+
+.decl _Hbm_ClassElementName(?element:symbol)
+_Hbm_ClassElementName("class"). _Hbm_ClassElementName("subclass").
+_Hbm_ClassElementName("joined-subclass"). _Hbm_ClassElementName("union-subclass").
+
+// Class-defining nodes and the class they map (nested subclasses included).
+.decl _Hbm_ClassNode(?file:symbol, ?node:symbol, ?package:symbol)
+_Hbm_ClassNode(?file, ?node, ?package) :-
+  _Hbm_Root(?file, ?root, ?package),
+  XMLNode(?file, ?node, ?root, _, ?e, _), _Hbm_ClassElementName(?e).
+_Hbm_ClassNode(?file, ?node, ?package) :-
+  _Hbm_ClassNode(?file, ?parent, ?package),
+  XMLNode(?file, ?node, ?parent, _, ?e, _), _Hbm_ClassElementName(?e).
+.decl _Hbm_ClassAttr(?file:symbol, ?node:symbol, ?package:symbol, ?attr:symbol)
+_Hbm_ClassAttr(?file, ?node, ?package, "name") :- _Hbm_ClassNode(?file, ?node, ?package).
+// <component class="C">: its properties are C's.
+_Hbm_ClassAttr(?file, ?node, ?package, "class") :-
+  _Hbm_ClassNode(?file, ?parent, ?package),
+  XMLNode(?file, ?node, ?parent, _, "component", _).
+
+.decl HibernateMapping_Class(?file:symbol, ?node:symbol, ?class:ClassType)
+HibernateMapping_Class(?file, ?node, ?class) :-
+  _Hbm_ClassAttr(?file, ?node, ?package, ?attr),
+  XMLNodeAttribute(?file, ?node, _, ?attr, _, ?name),
+  ( isClassType(?name), ?c = ?name
+  ; ?package != "", ?c = cat(?package, cat(".", ?name)), isClassType(?c) ),
+  ?class = as(?c, ClassType).
+
+.decl _Hbm_PropertyElement(?element:symbol)
+_Hbm_PropertyElement("id"). _Hbm_PropertyElement("property"). _Hbm_PropertyElement("version").
+_Hbm_PropertyElement("timestamp"). _Hbm_PropertyElement("many-to-one"). _Hbm_PropertyElement("one-to-one").
+_Hbm_PropertyElement("component"). _Hbm_PropertyElement("any"). _Hbm_PropertyElement("set").
+_Hbm_PropertyElement("bag"). _Hbm_PropertyElement("idbag"). _Hbm_PropertyElement("list").
+_Hbm_PropertyElement("map"). _Hbm_PropertyElement("array"). _Hbm_PropertyElement("primitive-array").
+_Hbm_PropertyElement("key-property"). _Hbm_PropertyElement("key-many-to-one").
+_Hbm_PropertyElement("natural-id").
+
+// Mapped property names of a class (direct children of its node, and of its composite id).
+.decl HibernateMapping_Property(?class:ClassType, ?property:symbol)
+HibernateMapping_Property(?class, ?p) :-
+  HibernateMapping_Class(?file, ?node, ?class),
+  XMLNode(?file, ?pn, ?node, _, ?e, _), _Hbm_PropertyElement(?e),
+  XMLNodeAttribute(?file, ?pn, _, "name", _, ?p),
+  !XMLNodeAttribute(?file, ?pn, _, "access", _, "field").
+HibernateMapping_Property(?class, ?p) :-
+  HibernateMapping_Class(?file, ?node, ?class),
+  XMLNode(?file, ?cid, ?node, _, ?e, _), ( ?e = "composite-id" ; ?e = "natural-id" ),
+  XMLNode(?file, ?pn, ?cid, _, ?k, _), _Hbm_PropertyElement(?k),
+  XMLNodeAttribute(?file, ?pn, _, "name", _, ?p).
+
+// BasicPropertyAccessor's accessor names: the property with its first letter upper-cased.
+.decl _Hbm_Capitalized(?property:symbol, ?cap:symbol)
+_Hbm_Capitalized(?p, ?cap) :-
+  HibernateMapping_Property(_, ?p), strlen(?p) > 0,
+  _Names_Lower(?u, substr(?p, 0, 1)),
+  ?cap = cat(?u, substr(?p, 1, strlen(?p) - 1)).
+_Hbm_Capitalized(?p, ?p) :-
+  HibernateMapping_Property(_, ?p), strlen(?p) > 0,
+  !_Names_Lower(_, substr(?p, 0, 1)).
+
+EntryPoint("hibernate-mapping", ?ctor) :-
+  HibernateMapping_Class(_, _, ?class), ConcreteClassType(?class),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0).
+
+EntryPoint("hibernate-mapping", ?run) :-
+  HibernateMapping_Property(?class, ?p), _Hbm_Capitalized(?p, ?cap),
+  ( ?name = cat("get", ?cap), Method_Arity(?method, 0)
+  ; ?name = cat("is", ?cap), Method_Arity(?method, 0)
+  ; ?name = cat("set", ?cap), Method_Arity(?method, 1) ),
+  Method_SimpleName(?method, ?name), !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
+
+// <generator class="G">: Hibernate creates G and calls the IdentifierGenerator methods.
+.decl HibernateMapping_Generator(?class:ClassType)
+HibernateMapping_Generator(?class) :-
+  _Hbm_Root(?file, _, _),
+  XMLNode(?file, ?g, _, _, "generator", _),
+  XMLNodeAttribute(?file, ?g, _, "class", _, ?name),
+  isClassType(?name), ConcreteClassType(?name), ?class = as(?name, ClassType).
+EntryPoint("hibernate-mapping", ?ctor) :-
+  HibernateMapping_Generator(?class),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0).
+EntryPoint("hibernate-mapping", ?run) :-
+  HibernateMapping_Generator(?class),
+  ( _Hbm_Type("net.sf.hibernate.id.IdentifierGenerator", ?i) ; _Hbm_Type("org.hibernate.id.IdentifierGenerator", ?i) ),
+  ApiMethodRunOn(?i, ?class, ?run).
