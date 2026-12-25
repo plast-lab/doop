@@ -128,3 +128,28 @@ mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
   mainAnalysis.ReachableContext(?ctx, ?caller),
   MockObjectForType(?value, ?class),
   mainAnalysis.isImmutableHContext(?hctx).
+
+// --------------------------------------------------------------------------
+// The program's own writes: ObjectMapper / ObjectWriter writeValueAsString(value),
+// writeValueAsBytes(value), writeValue(target, value), valueToTree(value), and Vert.x's
+// Jackson-backed Json.encode(value) / encodePrettily / encodeToBuffer and JsonObject.mapFrom(value)
+// (Jackson databind, ObjectMapper and ObjectWriter Javadoc; Vert.x core "JSON" docs). Jackson's
+// BeanSerializer walks the value by its run-time class through its getters (and record accessors),
+// like a response body: the engine walks the objects passed (RenderedProgramArgument).
+// The values are often typed Object (a notification's payload), so the declared type says nothing.
+// --------------------------------------------------------------------------
+RenderedProgramArgument("jackson", "com.fasterxml.jackson.databind.ObjectMapper", ?n, 0) :-
+  ContainerPresent("jackson"),
+  ( ?n = "writeValueAsString" ; ?n = "writeValueAsBytes" ; ?n = "valueToTree" ).
+RenderedProgramArgument("jackson", "com.fasterxml.jackson.databind.ObjectMapper", "writeValue", 1) :-
+  ContainerPresent("jackson").
+RenderedProgramArgument("jackson", "com.fasterxml.jackson.databind.ObjectWriter", ?n, 0) :-
+  ContainerPresent("jackson"), ( ?n = "writeValueAsString" ; ?n = "writeValueAsBytes" ).
+RenderedProgramArgument("jackson", "com.fasterxml.jackson.databind.ObjectWriter", "writeValue", 1) :-
+  ContainerPresent("jackson").
+RenderedProgramArgument("jackson", "io.vertx.core.json.Json", ?n, 0) :-
+  ContainerPresent("jackson"), isClassType("io.vertx.core.json.Json"),
+  ( ?n = "encode" ; ?n = "encodePrettily" ; ?n = "encodeToBuffer" ).
+RenderedProgramArgument("jackson", "io.vertx.core.json.JsonObject", "mapFrom", 0) :-
+  ContainerPresent("jackson"), isClassType("io.vertx.core.json.JsonObject").
+
