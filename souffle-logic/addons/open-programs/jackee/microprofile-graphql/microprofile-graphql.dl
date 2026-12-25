@@ -1,0 +1,54 @@
+// ==========================================================================
+// MicroProfile GraphQL (org.eclipse.microprofile.graphql; SmallRye GraphQL in Quarkus, Open
+// Liberty, WildFly, Helidon)
+//
+// MicroProfile GraphQL 2.0, "Entry points" and "Sources": a CDI bean annotated @GraphQLApi exposes
+// its @Query and @Mutation methods (SmallRye GraphQL adds io.smallrye.graphql.api.Subscription) as
+// root operations, and a method with a @Source parameter of type T as a field of T's GraphQL type;
+// the GraphQL endpoint calls them on the bean, with arguments built from the request's input
+// objects (JSON-B: read through their setters / constructors) and writes the result's fields
+// through the result type's getters. Uni / Multi / CompletionStage results are awaited or
+// subscribed (CallbackReceiverFromResult for Mutiny).
+// Here: those methods are entry points run on the bean class; non-@Source parameters are bound
+// for reading; results are serialized (SerializedResult) and their declared types bound for
+// writing. The bean itself comes from the CDI model (quarkus.dl marks @GraphQLApi classes as
+// beans on Quarkus).
+// Not modelled: @Name-mapped field names (getters are all run anyway), batch @Source(List<T>)
+// as a separate shape (the method still runs), GraphQL client API (TypesafeGraphQLClientBuilder).
+// ==========================================================================
+
+Api("microprofile-graphql").
+ApiFamily("microprofile-graphql", "microprofile").
+
+.decl MpGraphQL_Api(?class:ClassType)
+MpGraphQL_Api(?c) :-
+  TypeCarries(?c, "org.eclipse.microprofile.graphql.GraphQLApi"),
+  isClassType(?c), ApplicationClass(?c).
+
+.decl MpGraphQL_Operation(?method:Method)
+MpGraphQL_Operation(?m) :-
+  ( ?a = "org.eclipse.microprofile.graphql.Query" ; ?a = "org.eclipse.microprofile.graphql.Mutation"
+  ; ?a = "io.smallrye.graphql.api.Subscription" ),
+  MethodCarries(?m, ?a).
+MpGraphQL_Operation(?m) :-
+  FormalParam(_, ?m, ?p), ParamCarries(?p, "org.eclipse.microprofile.graphql.Source").
+
+// An operation of an API class (declared in it or inherited), run on each concrete subclass.
+.decl MpGraphQL_Run(?class:ClassType, ?method:Method, ?run:Method)
+MpGraphQL_Run(?c, ?m, ?run) :-
+  MpGraphQL_Api(?api), basic.SubtypeOf(?c, ?api), ConcreteClassType(?c),
+  MpGraphQL_Operation(?m), Method_Modifier("public", ?m),
+  MethodRunOn(?m, ?c, ?run).
+
+EntryPoint("microprofile-graphql", ?run) :- MpGraphQL_Run(_, _, ?run).
+
+SerializedResult("microprofile-graphql", ?run) :- MpGraphQL_Run(_, _, ?run).
+
+BoundDeclaredType("microprofile-graphql", ?declared, "write") :-
+  MpGraphQL_Run(_, ?m, _),
+  ( Method_GenericReturnType(?m, ?declared) ; Method_ReturnType(?m, ?declared) ).
+
+BoundDeclaredType("microprofile-graphql", ?declared, "read") :-
+  MpGraphQL_Run(_, ?m, _),
+  FormalParam(?i, ?m, ?p), !ParamCarries(?p, "org.eclipse.microprofile.graphql.Source"),
+  ( Method_SignatureParam(?m, ?i, ?declared) ; Var_Type(?p, ?declared) ).
