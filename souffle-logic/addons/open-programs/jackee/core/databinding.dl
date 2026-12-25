@@ -173,6 +173,28 @@ BindingAccessor(?class, "write", ?run) :-
   !Method_Modifier("static", ?method),
   MethodRunOn(?method, ?class, ?run).
 
+// Java records (JLS 8.10): a record's properties are its components. Jackson (2.12+), JSON-B 3.0
+// (Jakarta JSON Binding 3.0, "Java Records") and Spring's binders write a record through its
+// accessor methods, named as the components (no get/is prefix), and read one by calling its
+// canonical constructor with the property values.
+.decl RecordAccessor(?method:Method)
+RecordAccessor(?m) :-
+  DirectSuperclass(?r, "java.lang.Record"),
+  Method_DeclaringType(?m, ?r), Method_SimpleName(?m, ?n), Method_Arity(?m, 0),
+  Method_Modifier("public", ?m), !Method_Modifier("static", ?m),
+  Field_DeclaringType(?f, ?r), Field_SimpleName(?f, ?n), !Field_Modifier("static", ?f).
+
+.decl RecordCanonicalConstructor(?ctor:Method, ?record:ClassType)
+RecordCanonicalConstructor(?ctor, ?r) :-
+  DirectSuperclass(?r, "java.lang.Record"),
+  ConstructorOf(?ctor, ?r), Method_Arity(?ctor, ?n),
+  ?n = count : { Field_DeclaringType(?f, ?r), !Field_Modifier("static", ?f) }.
+
+BindingAccessor(?class, "write", ?run) :-
+  ( BoundType(_, ?class, "write") ; BoundType(_, ?class, "read") ),
+  RecordAccessor(?m),
+  MethodRunOn(?m, ?class, ?run).
+
 // The declared type of each property ?api follows: a setter's parameter, a getter's result,
 // generic signature when the class file has one.
 .decl _Binding_PropertyDeclared(?api:symbol, ?class:ClassType, ?declared:symbol, ?direction:symbol)
@@ -202,6 +224,17 @@ EntryPoint(?api, ?run) :-
   BindingAccessor(?class, ?direction, ?run).
 
 EntryPoint(?api, ?run) :- _Binding_ReadGetter(?api, _, ?run).
+
+// Read: a record's properties are its canonical constructor's parameters, which the binder calls.
+_Binding_PropertyDeclared(?api, ?r, ?declared, "read") :-
+  BoundType(?api, ?r, "read"),
+  RecordCanonicalConstructor(?ctor, ?r), FormalParam(?i, ?ctor, ?p),
+  ( Method_SignatureParam(?ctor, ?i, ?declared) ; Var_Type(?p, ?declared) ).
+
+EntryPoint(?api, ?ctor) :-
+  BoundType(?api, ?r, "read"),
+  !BoundRootType(?api, ?r, "read"),
+  RecordCanonicalConstructor(?ctor, ?r).
 
 // Read: the binder creates the objects it binds with their public no-arg constructor
 // (roots the API creates elsewhere excepted).
