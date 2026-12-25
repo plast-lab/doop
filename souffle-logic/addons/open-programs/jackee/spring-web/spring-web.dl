@@ -278,6 +278,124 @@ SpringWeb_AdviceMethod(?method, ?run) :-
 
 EntryPoint("spring-web", ?run) :- SpringWeb_AdviceMethod(_, ?run).
 
+
+// --------------------------------------------------------------------------
+// Framework-provided handler arguments: the objects Spring MVC passes
+// --------------------------------------------------------------------------
+// A handler (or @ModelAttribute / @InitBinder / @ExceptionHandler) parameter of these types gets the
+// object the framework resolves for it, not every library implementation of its declared type (the
+// mocking core's dispatch cover, which handed handlers Tomcat's connector.Request,
+// ApplicationHttpRequest, CheckNotModifiedResponse, WebExchangeBindException, BindException,
+// RedirectAttributesModelMap for a plain Model, ...). Spring MVC, "Method Arguments" and the resolvers:
+//   - ServletRequest/HttpServletRequest (ServletRequestMethodArgumentResolver: the request the
+//     DispatcherServlet got): the container's request, Tomcat's connector.RequestFacade; the
+//     DispatcherServlet's multipart wrapper (checkMultipart -> StandardServletMultipartResolver:
+//     StandardMultipartHttpServletRequest, Boot's MultipartAutoConfiguration default); Boot's
+//     OrderedFormContentFilter wrapper (FormContentFilter.FormContentRequestWrapper, PUT/PATCH/DELETE
+//     forms); and the application's own request classes (filters' wrappers);
+//   - ServletResponse/HttpServletResponse (ServletResponseMethodArgumentResolver): Tomcat's
+//     connector.ResponseFacade, and the application's own response classes;
+//   - HttpSession: request.getSession() -> Tomcat's session.StandardSessionFacade;
+//   - WebRequest/NativeWebRequest: the ServletWebRequest the adapter creates (invokeHandlerMethod);
+//   - Model/ModelMap (ModelMethodProcessor -> ModelAndViewContainer.getModel(): the default model,
+//     a BindingAwareModelMap, during the handler call); RedirectAttributes
+//     (RedirectAttributesMethodArgumentResolver: a RedirectAttributesModelMap);
+//   - Errors/BindingResult (ErrorsMethodArgumentResolver: the BindingResult the data binder of the
+//     preceding @ModelAttribute/@RequestBody made: DataBinder.getBindingResult ->
+//     BeanPropertyBindingResult, DirectFieldBindingResult with initDirectFieldAccess).
+// Classes absent from the program are skipped (another servlet container's facades are then not
+// modelled: its declared type keeps no object here).
+.decl SpringWeb_ProvidedObjectClass(?type:ReferenceType, ?class:ReferenceType)
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( JakartaOrJavaxName("servlet.ServletRequest", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletRequest", ?t) ),
+  ( ?c = "org.apache.catalina.connector.RequestFacade"
+  ; ?c = "org.springframework.web.multipart.support.StandardMultipartHttpServletRequest"
+  ; ?c = "org.springframework.web.filter.FormContentFilter$FormContentRequestWrapper" ),
+  isClassType(?c), basic.SubtypeOf(?c, ?t).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( JakartaOrJavaxName("servlet.ServletResponse", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletResponse", ?t) ),
+  ?c = "org.apache.catalina.connector.ResponseFacade", isClassType(?c), basic.SubtypeOf(?c, ?t).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( JakartaOrJavaxName("servlet.ServletRequest", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletRequest", ?t)
+  ; JakartaOrJavaxName("servlet.ServletResponse", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletResponse", ?t) ),
+  isReferenceType(?t),
+  basic.SubtypeOf(?c, ?t), isClassType(?c), ApplicationClass(?c), ConcreteClassType(?c).
+// Filters' wrappers: a filter may wrap the request or response and pass the wrapper down the chain
+// (Servlet 4.0 / Jakarta Servlet 6.0 specification, 6.2.2 "Wrapping Requests and Responses"), and the
+// handler then gets the wrapper (e.g. Spring's ResourceUrlEncodingFilter passes its
+// ResourceUrlEncodingResponseWrapper, Shiro's AbstractShiroFilter a ShiroHttpServletRequest). So:
+// the request/response classes a filter class allocates in its own methods. Static (whether the
+// filter is registered is not decided here); wrappers made outside the filter class (in a factory
+// the filter calls) are not covered.
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( JakartaOrJavaxName("servlet.ServletRequest", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletRequest", ?t)
+  ; JakartaOrJavaxName("servlet.ServletResponse", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletResponse", ?t) ),
+  isReferenceType(?t),
+  AssignHeapAllocation(?heap, _, ?m), HeapAllocation_Type(?heap, ?c), isClassType(?c), basic.SubtypeOf(?c, ?t),
+  Method_DeclaringType(?m, ?f), JakartaOrJavaxName("servlet.Filter", ?ft), isReferenceType(?ft), basic.SubtypeOf(?f, ?ft).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  JakartaOrJavaxName("servlet.http.HttpSession", ?t),
+  ?c = "org.apache.catalina.session.StandardSessionFacade", isClassType(?c), basic.SubtypeOf(?c, ?t).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( ?t = "org.springframework.web.context.request.WebRequest" ; ?t = "org.springframework.web.context.request.NativeWebRequest" ),
+  ?c = "org.springframework.web.context.request.ServletWebRequest", isClassType(?c).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( ?t = "org.springframework.ui.Model" ; ?t = "org.springframework.ui.ModelMap" ),
+  ?c = "org.springframework.validation.support.BindingAwareModelMap", isClassType(?c).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ?t = "org.springframework.web.servlet.mvc.support.RedirectAttributes",
+  ?c = "org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap", isClassType(?c).
+SpringWeb_ProvidedObjectClass(?t, ?c) :-
+  ( ?t = "org.springframework.validation.Errors" ; ?t = "org.springframework.validation.BindingResult" ),
+  ( ?c = "org.springframework.validation.BeanPropertyBindingResult"
+  ; ?c = "org.springframework.validation.DirectFieldBindingResult" ),
+  isClassType(?c).
+
+// The parameters: of handler methods and of controller/advice methods Spring calls with resolved
+// arguments. Static (the vocabulary), so the mocking-core marks below stratify.
+.decl SpringWeb_ProvidedParam(?param:Var, ?type:ReferenceType)
+SpringWeb_ProvidedParam(?p, ?t) :-
+  ( SpringWeb_HandlerMethod(_, ?run) ; SpringWeb_AdviceMethod(_, ?run) ),
+  FormalParam(_, ?run, ?p), Var_Type(?p, ?t),
+  SpringWeb_ProvidedObjectClass(?t, _).
+
+PreciselyMockedVar(?p) :- SpringWeb_ProvidedParam(?p, _).
+NoMockSeedVar(?p) :- SpringWeb_ProvidedParam(?p, _).
+MockSiteType(?c) :- SpringWeb_ProvidedParam(_, ?t), SpringWeb_ProvidedObjectClass(?t, ?c).
+
+mainAnalysis.VarPointsTo(?hctx, ?v, ?ctx, ?p) :-
+  SpringWeb_ProvidedParam(?p, ?t),
+  SpringWeb_ProvidedObjectClass(?t, ?c),
+  MockObjectForType(?v, ?c),
+  mainAnalysis.isImmutableContext(?ctx),
+  mainAnalysis.isImmutableHContext(?hctx).
+
+// The container's request facade wraps its connector request, whose state the mocks do not have, so
+// the session it hands out is modelled here: Tomcat's Request.getSession(create) returns
+// session.getSession(), StandardSession's facade (a StandardSessionFacade), whichever request
+// wrapper the call goes through (the wrappers delegate to the wrapped request).
+.decl _SpringWeb_RequestValue(?v:Value)
+_SpringWeb_RequestValue(?v) :-
+  SpringWeb_ProvidedParam(_, ?t),
+  ( JakartaOrJavaxName("servlet.ServletRequest", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletRequest", ?t) ),
+  SpringWeb_ProvidedObjectClass(?t, ?c), MockObjectForType(?v, ?c).
+.decl _SpringWeb_SessionClass(?c:ClassType)
+_SpringWeb_SessionClass(?c) :-
+  SpringWeb_ProvidedParam(_, ?t),
+  ( JakartaOrJavaxName("servlet.ServletRequest", ?t) ; JakartaOrJavaxName("servlet.http.HttpServletRequest", ?t) ),
+  ?c = "org.apache.catalina.session.StandardSessionFacade", isClassType(?c).
+MockSiteType(?c) :- _SpringWeb_SessionClass(?c).
+.decl _SpringWeb_GetSessionCall(?invo:MethodInvocation, ?base:Var, ?ret:Var)
+_SpringWeb_GetSessionCall(?invo, ?base, ?ret) :-
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, "getSession"),
+  Method_DeclaringType(?sig, ?dt), JakartaOrJavaxName("servlet.http.HttpServletRequest", ?st), basic.SubtypeOf(?dt, ?st),
+  VirtualMethodInvocation_Base(?invo, ?base), AssignReturnValue(?invo, ?ret).
+mainAnalysis.VarPointsTo(?hctx, ?s, ?ctx, ?ret) :-
+  _SpringWeb_GetSessionCall(_, ?base, ?ret),
+  mainAnalysis.VarPointsTo(_, ?req, ?ctx, ?base), _SpringWeb_RequestValue(?req),
+  _SpringWeb_SessionClass(?c), MockObjectForType(?s, ?c),
+  mainAnalysis.isImmutableHContext(?hctx).
+
 // Spring: a @RequestParam Map parameter without a name (RequestParamMapMethodArgumentResolver, Spring MVC
 // "Method Arguments" / @RequestParam: "If the method parameter is Map<String, String> ... and a parameter
 // name is not specified, then the map parameter is populated with all request parameter names and
