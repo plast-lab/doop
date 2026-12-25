@@ -138,6 +138,18 @@ public class XMLFactGenerator extends DefaultHandler {
     private void parse(boolean debug) throws IOException, SAXException, ParserConfigurationException {
         SAXParserFactory spf = SAXParserFactory.newInstance();
         spf.setNamespaceAware(true);
+        // Do not fetch external DTDs: a non-validating parse does not need them, and a DOCTYPE
+        // whose system id is unreachable (e.g. hibernate-mapping-2.0.dtd at its retired
+        // sourceforge URL) made the whole file fail with an IOException, so its facts were lost.
+        // Offline, the old behaviour also made the facts depend on the network.
+        try {
+            spf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            spf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        } catch (ParserConfigurationException | SAXException ex) {
+            if (debug)
+                System.err.println("XML parser does not support disabling external DTDs: " + ex.getMessage());
+        }
         XMLReader xmlReader = spf.newSAXParser().getXMLReader();
         xmlReader.setContentHandler(this);
         // If not in debug mode, replace verbose error handler with dummy one.
