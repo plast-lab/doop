@@ -15,7 +15,7 @@
 //
 // Known limits: tools.properties (2.x property configuration) and the default tools of
 // Velocity Tools 2.x (DefaultKey configuration) are not read; objects the program itself puts
-// into a template context are not followed.
+// into a template context are not followed; tool method parameters are left empty (see below).
 // ==========================================================================
 
 Api("velocity-tools").
@@ -53,9 +53,23 @@ EntryPoint("velocity-tools", ?ctor) :-
 
 // Initialization and template calls: every public instance method running on the tool
 // (inherited ones too), except those of java.lang.Object.
-EntryPoint("velocity-tools", ?run) :-
+// The public methods run on the tool objects (the constructor entry point's objects), but
+// their parameters are not filled with mock objects: template arguments are template values
+// the analysis cannot see, and seeding every parameter type of every public tool method with
+// transitively mocked objects made plain dotCMS miss the 3 h limit (dcbE). Calls a method
+// makes on its parameters are therefore not followed.
+.decl _VelocityTools_Method(?class:ClassType, ?run:Method)
+_VelocityTools_Method(?class, ?run) :-
   VelocityTools_ToolClass(_, ?class), ConcreteClassType(?class),
   Method_DeclaringType(?method, ?declaring), ?declaring != "java.lang.Object",
   Method_Modifier("public", ?method), !Method_Modifier("static", ?method),
   !ConstructorOf(?method, _),
   MethodRunOn(?method, ?class, ?run).
+
+mainAnalysis.ReachableContext(?ctx, ?run),
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  _VelocityTools_Method(?class, ?run), ThisVar(?run, ?this),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0), EntryPoint("velocity-tools", ?ctor),
+  ThisVar(?ctor, ?cthis), mainAnalysis.VarPointsTo(?h, ?v, _, ?cthis),
+  mainAnalysis.Value_Type(?v, ?class),
+  mainAnalysis.isImmutableContext(?ctx).
