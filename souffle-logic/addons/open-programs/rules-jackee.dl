@@ -61,6 +61,7 @@
 #include "jackee/jakarta-batch/jakarta-batch.dl"
 #include "jackee/struts/struts.dl"
 #include "jackee/velocity/velocity.dl"
+#include "jackee/struts/struts1.dl"
 #include "jackee/beanutils/beanutils.dl"
 #include "jackee/velocity/velocity-tools.dl"
 #include "jackee/velocity/velocity-engine.dl"

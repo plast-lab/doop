@@ -1,0 +1,109 @@
+// ==========================================================================
+// Apache Struts 1 (Struts 1.x; struts-config_1_3.dtd; ActionServlet, RequestProcessor):
+//
+// The ActionServlet reads the struts-config files of its modules. For a request,
+// RequestProcessor.processActionCreate instantiates the <action type="C"> class with its
+// no-arg constructor (RequestUtils.applicationInstance, Class.forName of the configured name)
+// and processActionPerform calls C.execute(ActionMapping, ActionForm, request, response).
+// processActionForm instantiates the action's <form-bean type="F">, processPopulate calls
+// F.reset(mapping, request) and fills its properties from the request (BeanUtils.populate:
+// setters, nested properties), processValidate calls F.validate(mapping, request); the JSP
+// tags read F's properties (getters). <plug-in className="P"> objects are created and get
+// init(ActionServlet, ModuleConfig) / destroy(); <controller processorClass="X"> replaces the
+// RequestProcessor (init, process(request, response)).
+// Action subclasses that dispatch on a request parameter (DispatchAction, LookupDispatchAction,
+// MappingDispatchAction) and portal frameworks built on Struts actions (Liferay's
+// PortletAction: processAction / render(ActionMapping, ActionForm, PortletConfig, request,
+// response)) call further methods of the action that take (ActionMapping, ActionForm, ...):
+// every public instance method of an action class whose first two parameters are an
+// ActionMapping and an ActionForm runs.
+// The configured class names are configuration strings: nothing in the program creates these
+// objects or calls these methods.
+//
+// Struts' own types are matched by their name in org.apache.struts.* as a suffix, so a
+// relocated (shaded) copy of Struts 1 inside an application jar is recognised too.
+// Gated on an ActionServlet class being in the program.
+//
+// Known limits: <action> forward/include-only mappings and the action's <set-property> calls
+// are not modelled; every accessor of a form bean runs (request parameter names are unknown).
+// ==========================================================================
+
+Api("struts1").
+ApiFamily("struts1", "struts").
+
+// A type named T or <prefix>.T (a relocated copy) for a Struts type name T.
+.decl _Struts1_Type(?suffix:symbol, ?type:ReferenceType)
+_Struts1_Type(?suffix, ?type) :-
+  ( ?suffix = "org.apache.struts.action.ActionServlet"
+  ; ?suffix = "org.apache.struts.action.ActionMapping"
+  ; ?suffix = "org.apache.struts.action.ActionForm" ),
+  isClassType(?type), !PhantomType(?type),
+  ( ?type = ?suffix
+  ; strlen(?type) > strlen(?suffix) + 1,
+    substr(?type, strlen(?type) - strlen(?suffix) - 1, strlen(?suffix) + 1) = cat(".", ?suffix) ).
+
+ContainerPresent("struts1") :- _Struts1_Type("org.apache.struts.action.ActionServlet", _).
+
+.decl Struts1_ConfigFile(?file:symbol)
+Struts1_ConfigFile(?file) :-
+  ContainerPresent("struts1"),
+  XMLNode(?file, _, "-1", _, "struts-config", _).
+
+// The class an attribute of an element under the root (or under one of its sections) names.
+.decl _Struts1_Element(?file:symbol, ?node:symbol, ?element:symbol)
+_Struts1_Element(?file, ?node, ?element) :-
+  Struts1_ConfigFile(?file),
+  XMLNode(?file, ?root, "-1", _, "struts-config", _),
+  XMLNode(?file, ?node, ?root, _, ?element, _).
+_Struts1_Element(?file, ?node, ?element) :-
+  _Struts1_Element(?file, ?section, ?s),
+  ( ?s = "action-mappings", ?element = "action"
+  ; ?s = "form-beans", ?element = "form-bean" ),
+  XMLNode(?file, ?node, ?section, _, ?element, _).
+
+.decl Struts1_ConfiguredClass(?role:symbol, ?class:ClassType)
+Struts1_ConfiguredClass(?role, ?class) :-
+  _Struts1_Element(?file, ?node, ?element),
+  ( ?element = "action", ?attr = "type", ?role = "action"
+  ; ?element = "form-bean", ?attr = "type", ?role = "form"
+  ; ?element = "plug-in", ?attr = "className", ?role = "plugin"
+  ; ?element = "controller", ?attr = "processorClass", ?role = "processor" ),
+  XMLNodeAttribute(?file, ?node, _, ?attr, _, ?name),
+  isClassType(?name), ApplicationClass(?name), ConcreteClassType(?name),
+  ?class = as(?name, ClassType).
+
+// Every configured class is created with its public no-arg constructor.
+EntryPoint("struts1", ?ctor) :-
+  Struts1_ConfiguredClass(_, ?class),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0), Method_Modifier("public", ?ctor).
+
+.decl _Struts1_ParamIs(?method:Method, ?index:number, ?suffix:symbol)
+_Struts1_ParamIs(?method, ?index, ?suffix) :-
+  FormalParam(?index, ?method, ?p), Var_Type(?p, ?t), _Struts1_Type(?suffix, ?t).
+
+// Actions: execute and the other public (ActionMapping, ActionForm, ...) methods.
+EntryPoint("struts1", ?run) :-
+  Struts1_ConfiguredClass("action", ?class),
+  Method_Modifier("public", ?method), !Method_Modifier("static", ?method),
+  _Struts1_ParamIs(?method, 0, "org.apache.struts.action.ActionMapping"),
+  _Struts1_ParamIs(?method, 1, "org.apache.struts.action.ActionForm"),
+  MethodRunOn(?method, ?class, ?run).
+
+// Form beans: reset and validate(ActionMapping, request); properties written from the request
+// and read by the tags (core/databinding.dl).
+EntryPoint("struts1", ?run) :-
+  Struts1_ConfiguredClass("form", ?class),
+  Method_SimpleName(?method, ?name), ( ?name = "reset" ; ?name = "validate" ),
+  Method_Modifier("public", ?method), !Method_Modifier("static", ?method),
+  _Struts1_ParamIs(?method, 0, "org.apache.struts.action.ActionMapping"),
+  MethodRunOn(?method, ?class, ?run).
+BoundDeclaredType("struts1", ?class, "read") :- Struts1_ConfiguredClass("form", ?class).
+BoundDeclaredType("struts1", ?class, "write") :- Struts1_ConfiguredClass("form", ?class).
+
+// Plug-ins: init(ActionServlet, ModuleConfig), destroy(). Request processors: init, process.
+EntryPoint("struts1", ?run) :-
+  ( Struts1_ConfiguredClass("plugin", ?class), ( ?name = "init" ; ?name = "destroy" )
+  ; Struts1_ConfiguredClass("processor", ?class), ( ?name = "init" ; ?name = "process" ; ?name = "destroy" ) ),
+  Method_SimpleName(?method, ?name),
+  Method_Modifier("public", ?method), !Method_Modifier("static", ?method),
+  MethodRunOn(?method, ?class, ?run).
