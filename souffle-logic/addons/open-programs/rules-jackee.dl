@@ -48,6 +48,7 @@
 #include "jackee/spring-security/security.dl"
 #include "jackee/spring-messaging/listeners.dl"
 #include "jackee/jakarta-servlet/jakarta-servlet.dl"
+#include "jackee/jakarta-servlet/attributes.dl"
 #include "jackee/jakarta-rest/jakarta-rest.dl"
 #include "jackee/jackson/jackson.dl"
 #include "jackee/jakarta-xml-binding/jakarta-xml-binding.dl"

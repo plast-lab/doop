@@ -1,0 +1,50 @@
+// ==========================================================================
+// jakarta-servlet/attributes.dl: attribute stores of the servlet container (Jakarta Servlet
+// 6.0: ServletContext attributes, 4.5; request attributes, 3.11; session attributes, 7.4;
+// the same API since Servlet 2.x, javax and jakarta).
+//
+// ServletContext, HttpSession and ServletRequest are maps kept by the container:
+// getAttribute(name) returns the object an earlier setAttribute(name, value) stored on the same
+// holder (the context is one per application, a session spans requests). The holders are the
+// container's objects, so the store has no code in the program and getAttribute returned
+// nothing (dotCMS: FilterWebInterceptorProvider.getInstance(ServletContext) stores and reads
+// its singleton through context attributes; every interceptor delegate method below it was
+// unreachable).
+// Model: per holder kind, the result of getAttribute points to every object passed as the
+// value of setAttribute on that kind in reachable application code (the framework's own
+// attributes, e.g. Spring's per-request objects, are read back by the framework code that has
+// them anyway, and adding them to every read would only blur it). Attribute names are often
+// computed (Class.getName()), so names are not matched.
+//
+// Known limits: names are not distinguished; PageContext scopes, removeAttribute and
+// getAttributeNames are not modelled.
+// ==========================================================================
+
+.decl _ServletAttr_Holder(?kind:symbol, ?type:ReferenceType)
+_ServletAttr_Holder("context", ?t) :- JakartaOrJavaxName("servlet.ServletContext", ?n), isReferenceType(?n), ?t = as(?n, ReferenceType).
+_ServletAttr_Holder("session", ?t) :- JakartaOrJavaxName("servlet.http.HttpSession", ?n), isReferenceType(?n), ?t = as(?n, ReferenceType).
+_ServletAttr_Holder("request", ?t) :- JakartaOrJavaxName("servlet.ServletRequest", ?n), isReferenceType(?n), ?t = as(?n, ReferenceType).
+
+// Calls of setAttribute(String, Object) / getAttribute(String) on a holder type or a subtype.
+.decl _ServletAttr_Call(?kind:symbol, ?name:symbol, ?invo:MethodInvocation, ?inmethod:Method)
+_ServletAttr_Call(?kind, ?name, ?invo, ?inmethod) :-
+  ( ?name = "setAttribute", ?arity = 2 ; ?name = "getAttribute", ?arity = 1 ),
+  MethodInvocation_Method(?invo, ?sig),
+  Method_SimpleName(?sig, ?name), Method_Arity(?sig, ?arity),
+  Method_DeclaringType(?sig, ?decl),
+  _ServletAttr_Holder(?kind, ?holder), basic.SubtypeOf(?decl, ?holder),
+  Instruction_Method(?invo, ?inmethod).
+
+.decl ServletAttribute_Stored(?kind:symbol, ?hctx:mainAnalysis.configuration.HContext, ?value:Value)
+ServletAttribute_Stored(?kind, ?hctx, ?value) :-
+  _ServletAttr_Call(?kind, "setAttribute", ?invo, ?inmethod),
+  ApplicationMethod(?inmethod),
+  ActualParam(1, ?invo, ?arg),
+  mainAnalysis.ReachableContext(?ctx, ?inmethod),
+  mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?arg).
+
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?ret) :-
+  _ServletAttr_Call(?kind, "getAttribute", ?invo, ?inmethod),
+  AssignReturnValue(?invo, ?ret),
+  mainAnalysis.ReachableContext(?ctx, ?inmethod),
+  ServletAttribute_Stored(?kind, ?hctx, ?value).
