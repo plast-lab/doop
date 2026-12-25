@@ -1,0 +1,111 @@
+// ==========================================================================
+// JavaBeans property utilities (Apache Commons BeanUtils 1.x, Spring BeanUtils):
+//
+// The utilities read and write the JavaBeans properties of the objects they are given, through
+// java.beans.Introspector property descriptors and Method.invoke: no code in the program calls
+// those accessors.
+//   - Commons BeanUtils (BeanUtils / BeanUtilsBean, PropertyUtils / PropertyUtilsBean):
+//     copyProperties(dest, orig) reads every readable property of orig and writes it into dest;
+//     cloneBean(bean) instantiates bean's class and copies bean's properties into it;
+//     populate(bean, map) and setProperty / copyProperty / set*Property(bean, name, value) write
+//     properties of bean; describe(bean) and get*Property(bean, name) read them
+//     (Commons BeanUtils 1.9 API documentation, BeanUtilsBean and PropertyUtilsBean).
+//     Struts 1 fills its ActionForms with RequestUtils.populate -> BeanUtils.populate and its
+//     tags read form properties with PropertyUtils.getProperty.
+//   - Spring (org.springframework.beans.BeanUtils): copyProperties(source, target[, ...]) reads
+//     the source's properties and writes the target's (Spring Framework API documentation).
+// On every object of an application class that reaches the read argument, each public getter
+// (getX/isX, no parameter, a result) runs with `this` bound to it; on every object that reaches
+// the write argument, each public setter (setX, one parameter) runs. The property names are
+// run-time strings (map keys, request parameters), so every accessor runs.
+//
+// Known limits: the values a setter receives are not modelled (its parameter points to
+// nothing); cloneBean's new object is not created (its setters run on the original object).
+// Gated on the utility class being in the program and called.
+// ==========================================================================
+
+Api("commons-beanutils").
+ApiFamily("commons-beanutils", "beanutils").
+Api("spring-beanutils").
+ApiFamily("spring-beanutils", "spring").
+
+// ?api's static or instance method ?name of ?class reads ("read") or writes ("write") the
+// properties of the object passed as argument ?index.
+.decl BeanProperties_Call(?api:symbol, ?class:ReferenceType, ?name:symbol, ?index:number, ?role:symbol)
+
+.decl _BeanProperties_CommonsClass(?class:ReferenceType)
+_BeanProperties_CommonsClass("org.apache.commons.beanutils.BeanUtils").
+_BeanProperties_CommonsClass("org.apache.commons.beanutils.BeanUtilsBean").
+_BeanProperties_CommonsClass("org.apache.commons.beanutils.BeanUtilsBean2").
+_BeanProperties_CommonsClass("org.apache.commons.beanutils.PropertyUtils").
+_BeanProperties_CommonsClass("org.apache.commons.beanutils.PropertyUtilsBean").
+
+.decl _BeanProperties_CommonsMethod(?name:symbol, ?index:number, ?role:symbol)
+_BeanProperties_CommonsMethod("copyProperties", 0, "write").
+_BeanProperties_CommonsMethod("copyProperties", 1, "read").
+_BeanProperties_CommonsMethod("cloneBean", 0, "read").
+_BeanProperties_CommonsMethod("cloneBean", 0, "write").
+_BeanProperties_CommonsMethod("populate", 0, "write").
+_BeanProperties_CommonsMethod("describe", 0, "read").
+_BeanProperties_CommonsMethod("getProperty", 0, "read").
+_BeanProperties_CommonsMethod("getSimpleProperty", 0, "read").
+_BeanProperties_CommonsMethod("getNestedProperty", 0, "read").
+_BeanProperties_CommonsMethod("getIndexedProperty", 0, "read").
+_BeanProperties_CommonsMethod("getMappedProperty", 0, "read").
+_BeanProperties_CommonsMethod("getArrayProperty", 0, "read").
+_BeanProperties_CommonsMethod("setProperty", 0, "write").
+_BeanProperties_CommonsMethod("copyProperty", 0, "write").
+_BeanProperties_CommonsMethod("setSimpleProperty", 0, "write").
+_BeanProperties_CommonsMethod("setNestedProperty", 0, "write").
+_BeanProperties_CommonsMethod("setIndexedProperty", 0, "write").
+_BeanProperties_CommonsMethod("setMappedProperty", 0, "write").
+
+BeanProperties_Call("commons-beanutils", ?class, ?name, ?index, ?role) :-
+  _BeanProperties_CommonsClass(?class), isClassType(?class),
+  _BeanProperties_CommonsMethod(?name, ?index, ?role).
+BeanProperties_Call("spring-beanutils", "org.springframework.beans.BeanUtils", "copyProperties", 0, "read") :-
+  isClassType("org.springframework.beans.BeanUtils").
+BeanProperties_Call("spring-beanutils", "org.springframework.beans.BeanUtils", "copyProperties", 1, "write") :-
+  isClassType("org.springframework.beans.BeanUtils").
+
+// The utilities' own code (BeanUtilsBean calling PropertyUtilsBean) passes on what its callers
+// gave it: only calls from other code count.
+.decl _BeanProperties_Own(?method:Method)
+_BeanProperties_Own(?method) :-
+  BeanProperties_Call(_, ?class, _, _, _), Method_DeclaringType(?method, ?class).
+
+.decl _BeanProperties_ArgVar(?var:Var, ?role:symbol)
+_BeanProperties_ArgVar(?arg, ?role) :-
+  BeanProperties_Call(_, ?class, ?name, ?index, ?role),
+  Method_DeclaringType(?sig, ?class), Method_SimpleName(?sig, ?name),
+  MethodInvocation_Method(?invo, ?sig),
+  Instruction_Method(?invo, ?in), !_BeanProperties_Own(?in),
+  ActualParam(?index, ?invo, ?arg).
+
+// The objects of application classes whose properties a utility reads or writes.
+.decl _BeanProperties_Object(?hctx:mainAnalysis.configuration.HContext, ?value:Value, ?role:symbol)
+_BeanProperties_Object(?h, ?v, ?role) :-
+  _BeanProperties_ArgVar(?arg, ?role),
+  mainAnalysis.VarPointsTo(?h, ?v, _, ?arg),
+  mainAnalysis.Value_Type(?v, ?t), ApplicationClass(?t).
+
+.decl _BeanProperties_Accessor(?method:Method, ?role:symbol)
+_BeanProperties_Accessor(?method, "read") :-
+  Method_SimpleName(?method, ?name),
+  ( match("get.+", ?name) ; match("is.+", ?name) ),
+  ?name != "getClass",
+  Method_Arity(?method, 0),
+  !Method_ReturnType(?method, "void"),
+  Method_Modifier("public", ?method),
+  !Method_Modifier("static", ?method).
+_BeanProperties_Accessor(?method, "write") :-
+  _Names_SetterSuffix(?method, _),
+  Method_Modifier("public", ?method).
+
+mainAnalysis.ReachableContext(?ctx, ?run),
+mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?this) :-
+  _BeanProperties_Object(?h, ?v, ?role),
+  mainAnalysis.Value_Type(?v, ?t),
+  _BeanProperties_Accessor(?method, ?role),
+  MethodRunOn(?method, ?t, ?run), ThisVar(?run, ?this),
+  mainAnalysis.isImmutableContext(?ctx).
