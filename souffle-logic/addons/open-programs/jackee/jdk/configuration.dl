@@ -1,0 +1,76 @@
+// ==========================================================================
+// Classes an application instantiates by the names in its own configuration (Java SE):
+//
+// Applications keep implementation class names in their packaged .properties files and create
+// them reflectively: Properties.load reads the file (java.util.Properties, "load(Reader)"), the
+// name is resolved with Class.forName / ClassLoader.loadClass (java.lang.Class, "forName"), and
+// the object is made with Class.newInstance / Constructor.newInstance, which runs the nullary
+// constructor (java.lang.reflect.Constructor, "newInstance"). Typical: plugin, provider and
+// factory classes (weblogger.provider.class=..., tasks.X.class=...).
+//
+// Model (facts only, no reflection analysis): when application code resolves a class by a name
+// that is not a string constant, each reflective instantiation in application code may return an
+// object of any concrete application class named by a value of a .properties file packaged in an
+// application archive (a value naming one class, or a comma-separated list of class names). The
+// object is the engine's object of the class (GeneratedCallResult), and its nullary constructor
+// runs on it. The result is narrowed by the casts that follow it.
+// Known limits: names assembled from parts, other configuration formats (XML attributes are the
+// light-reflection-glue's, not used by JackEE), constructors with parameters.
+// ==========================================================================
+
+Api("jdk-configuration").
+ApiFamily("jdk-configuration", "jdk").
+
+.decl _JdkCfg_AppArtifact(?artifact:symbol)
+_JdkCfg_AppArtifact(?a) :- _ClassArtifact(?a, ?c, _, _), ApplicationClass(?c).
+
+.decl _JdkCfg_AppValue(?value:symbol)
+_JdkCfg_AppValue(?v) :-
+  Properties(?path, _, ?v), _JdkCfg_AppArtifact(?a),
+  ?p = cat(?a, "!"), strlen(?path) > strlen(?p), substr(?path, 0, strlen(?p)) = ?p,
+  match("[A-Za-z_][A-Za-z0-9_.$]*( *, *[A-Za-z_][A-Za-z0-9_.$]*)*", ?v).
+
+// Comma- or space-separated names.
+.decl _JdkCfg_Sep(?v:symbol, ?i:number)
+_JdkCfg_Sep(?v, -1) :- _JdkCfg_AppValue(?v).
+_JdkCfg_Sep(?v, strlen(?v)) :- _JdkCfg_AppValue(?v).
+_JdkCfg_Sep(?v, ?i) :-
+  _JdkCfg_AppValue(?v), contains(",", ?v), ?i = range(0, strlen(?v)),
+  ( substr(?v, ?i, 1) = "," ; substr(?v, ?i, 1) = " " ).
+.decl _JdkCfg_SepBetween(?v:symbol, ?a:number, ?b:number)
+_JdkCfg_SepBetween(?v, ?a, ?b) :- _JdkCfg_Sep(?v, ?a), _JdkCfg_Sep(?v, ?b), _JdkCfg_Sep(?v, ?m), ?a < ?m, ?m < ?b.
+.decl _JdkCfg_Name(?name:symbol)
+_JdkCfg_Name(?v) :- _JdkCfg_AppValue(?v), !contains(",", ?v).
+_JdkCfg_Name(substr(?v, ?a + 1, ?b - ?a - 1)) :-
+  _JdkCfg_AppValue(?v), contains(",", ?v),
+  _JdkCfg_Sep(?v, ?a), _JdkCfg_Sep(?v, ?b), ?a + 1 < ?b, !_JdkCfg_SepBetween(?v, ?a, ?b).
+
+.decl JdkCfg_NamedClass(?class:ClassType)
+JdkCfg_NamedClass(?c) :-
+  _JdkCfg_Name(?c), isClassType(?c), ApplicationClass(?c), ConcreteClassType(?c), NoArgConstructor(_, ?c).
+
+// Application code resolves a class by a name that is not a string constant.
+.decl _JdkCfg_ConstString(?var:Var)
+_JdkCfg_ConstString(?var) :- AssignHeapAllocation(?h, ?var, _), isStringConstant(?h).
+.decl JdkCfg_ResolvesByName()
+JdkCfg_ResolvesByName() :-
+  ( ?sig = "<java.lang.Class: java.lang.Class forName(java.lang.String)>"
+  ; ?sig = "<java.lang.Class: java.lang.Class forName(java.lang.String,boolean,java.lang.ClassLoader)>"
+  ; ?sig = "<java.lang.ClassLoader: java.lang.Class loadClass(java.lang.String)>" ),
+  MethodInvocation_Method(?invo, ?sig), Instruction_Method(?invo, ?m), ApplicationMethod(?m),
+  ActualParam(0, ?invo, ?name), !_JdkCfg_ConstString(?name).
+
+// Reflective instantiations in application code.
+.decl JdkCfg_Instantiation(?invo:MethodInvocation)
+JdkCfg_Instantiation(?invo) :-
+  JdkCfg_ResolvesByName(),
+  ( ?sig = "<java.lang.Class: java.lang.Object newInstance()>"
+  ; ?sig = "<java.lang.reflect.Constructor: java.lang.Object newInstance(java.lang.Object[])>" ),
+  MethodInvocation_Method(?invo, ?sig), Instruction_Method(?invo, ?m), ApplicationMethod(?m),
+  AssignReturnValue(?invo, _).
+
+GeneratedCallResult("jdk-configuration", ?invo, ?c, "value") :-
+  JdkCfg_Instantiation(?invo), JdkCfg_NamedClass(?c).
+
+EntryPoint("jdk-configuration", ?ctor) :-
+  JdkCfg_Instantiation(_), JdkCfg_NamedClass(?c), NoArgConstructor(?ctor, ?c).
