@@ -1,0 +1,61 @@
+// ==========================================================================
+// Velocity engine plug-ins (Apache Velocity 1.x / 2.x, RuntimeInstance; Velocity Developer
+// Guide, "Velocity Configuration Keys and Values"):
+//
+// RuntimeInstance creates its pluggable parts from class names in its configuration, with
+// the no-arg constructor (ClassUtils.getNewInstance / Class.forName), and calls them through
+// their interfaces: directives (the built-in ones listed in the engine's directive.properties
+// and "userdirective" classes: init, render, getName, getType), resource loaders
+// ("<name>.resource.loader.class": init, getResourceStream, isSourceModified,
+// getLastModified), the resource manager and cache ("resource.manager.class",
+// "resource.manager.cache.class"), the parser pool ("parser.pool.class"), the uberspector
+// ("runtime.introspector.uberspect"), the log system ("runtime.log.logsystem.class") and event
+// handlers ("eventhandler.*.class"); RuntimeServicesAware parts get setRuntimeServices.
+// The class names are configuration strings, so nothing in the program creates these objects
+// or calls these methods.
+// Every concrete class implementing one of those plug-in types is created and runs the
+// plug-in type's methods (on the plug-in object). Velocity's own default parts are included:
+// the engine configures them by name too.
+// Gated on Velocity's RuntimeInstance.
+//
+// Known limits: the configuration (velocity.properties) is not read, so every implementation
+// in the program counts, configured or not.
+// ==========================================================================
+
+Api("velocity-engine").
+ApiFamily("velocity-engine", "velocity").
+
+ContainerPresent("velocity-engine") :-
+  isClassType("org.apache.velocity.runtime.RuntimeInstance"),
+  !PhantomType("org.apache.velocity.runtime.RuntimeInstance").
+
+.decl VelocityEngine_PluginType(?type:ReferenceType)
+VelocityEngine_PluginType("org.apache.velocity.runtime.directive.Directive").
+VelocityEngine_PluginType("org.apache.velocity.runtime.resource.loader.ResourceLoader").
+VelocityEngine_PluginType("org.apache.velocity.runtime.resource.ResourceManager").
+VelocityEngine_PluginType("org.apache.velocity.runtime.resource.ResourceCache").
+VelocityEngine_PluginType("org.apache.velocity.runtime.ParserPool").
+VelocityEngine_PluginType("org.apache.velocity.util.introspection.Uberspect").
+VelocityEngine_PluginType("org.apache.velocity.runtime.log.LogChute").
+VelocityEngine_PluginType("org.apache.velocity.runtime.log.LogSystem").
+VelocityEngine_PluginType("org.apache.velocity.app.event.IncludeEventHandler").
+VelocityEngine_PluginType("org.apache.velocity.app.event.InvalidReferenceEventHandler").
+VelocityEngine_PluginType("org.apache.velocity.app.event.MethodExceptionEventHandler").
+VelocityEngine_PluginType("org.apache.velocity.app.event.NullSetEventHandler").
+VelocityEngine_PluginType("org.apache.velocity.app.event.ReferenceInsertionEventHandler").
+VelocityEngine_PluginType("org.apache.velocity.util.RuntimeServicesAware").
+
+.decl VelocityEngine_Plugin(?class:ClassType, ?type:ReferenceType)
+VelocityEngine_Plugin(?class, ?type) :-
+  ContainerPresent("velocity-engine"),
+  VelocityEngine_PluginType(?type), isReferenceType(?type),
+  basic.SubtypeOf(?class, ?type), ?class != ?type,
+  isClassType(?class), ConcreteClassType(?class), !PhantomType(?class).
+
+EntryPoint("velocity-engine", ?ctor) :-
+  VelocityEngine_Plugin(?class, _),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0), Method_Modifier("public", ?ctor).
+
+EntryPoint("velocity-engine", ?run) :-
+  VelocityEngine_Plugin(?class, ?type),
+  ApiMethodRunOn(?type, ?class, ?run).

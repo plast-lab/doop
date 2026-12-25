@@ -63,6 +63,7 @@
 #include "jackee/velocity/velocity.dl"
 #include "jackee/beanutils/beanutils.dl"
 #include "jackee/velocity/velocity-tools.dl"
+#include "jackee/velocity/velocity-engine.dl"
 #include "jackee/jdk/serialization.dl"
 #include "jackee/jdk/configuration.dl"
 #include "jackee/jdbc/jdbc.dl"
