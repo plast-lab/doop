@@ -14,6 +14,7 @@
 #include "jackee/jakarta-interceptors/jakarta-interceptors.dl"
 #include "jackee/jakarta-cdi/jakarta-cdi.dl"
 #include "jackee/jakarta-ejb/jakarta-ejb.dl"
+#include "jackee/guice/guice.dl"
 
 // ---- frameworks ----
 #include "jackee/quarkus/quarkus.dl"

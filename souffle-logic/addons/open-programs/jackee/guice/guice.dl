@@ -1,0 +1,124 @@
+// ==========================================================================
+// Google Guice (dependency injection, https://github.com/google/guice/wiki):
+//
+// An application builds an Injector from its modules (Guice.createInjector(Module...)); each
+// module's configure(Binder) declares bindings: bind(K.class).to(T.class) (linked binding: a
+// request for K gets an instance of T), bind(T.class) (untargetted binding of a concrete class).
+// Guice creates an instance with the constructor annotated @Inject (com.google.inject.Inject or
+// jakarta/javax.inject.Inject, wiki "Injections", "JSR-330 Integration"), passing an instance for
+// each parameter, then fills @Inject fields and calls @Inject methods; instances are requested with
+// Injector.getInstance(Class). A concrete class with an @Inject constructor is constructed on
+// demand without a binding (just-in-time binding, wiki "JustInTimeBindings").
+//
+// Model: the classes Guice creates are the "guice" registry's entries: targets of linked
+// bindings, untargetted bindings of concrete classes, and concrete application classes with a
+// com.google.inject.Inject constructor. Bindings are read from the module code (class literals
+// passed to bind/to through local variables; facts only). A slot gets the binding targets of its
+// declared type, else the entries of a subtype. getInstance(Class) is a lookup in the registry.
+// Not modelled: @Provides methods, toInstance/toProvider bindings, Key/TypeLiteral keys,
+// @ImplementedBy, Provider<T> slots (they get a mock), requestStaticInjection.
+// ==========================================================================
+
+Api("guice").
+
+ContainerPresent("guice") :-
+  isClassType("com.google.inject.Guice"), !PhantomType("com.google.inject.Guice").
+
+Implements("guice", "jakarta-inject").
+
+.decl Guice_Inject(?annotation:Annotation)
+Guice_Inject("com.google.inject.Inject").
+
+// ---- Phase 1: Guice's own @Inject (JSR-330's come from jakarta-inject through Implements) ----
+InjectionPoint("guice", "guice", ?field) :-
+  ContainerPresent("guice"), Guice_Inject(?ann), FieldCarries(?field, ?ann),
+  !Field_Modifier("static", ?field), !Field_Modifier("final", ?field).
+InjectionPoint("guice", "guice", ?param) :-
+  ContainerPresent("guice"), Guice_Inject(?ann), MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method), !ConstructorOf(?method, _),
+  FormalParam(_, ?method, ?param).
+InjectionMethod("guice", "guice", ?method) :-
+  ContainerPresent("guice"), Guice_Inject(?ann), MethodCarries(?method, ?ann),
+  !Method_Modifier("static", ?method), !Method_Modifier("abstract", ?method), !ConstructorOf(?method, _).
+InjectionPoint("guice", "guice", ?param) :-
+  ContainerPresent("guice"), Guice_Inject(?ann),
+  ConstructorOf(?ctor, _), MethodCarries(?ctor, ?ann), FormalParam(_, ?ctor, ?param).
+
+// ---- Bindings in module code ----
+.decl _Guice_ClassLiteral(?var:Var, ?type:ReferenceType)
+_Guice_ClassLiteral(?var, ?type) :-
+  ContainerPresent("guice"),
+  AssignHeapAllocation(?heap, ?var, ?m), ApplicationMethod(?m), ClassHeap_InstanceType(?heap, ?type).
+
+.decl _Guice_BinderType(?type:ReferenceType)
+_Guice_BinderType("com.google.inject.Binder").
+_Guice_BinderType("com.google.inject.PrivateBinder").
+_Guice_BinderType("com.google.inject.AbstractModule").
+_Guice_BinderType("com.google.inject.PrivateModule").
+
+// bind(K.class): the builder it returns is keyed by K.
+.decl _Guice_Builder(?var:Var, ?key:ReferenceType)
+.decl Guice_UntargettedBind(?key:ReferenceType)
+_Guice_Builder(?ret, ?key), Guice_UntargettedBind(?key) :-
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, "bind"),
+  Method_DeclaringType(?sig, ?d), _Guice_BinderType(?d),
+  ActualParam(0, ?invo, ?arg), _Guice_ClassLiteral(?arg, ?key),
+  AssignReturnValue(?invo, ?ret).
+// annotatedWith(...) and the other builder steps keep the key.
+_Guice_Builder(?ret, ?key) :-
+  _Guice_Builder(?base, ?key), VirtualMethodInvocation_Base(?invo, ?base),
+  MethodInvocation_Method(?invo, ?sig), Method_DeclaringType(?sig, ?d),
+  substr(?d, 0, 25) = "com.google.inject.binder.", Method_SimpleName(?sig, ?n), ?n != "to",
+  AssignReturnValue(?invo, ?ret).
+
+// to(T.class): linked binding K -> T.
+.decl Guice_Binding(?key:ReferenceType, ?target:ClassType)
+Guice_Binding(?key, ?target) :-
+  _Guice_Builder(?base, ?key), VirtualMethodInvocation_Base(?invo, ?base),
+  MethodInvocation_Method(?invo, ?sig), Method_SimpleName(?sig, "to"),
+  Method_DeclaringType(?sig, ?d), substr(?d, 0, 25) = "com.google.inject.binder.",
+  ActualParam(0, ?invo, ?arg), _Guice_ClassLiteral(?arg, ?target), isClassType(?target).
+
+.decl Guice_Entry(?class:ClassType)
+Guice_Entry(?class) :- Guice_Binding(_, ?class), ConcreteClassType(?class).
+Guice_Entry(?class) :- Guice_UntargettedBind(?class), isClassType(?class), ConcreteClassType(?class).
+Guice_Entry(?class) :-
+  ContainerPresent("guice"), ApplicationClass(?class), ConcreteClassType(?class),
+  Guice_Inject(?ann), ConstructorOf(?ctor, ?class), MethodCarries(?ctor, ?ann).
+
+RegistryEntry("guice", "guice", ?class) :- Guice_Entry(?class).
+
+// ---- Phase 2 ----
+EnvironmentCreatedType("guice", ?class) :- Guice_Entry(?class).
+InjectionTarget("guice", ?class, ?class) :- Guice_Entry(?class).
+
+// Without an @Inject constructor Guice uses the no-arg constructor.
+.decl _Guice_HasInjectCtor(?class:ClassType)
+_Guice_HasInjectCtor(?class) :-
+  Guice_Entry(?class), ConstructorOf(?ctor, ?class),
+  ( Guice_Inject(?ann) ; EnvironmentAnnotation("jakarta-inject", "inject", ?ann) ), MethodCarries(?ctor, ?ann).
+EntryPoint("guice", ?ctor) :-
+  Guice_Entry(?class), !_Guice_HasInjectCtor(?class), NoArgConstructor(?ctor, ?class).
+
+// The slots Guice fills in its objects.
+.decl _Guice_Slot(?class:ClassType, ?slot:Slot, ?type:ReferenceType)
+_Guice_Slot(?class, ?slot, ?type) :-
+  Guice_Entry(?class), InjectionPoint(_, "guice", ?slot),
+  ( FieldOf(?slot, ?class) ; ParamOf(?slot, ?class)
+  ; ConstructorOf(?ctor, ?class), FormalParam(_, ?ctor, ?slot) ),
+  SlotType(?slot, ?type), isReferenceType(?type).
+
+.decl _Guice_KeyBound(?key:ReferenceType)
+_Guice_KeyBound(?key) :- Guice_Binding(?key, _).
+
+InjectedWith("guice", ?class, ?slot, ?target) :-
+  _Guice_Slot(?class, ?slot, ?type), Guice_Binding(?type, ?target), Guice_Entry(?target).
+InjectedWith("guice", ?class, ?slot, ?entry) :-
+  _Guice_Slot(?class, ?slot, ?type), !_Guice_KeyBound(?type),
+  Guice_Entry(?entry), basic.SubtypeOf(?entry, ?type).
+
+// ---- Lookups ----
+LookupMethod("guice", "<com.google.inject.Injector: java.lang.Object getInstance(java.lang.Class)>", "guice") :-
+  ContainerPresent("guice").
+LookupKey("guice", "<com.google.inject.Injector: java.lang.Object getInstance(java.lang.Class)>", 0) :-
+  ContainerPresent("guice").
