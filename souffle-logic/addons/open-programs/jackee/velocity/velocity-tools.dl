@@ -1,0 +1,61 @@
+// ==========================================================================
+// Velocity Tools (Apache Velocity Tools 1.x VelocityViewServlet / ServletToolboxManager, 2.x
+// VelocityView / XmlFactoryConfiguration):
+//
+// The toolbox configuration names tool classes; the tools manager instantiates each with its
+// public no-arg constructor, initializes it (1.x: ViewTool.init(Object) or a public
+// init(Object), Configurable.configure(Map); 2.x: configure(Map) or setters) and puts it into
+// every template context under its key. Templates then call the tool's public methods
+// ($key.method(...), Velocity User Guide, "Methods"), through the Uberspect
+// (UberspectImpl.VelMethodImpl, Method.invoke). Templates are not read, so every public
+// method of a tool class runs, on the tool object.
+//   1.x toolbox.xml:  <toolbox><tool><key/><scope/><class>C</class></tool></toolbox>
+//   2.x tools.xml:    <tools><toolbox scope="..."><tool key="..." class="C"/></toolbox></tools>
+// Gated on the Velocity Tools manager being in the program.
+//
+// Known limits: tools.properties (2.x property configuration) and the default tools of
+// Velocity Tools 2.x (DefaultKey configuration) are not read; objects the program itself puts
+// into a template context are not followed.
+// ==========================================================================
+
+Api("velocity-tools").
+ApiFamily("velocity-tools", "velocity").
+
+ContainerPresent("velocity-tools") :-
+  ( ?c = "org.apache.velocity.tools.view.servlet.ServletToolboxManager"
+  ; ?c = "org.apache.velocity.tools.view.XMLToolboxManager"
+  ; ?c = "org.apache.velocity.tools.config.XmlFactoryConfiguration" ),
+  isClassType(?c), !PhantomType(?c).
+
+// The tool classes a toolbox configuration file names.
+.decl VelocityTools_ToolClass(?file:symbol, ?class:ClassType)
+// 1.x: the text of <class> in a <tool> of a <toolbox> root element.
+VelocityTools_ToolClass(?file, ?class) :-
+  ContainerPresent("velocity-tools"),
+  XMLNode(?file, ?root, "-1", _, "toolbox", _),
+  XMLNode(?file, ?tool, ?root, _, "tool", _),
+  XMLNode(?file, ?c, ?tool, _, "class", _),
+  XMLNodeData(?file, ?c, ?name),
+  isClassType(?name), ?class = as(?name, ClassType).
+// 2.x: the class attribute of a <tool> in a <toolbox> of a <tools> root element.
+VelocityTools_ToolClass(?file, ?class) :-
+  ContainerPresent("velocity-tools"),
+  XMLNode(?file, ?root, "-1", _, "tools", _),
+  XMLNode(?file, ?box, ?root, _, "toolbox", _),
+  XMLNode(?file, ?tool, ?box, _, "tool", _),
+  XMLNodeAttribute(?file, ?tool, _, "class", _, ?name),
+  isClassType(?name), ?class = as(?name, ClassType).
+
+// The manager creates each tool with its public no-arg constructor.
+EntryPoint("velocity-tools", ?ctor) :-
+  VelocityTools_ToolClass(_, ?class), ConcreteClassType(?class),
+  ConstructorOf(?ctor, ?class), Method_Arity(?ctor, 0), Method_Modifier("public", ?ctor).
+
+// Initialization and template calls: every public instance method running on the tool
+// (inherited ones too), except those of java.lang.Object.
+EntryPoint("velocity-tools", ?run) :-
+  VelocityTools_ToolClass(_, ?class), ConcreteClassType(?class),
+  Method_DeclaringType(?method, ?declaring), ?declaring != "java.lang.Object",
+  Method_Modifier("public", ?method), !Method_Modifier("static", ?method),
+  !ConstructorOf(?method, _),
+  MethodRunOn(?method, ?class, ?run).
