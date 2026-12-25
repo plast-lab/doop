@@ -95,6 +95,16 @@ Quarkus_Annotation("health", "org.eclipse.microprofile.health.Liveness").
 Quarkus_Annotation("health", "org.eclipse.microprofile.health.Readiness").
 Quarkus_Annotation("health", "org.eclipse.microprofile.health.Startup").
 Quarkus_Annotation("health", "io.smallrye.health.api.Wellness").
+// WebSockets Next endpoints (io.quarkus.websockets.next).
+Quarkus_Annotation("websocket-endpoint", "io.quarkus.websockets.next.WebSocket").
+Quarkus_Annotation("websocket-endpoint", "io.quarkus.websockets.next.WebSocketClient").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnOpen").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnClose").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnTextMessage").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnBinaryMessage").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnPingMessage").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnPongMessage").
+Quarkus_Annotation("websocket-callback", "io.quarkus.websockets.next.OnError").
 
 .decl Quarkus_ApplicationInterface(?iface:ReferenceType)
 Quarkus_ApplicationInterface("io.quarkus.runtime.QuarkusApplication").
@@ -627,6 +637,22 @@ EntryPoint("quarkus", ?run) :-
   Quarkus_Annotation("health", ?ann),
   TypeCarries(?cls, ?ann),
   ApiMethodRunOn("org.eclipse.microprofile.health.HealthCheck", ?cls, ?run).
+
+// WebSockets Next (Quarkus guide "WebSockets Next reference"): a class carrying @WebSocket (server
+// endpoint) or @WebSocketClient is a bean (@Singleton when it declares no scope), and the runtime
+// calls its callback methods, @OnOpen, @OnClose, @OnTextMessage, @OnBinaryMessage, @OnPingMessage,
+// @OnPongMessage, @OnError, on that bean per connection and message; a Uni / Multi result is
+// subscribed (CallbackReceiverFromResult). Callbacks inherited from a superclass of the endpoint
+// run on the endpoint's bean.
+Quarkus_ExtensionBean(?class) :-
+  Quarkus_EligibleClass(?class),
+  Quarkus_Annotation("websocket-endpoint", ?ann),
+  TypeCarries(?class, ?ann).
+EntryPoint("quarkus", ?run) :-
+  Quarkus_BeanClass(?cls),
+  Quarkus_Annotation("websocket-endpoint", ?ea), TypeCarries(?cls, ?ea),
+  Quarkus_Annotation("websocket-callback", ?ca), MethodCarries(?m, ?ca),
+  MethodRunOn(?m, ?cls, ?run).
 
 // Mutiny results: Quarkus subscribes to the Uni or Multi an entry point returns (Quarkus REST
 // resource methods, reactive routes, Reactive Messaging, @Scheduled, @ConsumeEvent, gRPC
