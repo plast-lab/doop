@@ -215,7 +215,8 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?to) :-
 // no class to stand for it.
 _E_FieldValue(?h, ?v, ?f, ?bh, ?b) :-
   ( MockedObject(?b, ?bc) ; _E_MintedObject(?b, ?bc) ),
-  InstanceFieldInClass(?f, ?e, ?bc), EnumValuesMethod(?e, _),
+  basic.SubtypeOf(?bc, ?declaring), Field_DeclaringType(?f, ?declaring), !Field_Modifier("static", ?f),
+  Field_Type(?f, ?e), EnumValuesMethod(?e, _),
   Field_DeclaringType(?sf, ?e), Field_Modifier("static", ?sf), Field_Type(?sf, ?e),
   mainAnalysis.StaticFieldPointsTo(?h, ?v, ?sf),
   mainAnalysis.isImmutableHContext(?bh).
