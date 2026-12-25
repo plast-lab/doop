@@ -207,14 +207,15 @@ mainAnalysis.VarPointsTo(?h, ?v, ?ctx, ?to) :-
   _E_FieldValue(?h, ?v, ?f, ?bh, ?b),
   mainAnalysis.LoadHeapInstanceField(?ctx, ?to, ?f, ?bh, ?b).
 
-// Enum-typed fields of mocked objects (entities a container returns, bound objects) hold the enum's
+// Enum-typed fields of mocked and minted objects (entities a container returns, bound objects) hold the enum's
 // constants: JLS 8.9, an enum class has no instances other than those its enum constants define
 // (a persistence provider or binder sets them from Enum.valueOf / values()). The constants are the
 // objects in the enum's own static fields of its type, made by its <clinit> (for an enum with
 // constant bodies, objects of the constants' subclasses); the core's mock of an abstract enum has
 // no class to stand for it.
 _E_FieldValue(?h, ?v, ?f, ?bh, ?b) :-
-  MockedObject(?b, ?bc), InstanceFieldInClass(?f, ?e, ?bc), EnumValuesMethod(?e, _),
+  ( MockedObject(?b, ?bc) ; _E_MintedObject(?b, ?bc) ),
+  InstanceFieldInClass(?f, ?e, ?bc), EnumValuesMethod(?e, _),
   Field_DeclaringType(?sf, ?e), Field_Modifier("static", ?sf), Field_Type(?sf, ?e),
   mainAnalysis.StaticFieldPointsTo(?h, ?v, ?sf),
   mainAnalysis.isImmutableHContext(?bh).
