@@ -1,0 +1,80 @@
+// ==========================================================================
+// AspectJ compile-time and binary weaving (ajc; AspectJ runtime org.aspectj.runtime):
+//
+// For around advice that is not inlined, the weaver moves the original body of the advised
+// method M into a static M_aroundBodyN(this, args..., JoinPoint) and replaces M's body by
+//   Aspect.aspectOf().advice(new M$AjcClosureN(new Object[]{this, args..., jp})
+//                              .linkClosureAndJoinPoint(flags))
+// where the closure class (a generated subclass of org.aspectj.runtime.internal.AroundClosure,
+// in the application) has run(Object[] state) calling M_aroundBodyN with the state's items.
+// linkClosureAndJoinPoint stores the closure into the JoinPoint (JoinPointImpl.arc), and the
+// advice's ProceedingJoinPoint.proceed() calls arc.run(arc.getState()) (AspectJ Programming
+// Guide, "Around advice"; AspectJ runtime AroundClosure / JoinPointImpl). So each closure
+// object runs its own run(state), with its own state, when the advice proceeds.
+// That path goes through one JoinPointImpl.proceed() variable for every woven method of the
+// program; a points-to bound (--choice-bound) or a merged join point then loses the targets.
+// This file runs every closure object an advised method creates: the call of run in
+// JoinPointImpl.proceed reaches the closure's run, with `this` the closure and the state its
+// own state field. Around advice that does not proceed is over-approximated (run still runs).
+// Gated on the AspectJ runtime's AroundClosure.
+// ==========================================================================
+
+Api("aspectj").
+ApiFamily("aspectj", "aspectj").
+
+ContainerPresent("aspectj") :-
+  isClassType("org.aspectj.runtime.internal.AroundClosure"),
+  !PhantomType("org.aspectj.runtime.internal.AroundClosure").
+
+// Closure allocations in the woven methods: the variable that holds the new closure.
+.decl AspectJ_ClosureAllocation(?var:Var, ?class:ClassType, ?inmethod:Method)
+AspectJ_ClosureAllocation(?var, ?class, ?inmethod) :-
+  ContainerPresent("aspectj"),
+  AssignHeapAllocation(?heap, ?var, ?inmethod),
+  HeapAllocation_Type(?heap, ?class),
+  isClassType(?class), ApplicationClass(?class),
+  basic.SubtypeOf(?class, "org.aspectj.runtime.internal.AroundClosure").
+
+.decl _AspectJ_Run(?class:ClassType, ?run:Method)
+_AspectJ_Run(?class, ?run) :-
+  AspectJ_ClosureAllocation(_, ?class, _),
+  MethodRunOn("<org.aspectj.runtime.internal.AroundClosure: java.lang.Object run(java.lang.Object[])>", ?class, ?run).
+
+// The calls of run in the join point's proceed (proceed() and proceed(Object[])).
+.decl _AspectJ_ProceedRunCall(?invo:MethodInvocation, ?proceed:Method)
+_AspectJ_ProceedRunCall(?invo, ?proceed) :-
+  ContainerPresent("aspectj"),
+  MethodInvocation_Method(?invo, "<org.aspectj.runtime.internal.AroundClosure: java.lang.Object run(java.lang.Object[])>"),
+  Instruction_Method(?invo, ?proceed),
+  Method_DeclaringType(?proceed, "org.aspectj.runtime.reflect.JoinPointImpl"),
+  Method_SimpleName(?proceed, "proceed").
+
+mainAnalysis.ReachableContext(?ctx, ?run),
+mainAnalysis.VarPointsTo(?hctx, ?value, ?ctx, ?this) :-
+  AspectJ_ClosureAllocation(?var, ?class, ?inmethod),
+  mainAnalysis.ReachableContext(?octx, ?inmethod),
+  mainAnalysis.VarPointsTo(?hctx, ?value, ?octx, ?var),
+  mainAnalysis.Value_Type(?value, ?class),
+  _AspectJ_Run(?class, ?run), ThisVar(?run, ?this),
+  mainAnalysis.isImmutableContext(?ctx).
+
+// The state run receives: the closure's own state array.
+mainAnalysis.VarPointsTo(?shctx, ?state, ?ctx, ?formal) :-
+  AspectJ_ClosureAllocation(?var, ?class, ?inmethod),
+  mainAnalysis.ReachableContext(?octx, ?inmethod),
+  mainAnalysis.VarPointsTo(?hctx, ?value, ?octx, ?var),
+  mainAnalysis.Value_Type(?value, ?class),
+  mainAnalysis.InstanceFieldPointsTo(?shctx, ?state, "<org.aspectj.runtime.internal.AroundClosure: java.lang.Object[] state>", ?hctx, ?value),
+  _AspectJ_Run(?class, ?run), FormalParam(0, ?run, ?formal),
+  mainAnalysis.isImmutableContext(?ctx).
+
+// The call edge from the join point's proceed to that run.
+mainAnalysis.CallGraphEdge(?pctx, ?invo, ?ctx, ?run) :-
+  _AspectJ_ProceedRunCall(?invo, ?proceed),
+  mainAnalysis.ReachableContext(?pctx, ?proceed),
+  AspectJ_ClosureAllocation(?var, ?class, ?inmethod),
+  mainAnalysis.ReachableContext(?octx, ?inmethod),
+  mainAnalysis.VarPointsTo(_, ?value, ?octx, ?var),
+  mainAnalysis.Value_Type(?value, ?class),
+  _AspectJ_Run(?class, ?run),
+  mainAnalysis.isImmutableContext(?ctx).
